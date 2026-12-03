@@ -30,6 +30,10 @@ func TestTheDropInNameSortsAfterEveryLoadedOne(t *testing.T) {
 		{"several, the last one deciding",
 			"/usr/lib/systemd/system/service.d/10-timeout-abort.conf /etc/systemd/system/app.service.d/60-local.conf",
 			dir + "99-hostveil.conf"},
+		{"reuses own 50-hostveil drop-in", "/etc/systemd/system/app.service.d/50-hostveil.conf", dir + "50-hostveil.conf"},
+		{"reuses own 99-hostveil drop-in after vendor",
+			"/usr/lib/systemd/system/app.service.d/60-vendor.conf /etc/systemd/system/app.service.d/99-hostveil.conf",
+			dir + "99-hostveil.conf"},
 		{"one that outranks anything we would write", "/etc/systemd/system/app.service.d/zz-final.conf", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

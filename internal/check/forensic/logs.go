@@ -156,8 +156,11 @@ func (c *Checker) logrotateDefaults() (int, string) {
 	depth := 0
 	for _, line := range strings.Split(src, "\n") {
 		t := strings.TrimSpace(line)
+		if strings.HasPrefix(t, "#") {
+			continue
+		}
 		depth += strings.Count(t, "{") - strings.Count(t, "}")
-		if depth > 0 || strings.HasPrefix(t, "#") {
+		if depth > 0 {
 			continue
 		}
 		if m := rotateLine.FindStringSubmatch(t); m != nil {
@@ -209,6 +212,7 @@ func (c *Checker) checkLogrotate() ([]model.Finding, bool) {
 			model.WithService(p),
 			model.WithMetadata("logrotate_file", p),
 			model.WithMetadata("default_period", defPer),
+			model.WithMetadata("default_rotate", strconv.Itoa(defRot)),
 			model.WithDescription(fmt.Sprintf("%s keeps %s for about %d days before deleting them. Most intrusions "+
 				"are noticed weeks after they began; by then the authentication and access records that would show "+
 				"how they began have been rotated away.", p, strings.Join(paths, ", "), shortest)),
@@ -282,12 +286,13 @@ func (c *Checker) checkWebLogs() ([]model.Finding, bool) {
 		}
 	}
 	if conf, ok := c.readGlobs(nginxConfGlobs); ok {
+		clean := stripNginxComments(conf)
 		formats := map[string]string{"combined": ""}
-		for _, m := range nginxLogFormat.FindAllStringSubmatch(conf, -1) {
+		for _, m := range nginxLogFormat.FindAllStringSubmatch(clean, -1) {
 			formats[m[1]] = m[2]
 		}
 		var missing []string
-		logs := nginxAccessLog.FindAllStringSubmatch(conf, -1)
+		logs := nginxAccessLog.FindAllStringSubmatch(clean, -1)
 		for _, m := range logs {
 			if m[1] == "off" {
 				continue
@@ -309,6 +314,41 @@ func (c *Checker) checkWebLogs() ([]model.Finding, bool) {
 		}
 	}
 	return findings, true
+}
+
+// stripNginxComments removes # comments outside single- or double-quoted
+// strings so commented-out log_format or access_log lines are never matched.
+func stripNginxComments(src string) string {
+	var b strings.Builder
+	b.Grow(len(src))
+	for _, line := range strings.Split(src, "\n") {
+		var quote byte
+		cut := len(line)
+		for i := 0; i < len(line); i++ {
+			c := line[i]
+			if quote != 0 {
+				if c == '\\' && i+1 < len(line) {
+					i++
+					continue
+				}
+				if c == quote {
+					quote = 0
+				}
+				continue
+			}
+			if c == '\'' || c == '"' {
+				quote = c
+				continue
+			}
+			if c == '#' {
+				cut = i
+				break
+			}
+		}
+		b.WriteString(line[:cut])
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 func webLogFinding(server string, logs []string, how string) model.Finding {

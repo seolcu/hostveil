@@ -550,3 +550,93 @@ func TestAnUnreadableDnfAutomaticConfigIsACoverageGap(t *testing.T) {
 		}
 	}
 }
+
+func TestDnfAllThreeProbesFailingReturnsPlainError(t *testing.T) {
+	env := platform.Env{
+		PackageManager: platform.PMDnf,
+		Runner:         checktest.New().Without("systemctl", "needs-restarting"),
+	}
+	fs, err := dnfChecker(t, dnfApplies).Check(context.Background(), env)
+	if err == nil {
+		t.Fatal("expected an error when all dnf probes fail")
+	}
+	var partial *check.PartialError
+	if errors.As(err, &partial) {
+		t.Fatalf("want plain error when 0/3 probes succeed, got PartialError: %v", partial)
+	}
+	if len(fs) != 0 {
+		t.Errorf("want no findings on total failure, got %v", ids(fs))
+	}
+}
+
+func TestDnfProbe1FailureOmitsConfiguredClaim(t *testing.T) {
+	env := platform.Env{
+		PackageManager: platform.PMDnf,
+		Runner: checktest.New().Without("systemctl").Outputs(map[string]string{
+			"needs-restarting -r":               "Reboot should not be necessary.\n",
+			"dnf -q updateinfo list --security": "",
+		}),
+	}
+	_, err := dnfChecker(t, dnfApplies).Check(context.Background(), env)
+	var partial *check.PartialError
+	if !errors.As(err, &partial) {
+		t.Fatalf("want PartialError, got %v", err)
+	}
+	if strings.Contains(partial.Reason, "checked that automatic updates are configured") {
+		t.Errorf("probe 1 failed, reason must not claim config was checked: %q", partial.Reason)
+	}
+}
+
+func TestSysstatEnabledCommentAndUnquoted(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+		want bool
+	}{
+		{"commented true", "# ENABLED=\"true\"\nENABLED=\"false\"\n", false},
+		{"only commented true", "# ENABLED=\"true\"\n", false},
+		{"unquoted true", "ENABLED=true\n", true},
+		{"quoted true", "ENABLED=\"true\"\n", true},
+		{"single quoted true", "ENABLED='true'\n", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := sysstatEnabled([]byte(tc.body)); got != tc.want {
+				t.Errorf("sysstatEnabled(%q) = %v, want %v", tc.body, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPamModulePresentGlob(t *testing.T) {
+	dir := t.TempDir()
+	multiarch := filepath.Join(dir, "riscv64-linux-gnu", "security")
+	if err := os.MkdirAll(multiarch, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(multiarch, "pam_pwquality.so"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pattern := filepath.Join(dir, "*", "security", "pam_pwquality.so")
+	if !pamModulePresent([]string{pattern}) {
+		t.Errorf("expected glob %q to match installed module", pattern)
+	}
+}
+
+func TestAptUnattendedEnabledNonZeroInterval(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "20auto-upgrades")
+	if err := os.WriteFile(p, []byte("APT::Periodic::Unattended-Upgrade \"7\";\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	enabled, ok := aptUnattendedEnabled(p)
+	if !ok || !enabled {
+		t.Errorf("aptUnattendedEnabled(\"7\") = (%v, %v), want (true, true)", enabled, ok)
+	}
+	if err := os.WriteFile(p, []byte("APT::Periodic::Unattended-Upgrade \"0\";\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	enabled, ok = aptUnattendedEnabled(p)
+	if !ok || enabled {
+		t.Errorf("aptUnattendedEnabled(\"0\") = (%v, %v), want (false, true)", enabled, ok)
+	}
+}

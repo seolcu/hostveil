@@ -172,3 +172,55 @@ func TestMinimalDiffFallbackStillCorrect(t *testing.T) {
 		}
 	}
 }
+
+func TestIPv6PortsAndMultiEntryBindLoopback(t *testing.T) {
+	src := `services:
+  cache:
+    image: redis:7
+    ports:
+      - "0.0.0.0:6379:6379"
+      - "[::]:6379:6379"
+      - "[::1]:6380:6380"
+    volumes:
+      - /etc:/etc:rw,propagation=rprivate
+      - /var:/var:rro
+`
+	proj, err := Parse("x.yml", []byte(src))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	svc := proj.Services["cache"]
+	if len(svc.Ports) != 3 {
+		t.Fatalf("ports = %+v", svc.Ports)
+	}
+	if !svc.Ports[1].ExposedOnAllInterfaces() || svc.Ports[1].HostPort != "6379" {
+		t.Errorf("IPv6 wildcard port parsed as %+v", svc.Ports[1])
+	}
+	if svc.Ports[2].ExposedOnAllInterfaces() || svc.Ports[2].HostIP != "::1" {
+		t.Errorf("IPv6 loopback port parsed as %+v", svc.Ports[2])
+	}
+	if svc.Volumes[0].ReadOnly {
+		t.Errorf("rw,propagation=rprivate volume was misread as read-only")
+	}
+	if !svc.Volumes[1].ReadOnly {
+		t.Errorf("rro volume was not marked read-only")
+	}
+
+	d := loadOrFail(t, src)
+	if err := d.BindPortLoopback("cache", "6379"); err != nil {
+		t.Fatalf("BindPortLoopback: %v", err)
+	}
+	out, err := d.Bytes()
+	if err != nil {
+		t.Fatalf("Bytes: %v", err)
+	}
+	projAfter, err := Parse("x.yml", out)
+	if err != nil {
+		t.Fatalf("Parse after: %v", err)
+	}
+	for _, p := range projAfter.Services["cache"].Ports {
+		if p.ExposedOnAllInterfaces() {
+			t.Errorf("port still exposed after rebinding all entries: %+v\n%s", p, out)
+		}
+	}
+}

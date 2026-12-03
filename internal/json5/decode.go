@@ -24,32 +24,75 @@ func Decode(b []byte) (map[string]any, error) {
 	return m, nil
 }
 
-// Strip removes line comments, block comments, and trailing commas, leaving
-// something encoding/json will accept.
+// Strip removes line comments, block comments, and trailing commas, converts
+// single-quoted strings to double-quoted JSON strings, and quotes bare object
+// keys, leaving something encoding/json will accept.
 //
-// It tracks string literals so a "//" inside a value (a URL, most often) is
-// never mistaken for a comment. Comments are replaced by nothing, except for the newline that ends a line comment, which is kept so
-// that a trailing comma before it is still recognised.
+// It tracks both double- and single-quoted string literals so a "//" inside a
+// value (a URL, most often) is never mistaken for a comment. Comments are
+// replaced by nothing, except for the newline that ends a line comment, which
+// is kept so that a trailing comma before it is still recognised.
 func Strip(b []byte) []byte {
 	out := make([]byte, 0, len(b))
-	inStr, esc := false, false
+	var quote byte
 	for i := 0; i < len(b); i++ {
 		c := b[i]
-		if inStr {
+		if quote == '"' {
+			if c == '\\' && i+1 < len(b) {
+				if b[i+1] == '\n' {
+					i++
+					continue
+				}
+				if b[i+1] == '\r' && i+2 < len(b) && b[i+2] == '\n' {
+					i += 2
+					continue
+				}
+				out = append(out, c, b[i+1])
+				i++
+				continue
+			}
 			out = append(out, c)
-			switch {
-			case esc:
-				esc = false
-			case c == '\\':
-				esc = true
-			case c == '"':
-				inStr = false
+			if c == '"' {
+				quote = 0
+			}
+			continue
+		}
+		if quote == '\'' {
+			if c == '\\' && i+1 < len(b) {
+				next := b[i+1]
+				switch {
+				case next == '\'':
+					out = append(out, '\'')
+					i++
+				case next == '\n':
+					i++
+				case next == '\r' && i+2 < len(b) && b[i+2] == '\n':
+					i += 2
+				default:
+					out = append(out, '\\', next)
+					i++
+				}
+				continue
+			}
+			switch c {
+			case '"':
+				out = append(out, '\\', '"')
+			case '\'':
+				out = append(out, '"')
+				quote = 0
+			default:
+				out = append(out, c)
 			}
 			continue
 		}
 		if c == '"' {
-			inStr = true
-			out = append(out, c)
+			quote = '"'
+			out = append(out, '"')
+			continue
+		}
+		if c == '\'' {
+			quote = '\''
+			out = append(out, '"')
 			continue
 		}
 		if c == '/' && i+1 < len(b) {
@@ -73,13 +116,15 @@ func Strip(b []byte) []byte {
 		}
 		out = append(out, c)
 	}
-	return stripTrailingCommas(out)
+	return normalizeJSON5(out)
 }
 
-// stripTrailingCommas removes any comma whose next non-space character closes
-// an object or array. It is string-aware for the same reason Strip is.
-func stripTrailingCommas(b []byte) []byte {
+// normalizeJSON5 quotes bare object keys and removes any trailing comma whose
+// next non-space character closes an object or array. Single-quoted strings
+// and comments have already been normalized by Strip.
+func normalizeJSON5(b []byte) []byte {
 	out := make([]byte, 0, len(b))
+	var stack []byte
 	inStr, esc := false, false
 	for i := 0; i < len(b); i++ {
 		c := b[i]
@@ -100,7 +145,18 @@ func stripTrailingCommas(b []byte) []byte {
 			out = append(out, c)
 			continue
 		}
-		if c == ',' {
+		switch c {
+		case '{', '[':
+			stack = append(stack, c)
+			out = append(out, c)
+			continue
+		case '}', ']':
+			if len(stack) > 0 {
+				stack = stack[:len(stack)-1]
+			}
+			out = append(out, c)
+			continue
+		case ',':
 			j := i + 1
 			for j < len(b) && (b[j] == ' ' || b[j] == '\t' || b[j] == '\n' || b[j] == '\r') {
 				j++
@@ -108,6 +164,27 @@ func stripTrailingCommas(b []byte) []byte {
 			if j < len(b) && (b[j] == '}' || b[j] == ']') {
 				continue // drop the comma, keep the whitespace
 			}
+			out = append(out, c)
+			continue
+		}
+		if len(stack) > 0 && stack[len(stack)-1] == '{' && isBareKeyByte(c) {
+			j := i
+			for j < len(b) && isBareKeyByte(b[j]) {
+				j++
+			}
+			k := j
+			for k < len(b) && (b[k] == ' ' || b[k] == '\t' || b[k] == '\n' || b[k] == '\r') {
+				k++
+			}
+			if k < len(b) && b[k] == ':' {
+				out = append(out, '"')
+				out = append(out, b[i:j]...)
+				out = append(out, '"')
+			} else {
+				out = append(out, b[i:j]...)
+			}
+			i = j - 1
+			continue
 		}
 		out = append(out, c)
 	}

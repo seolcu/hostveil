@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,13 +17,6 @@ import (
 
 // defaultDaemonConfig is where the Docker daemon reads its options.
 const defaultDaemonConfig = "/etc/docker/daemon.json"
-
-// publishedPortRE matches the host side of a public port mapping in
-// `docker ps` output: "0.0.0.0:6379->6379/tcp" and its IPv6 twin
-// ":::6379->6379/tcp". A mapping published to 127.0.0.1 is not
-// matched: it is reachable only from the host, so no firewall is being
-// bypassed.
-var publishedPortRE = regexp.MustCompile(`(?:0\.0\.0\.0|\[::\]|::):(\d+)->`)
 
 // checkDockerBypass reports container ports that are reachable from the
 // network even though ufw is active.
@@ -106,19 +99,22 @@ func dockerIptablesDisabled(path string) bool {
 	return cfg.Iptables != nil && !*cfg.Iptables
 }
 
-// publishedPort is one container port reachable from off-host.
+// publishedPort is one container port or port range reachable from off-host.
 type publishedPort struct {
 	container string
 	port      int
+	endPort   int
 }
 
-// publishedPorts lists container ports mapped to a non-loopback host address.
-// A docker that cannot be listed is treated as nothing published: DockerReachable already gated this, so a failure here is a
-// daemon that went away mid-scan.
+// publishedPorts lists container ports mapped to a non-loopback host address,
+// including specific non-loopback IPs and port ranges. A `docker ps` failure
+// returns a PartialError so an unreadable container list never reads as clean.
 func publishedPorts(ctx context.Context, r platform.CommandRunner) ([]publishedPort, error) {
 	out, err := r.Run(ctx, "docker", "ps", "--format", "{{.Names}}\t{{.Ports}}")
 	if err != nil {
-		return nil, nil
+		return nil, &check.PartialError{
+			Reason: "cannot list running containers to check whether published ports bypass ufw",
+		}
 	}
 
 	seen := map[publishedPort]bool{}
@@ -128,14 +124,34 @@ func publishedPorts(ctx context.Context, r platform.CommandRunner) ([]publishedP
 		if !ok {
 			continue
 		}
-		for _, m := range publishedPortRE.FindAllStringSubmatch(portSpec, -1) {
-			n, err := strconv.Atoi(m[1])
+		for _, item := range strings.Split(portSpec, ",") {
+			hostSide, _, mapped := strings.Cut(strings.TrimSpace(item), "->")
+			if !mapped {
+				continue
+			}
+			lastColon := strings.LastIndexByte(hostSide, ':')
+			if lastColon < 0 {
+				continue
+			}
+			ipStr := strings.Trim(strings.TrimSpace(hostSide[:lastColon]), "[]")
+			if isLoopbackAddr(ipStr) {
+				continue
+			}
+			loStr, hiStr, isRange := strings.Cut(strings.TrimSpace(hostSide[lastColon+1:]), "-")
+			lo, err := strconv.Atoi(loStr)
 			if err != nil {
 				continue
 			}
+			hi := lo
+			if isRange {
+				hi, err = strconv.Atoi(hiStr)
+				if err != nil || hi < lo {
+					continue
+				}
+			}
 			// A container publishing on both IPv4 and IPv6 lists the same
 			// host port twice; it is one exposure.
-			p := publishedPort{container: name, port: n}
+			p := publishedPort{container: name, port: lo, endPort: hi}
 			if !seen[p] {
 				seen[p] = true
 				ports = append(ports, p)
@@ -143,6 +159,14 @@ func publishedPorts(ctx context.Context, r platform.CommandRunner) ([]publishedP
 		}
 	}
 	return ports, nil
+}
+
+func isLoopbackAddr(addr string) bool {
+	if strings.EqualFold(addr, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(addr)
+	return ip != nil && ip.IsLoopback()
 }
 
 // dockerUserChainFiltered reports whether DOCKER-USER carries any rule beyond
@@ -177,11 +201,18 @@ func describePorts(ports []publishedPort) string {
 		if ports[i].port != ports[j].port {
 			return ports[i].port < ports[j].port
 		}
+		if ports[i].endPort != ports[j].endPort {
+			return ports[i].endPort < ports[j].endPort
+		}
 		return ports[i].container < ports[j].container
 	})
 	parts := make([]string, len(ports))
 	for i, p := range ports {
-		parts[i] = fmt.Sprintf("%d (%s)", p.port, p.container)
+		if p.endPort > p.port {
+			parts[i] = fmt.Sprintf("%d-%d (%s)", p.port, p.endPort, p.container)
+		} else {
+			parts[i] = fmt.Sprintf("%d (%s)", p.port, p.container)
+		}
 	}
 	return strings.Join(parts, ", ")
 }

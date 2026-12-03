@@ -142,35 +142,19 @@ func (c *Checker) readConfig(ctx context.Context, env platform.Env) (config, boo
 		cfg.tlsVerify = cfg.tlsVerify || unitVerify
 	}
 
-	// The substitution runs one way only, and the guard here used to run it
-	// both ways.
-	//
-	// Having parsed the unit does make up for an unreadable daemon.json: the
-	// unit carries the socket flags and the TLS flags alike, and `hosts` set in
-	// both places stops Docker from starting at all, so in a daemon that
-	// answered at most one of them holds it. That direction stays.
-	//
-	// The reverse was never claimed and is not true. An absent daemon.json is a
-	// complete answer *about that file* (no options are set there, the default
-	// state of most hosts) and says nothing whatever about the unit, which is
-	// where every mainstream package puts the listening socket. Requiring both
-	// sources to fail therefore never fired on the ordinary shape of the
-	// failure: no daemon.json plus an unreadable unit reported "audited, no
-	// sockets configured", which is the exact conclusion readUnit exists to
-	// prevent.
-	//
-	// A daemon.json that does carry `hosts` does not cover for it either. That
-	// exclusion binds `hosts` and nothing else, while `tlsverify` lives on the
-	// unit just as often and has no such rule, so trusting the file alone
-	// there reports an unauthenticated API, the worst thing this domain can
-	// find, on a
-	// host running mutual TLS.
+	// Both daemon.json (when present) and the service unit must be readable to
+	// claim full coverage of the API socket and TLS configuration. A unit with
+	// no -H flags leaves daemon.json in control of the listening sockets, so an
+	// unreadable or unparseable daemon.json is always a coverage gap.
 	if unitReason != "" {
 		if len(failed) > 0 {
 			return config{}, false, failed[0] + " and " + unitReason +
 				": the API socket and TLS settings were not audited"
 		}
 		return config{}, false, unitReason + ": the API socket and TLS settings were not audited"
+	}
+	if len(failed) > 0 {
+		return config{}, false, failed[0] + ": the API socket and TLS settings were not audited"
 	}
 	return cfg, true, ""
 }

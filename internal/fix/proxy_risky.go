@@ -47,7 +47,60 @@ func singleConfig(f model.Finding) (string, error) {
 	return files[0], nil
 }
 
-var sslProtocolsLine = regexp.MustCompile(`(?m)^([ \t]*)ssl_protocols[ \t][^;]*;`)
+var sslProtocolsDirective = regexp.MustCompile(`(^|[ \t{;])ssl_protocols([ \t]+)([^;]*);`)
+
+func containsDeprecatedTLS(raw string) bool {
+	for _, tok := range strings.Fields(strings.ToLower(raw)) {
+		switch tok {
+		case "sslv2", "sslv3", "tlsv1", "tlsv1.1":
+			return true
+		}
+	}
+	return false
+}
+
+func splitNginxComment(line string) (code, comment string) {
+	var quote byte
+	for i := 0; i < len(line); i++ {
+		c := line[i]
+		if quote != 0 {
+			if c == '\\' && i+1 < len(line) {
+				i++
+				continue
+			}
+			if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '\'' || c == '"' {
+			quote = c
+			continue
+		}
+		if c == '#' {
+			return line[:i], line[i:]
+		}
+	}
+	return line, ""
+}
+
+func rewriteNginxDeprecatedTLS(in []byte) ([]byte, bool) {
+	lines := strings.SplitAfter(string(in), "\n")
+	changed := false
+	for i, line := range lines {
+		code, comment := splitNginxComment(line)
+		updated := sslProtocolsDirective.ReplaceAllStringFunc(code, func(m string) string {
+			sub := sslProtocolsDirective.FindStringSubmatch(m)
+			if len(sub) < 4 || !containsDeprecatedTLS(sub[3]) {
+				return m
+			}
+			changed = true
+			return sub[1] + "ssl_protocols TLSv1.2 TLSv1.3;"
+		})
+		lines[i] = updated + comment
+	}
+	return []byte(strings.Join(lines, "")), changed
+}
 
 func buildNginxModernTLS(f model.Finding) (Fix, error) {
 	p, err := singleConfig(f)
@@ -62,16 +115,31 @@ func buildNginxModernTLS(f model.Finding) (Fix, error) {
 			"connecting. " + proxyRevertNote,
 		Kind: ActionEdit, Path: p,
 		Transform: func(in []byte) ([]byte, error) {
-			if !sslProtocolsLine.Match(in) {
-				return nil, fmt.Errorf("%s no longer sets ssl_protocols; re-scan before fixing", p)
+			out, changed := rewriteNginxDeprecatedTLS(in)
+			if !changed {
+				return nil, fmt.Errorf("%s no longer sets deprecated ssl_protocols; re-scan before fixing", p)
 			}
-			return sslProtocolsLine.ReplaceAll(in, []byte("${1}ssl_protocols TLSv1.2 TLSv1.3;")), nil
+			return out, nil
 		},
 		AfterWrite: nginxReload,
 	}}}, nil
 }
 
-var autoindexOnLine = regexp.MustCompile(`(?mi)^([ \t]*)autoindex[ \t]+on[ \t]*;`)
+var autoindexOnDirective = regexp.MustCompile(`(?i)(^|[ \t{;])autoindex[ \t]+on[ \t]*;`)
+
+func rewriteNginxAutoindex(in []byte) ([]byte, bool) {
+	lines := strings.SplitAfter(string(in), "\n")
+	changed := false
+	for i, line := range lines {
+		code, comment := splitNginxComment(line)
+		if autoindexOnDirective.MatchString(code) {
+			code = autoindexOnDirective.ReplaceAllString(code, "${1}autoindex off;")
+			changed = true
+		}
+		lines[i] = code + comment
+	}
+	return []byte(strings.Join(lines, "")), changed
+}
 
 func buildNginxNoAutoindex(f model.Finding) (Fix, error) {
 	p, err := singleConfig(f)
@@ -87,10 +155,11 @@ func buildNginxNoAutoindex(f model.Finding) (Fix, error) {
 			"that location alone. " + proxyRevertNote,
 		Kind: ActionEdit, Path: p,
 		Transform: func(in []byte) ([]byte, error) {
-			if !autoindexOnLine.Match(in) {
+			out, changed := rewriteNginxAutoindex(in)
+			if !changed {
 				return nil, fmt.Errorf("%s no longer turns autoindex on; re-scan before fixing", p)
 			}
-			return autoindexOnLine.ReplaceAll(in, []byte("${1}autoindex off;")), nil
+			return out, nil
 		},
 		AfterWrite: nginxReload,
 	}}}, nil
@@ -132,13 +201,65 @@ func buildTraefikSecureAPI(f model.Finding) (Fix, error) {
 	now := composeEdit(p, "Remove "+flag+" and recreate "+svc+" now", benefit,
 		risk+" Recreating "+svc+" drops every connection through this proxy for the seconds it takes to start.", svc, remove)
 	now.TakesEffectOn = ""
-	now.AfterWrite = [][]string{{"docker", "compose", "-f", p, "up", "-d", svc}}
+	allFiles, err := composeFiles(f)
+	if err != nil {
+		return Fix{}, err
+	}
+	upCmd := make([]string, 0, 2+2*len(allFiles)+3)
+	upCmd = append(upCmd, "docker", "compose")
+	for _, cf := range allFiles {
+		upCmd = append(upCmd, "-f", cf)
+	}
+	upCmd = append(upCmd, "up", "-d", svc)
+	now.AfterWrite = [][]string{upCmd}
 	later := composeEdit(p, "Remove "+flag+"; recreate "+svc+" yourself", benefit, risk+" "+recreateNote(svc), svc, remove)
 	return Fix{Label: "Stop serving Traefik's dashboard without authentication", Kind: model.RemediationReview,
 		IndividualOnly: true, Actions: []Action{now, later}}, nil
 }
 
-var caddyAdminLine = regexp.MustCompile(`(?m)^([ \t]*)admin[ \t]+[^\s{}#]+`)
+var caddyAdminLine = regexp.MustCompile(`^([ \t]*)admin[ \t]+[^\s{}#]+`)
+
+// rewriteCaddyGlobalAdmin rewrites the admin directive only inside the
+// top-of-file global options block ({ ... }), never touching site blocks,
+// nested subblocks, or heredocs.
+func rewriteCaddyGlobalAdmin(in []byte) ([]byte, bool) {
+	lines := strings.SplitAfter(string(in), "\n")
+	depth := 0
+	inGlobal := false
+	for i, line := range lines {
+		code, comment := splitNginxComment(line)
+		trimmed := strings.TrimSpace(code)
+		if !inGlobal {
+			if trimmed == "" {
+				continue
+			}
+			if trimmed != "{" {
+				return in, false
+			}
+			inGlobal = true
+			depth = 1
+			continue
+		}
+		if depth == 1 {
+			if loc := caddyAdminLine.FindStringSubmatchIndex(code); loc != nil {
+				lines[i] = code[:loc[0]] + code[loc[2]:loc[3]] + "admin localhost:2019" + code[loc[1]:] + comment
+				return []byte(strings.Join(lines, "")), true
+			}
+		}
+		for _, tok := range strings.Fields(trimmed) {
+			switch tok {
+			case "{":
+				depth++
+			case "}":
+				depth--
+			}
+		}
+		if depth <= 0 {
+			break
+		}
+	}
+	return in, false
+}
 
 // buildCaddyAdminLoopback puts the admin address back to Caddy's default in
 // a host Caddyfile. Caddy validates the file before the reload, and the
@@ -159,14 +280,11 @@ func buildCaddyAdminLoopback(f model.Finding) (Fix, error) {
 				"to change and then cannot. " + proxyRevertNote,
 			Kind: ActionEdit, Path: p,
 			Transform: func(in []byte) ([]byte, error) {
-				loc := caddyAdminLine.FindSubmatchIndex(in)
-				if loc == nil {
+				out, changed := rewriteCaddyGlobalAdmin(in)
+				if !changed {
 					return nil, fmt.Errorf("%s no longer sets admin; re-scan before fixing", p)
 				}
-				out := append([]byte{}, in[:loc[0]]...)
-				out = append(out, in[loc[2]:loc[3]]...)
-				out = append(out, "admin localhost:2019"...)
-				return append(out, in[loc[1]:]...), nil
+				return out, nil
 			},
 			AfterWrite: [][]string{
 				{"caddy", "validate", "--config", p, "--adapter", "caddyfile"},

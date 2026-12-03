@@ -104,3 +104,31 @@ func TestLogrotateFixReachesTheTargetTheCheckerUses(t *testing.T) {
 		t.Error("not idempotent")
 	}
 }
+
+func TestLogrotateFixPreservesHigherDefaultAndYearlyBlocks(t *testing.T) {
+	src := "/var/log/yearly.log {\n\tyearly\n}\n" +
+		"/var/log/monthly.log {\n\tmonthly\n}\n" +
+		"/var/log/short.log {\n\tweekly\n\trotate 2\n}\n"
+	fx, ok, err := Default().Build(forensicFinding("forensic.logrotate-short", map[string]string{
+		"logrotate_file": "/etc/logrotate.d/rsyslog",
+		"default_period": "weekly",
+		"default_rotate": "12",
+	}))
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	out, err := fx.Actions[0].Transform([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(out)
+	if strings.Contains(got, "rotate 0") {
+		t.Errorf("must not insert rotate 0 on yearly block:\n%s", got)
+	}
+	if strings.Contains(got, "rotate 2") {
+		t.Errorf("must raise rotate 2 on weekly block and must not insert rotate 2 on monthly block:\n%s", got)
+	}
+	if !strings.Contains(got, "/var/log/monthly.log {\n\tmonthly\n}") {
+		t.Errorf("must not shorten monthly block when default_rotate=12:\n%s", got)
+	}
+}

@@ -485,9 +485,10 @@ func TestAbsentDaemonJSONIsNotPartial(t *testing.T) {
 	}
 }
 
-// An unreadable daemon.json still leaves the unit, which carries both the
-// socket flags and the TLS flags, so the two rules are answered.
-func TestUnreadableDaemonJSONWithAUnitIsNotPartial(t *testing.T) {
+// An unreadable daemon.json is a coverage gap even when the unit is readable,
+// because the unit may not specify -H flags and daemon.json may declare an
+// exposed TCP socket.
+func TestUnreadableDaemonJSONWithAUnitIsPartial(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
 	// A directory in the file's place fails with EISDIR regardless of uid.
 	// CI runs some jobs as root, where a chmod 000 fixture would read fine
@@ -495,8 +496,13 @@ func TestUnreadableDaemonJSONWithAUnitIsNotPartial(t *testing.T) {
 	if err := os.Mkdir(h.c.DaemonConfig, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.c.Check(context.Background(), env(hardenedInfo, "-H fd://")); err != nil {
-		t.Fatalf("the unit covers what daemon.json would have: %v", err)
+	_, err := h.c.Check(context.Background(), env(hardenedInfo, "-H fd://"))
+	var partial *check.PartialError
+	if !errors.As(err, &partial) {
+		t.Fatalf("an unreadable daemon.json must degrade the domain, got %v", err)
+	}
+	if partial.Covered != 5 || partial.Total != 7 {
+		t.Errorf("coverage = %d/%d, want 5/7", partial.Covered, partial.Total)
 	}
 }
 
@@ -754,19 +760,18 @@ func TestANonSystemdHostCannotAuditTheAPISocket(t *testing.T) {
 	}
 }
 
-// And the direction that stays: the unit is the richer source, so having
-// parsed it covers a daemon.json that could not be read. Pinned here as well
-// as in its own test because the guard above sits one line away from it.
-func TestAParsedUnitStillCoversAnUnreadableDaemonJSON(t *testing.T) {
+// An unparseable daemon.json is a coverage gap even when the unit answers, so
+// broken or unreadable daemon configuration never passes silently as clean.
+func TestUnparseableDaemonJSONWithAUnitIsPartial(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
-	// A daemon.json that exists but cannot be parsed.
 	write(t, h.c.DaemonConfig, "{not json")
 
-	fs, err := h.c.Check(context.Background(), env(hardenedInfo, "-H fd:// -H tcp://0.0.0.0:2375"))
-	if err != nil {
-		t.Fatalf("the unit answered, so this is not a coverage gap: %v", err)
+	_, err := h.c.Check(context.Background(), env(hardenedInfo, "-H fd:// -H tcp://0.0.0.0:2375"))
+	var partial *check.PartialError
+	if !errors.As(err, &partial) {
+		t.Fatalf("an unparseable daemon.json must produce a PartialError, got %v", err)
 	}
-	if find(fs, "dockerd.api-unauthenticated") == nil {
-		t.Error("the socket the unit declares must still be judged")
+	if !strings.Contains(partial.Reason, "daemon.json") {
+		t.Errorf("reason = %q, want daemon.json mentioned", partial.Reason)
 	}
 }

@@ -3,10 +3,13 @@ package fix_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/check"
 	accountscheck "github.com/seolcu/hostveil/internal/check/accounts"
+	"github.com/seolcu/hostveil/internal/fix"
+	"github.com/seolcu/hostveil/internal/model"
 )
 
 // Six of accounts' findings edit a file the checker reads back directly
@@ -116,5 +119,60 @@ func writeFixture(t *testing.T, path, contents string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestLoginDefsPreservesDocCommentsAndAvoidsDuplicates(t *testing.T) {
+	src := strings.Join([]string{
+		"#\tPASS_MAX_DAYS\tMaximum number of days a password may be used.",
+		"#\tPASS_MIN_DAYS\tMinimum number of days allowed between password changes.",
+		"#",
+		"PASS_MAX_DAYS\t99999",
+		"PASS_MIN_DAYS\t0",
+		"",
+	}, "\n")
+	f := model.NewFinding("accounts.password-aging", "t", model.SeverityMedium, model.SourceAccounts, model.RemediationAuto,
+		model.WithEvidence("config", "/etc/login.defs"))
+	fx, ok, err := fix.Default().Build(f)
+	if err != nil || !ok {
+		t.Fatalf("Build: ok=%v err=%v", ok, err)
+	}
+	outBytes, err := fx.Actions[0].Transform([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := string(outBytes)
+	if !strings.Contains(out, "#\tPASS_MAX_DAYS\tMaximum number of days a password may be used.") {
+		t.Errorf("documentation comment was rewritten:\n%s", out)
+	}
+	if strings.Count(out, "\nPASS_MAX_DAYS ") != 1 {
+		t.Errorf("expected exactly one active PASS_MAX_DAYS directive:\n%s", out)
+	}
+	if strings.Count(out, "\nPASS_MIN_DAYS ") != 1 {
+		t.Errorf("expected exactly one active PASS_MIN_DAYS directive:\n%s", out)
+	}
+
+	// Commented numeric default is uncommented when no active directive exists,
+	// while a doc-only comment leaves the comment intact and appends at EOF.
+	src2 := "# SHA_CRYPT_MIN_ROUNDS sets the minimum rounds for SHA.\n# SHA_CRYPT_MIN_ROUNDS 1000\n# SHA_CRYPT_MAX_ROUNDS sets the maximum rounds.\n"
+	f2 := model.NewFinding("accounts.password-rounds", "t", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
+		model.WithEvidence("config", "/etc/login.defs"))
+	fx2, ok, err := fix.Default().Build(f2)
+	if err != nil || !ok {
+		t.Fatalf("Build rounds: ok=%v err=%v", ok, err)
+	}
+	out2Bytes, err := fx2.Actions[0].Transform([]byte(src2))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out2 := string(out2Bytes)
+	if !strings.Contains(out2, "# SHA_CRYPT_MIN_ROUNDS sets the minimum rounds for SHA.") {
+		t.Errorf("min doc comment was lost:\n%s", out2)
+	}
+	if !strings.Contains(out2, "# SHA_CRYPT_MAX_ROUNDS sets the maximum rounds.") {
+		t.Errorf("max doc comment was lost:\n%s", out2)
+	}
+	if !strings.Contains(out2, "\nSHA_CRYPT_MIN_ROUNDS 5000\n") || !strings.Contains(out2, "\nSHA_CRYPT_MAX_ROUNDS 10000\n") {
+		t.Errorf("expected updated active round settings:\n%s", out2)
 	}
 }

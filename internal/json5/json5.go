@@ -114,6 +114,7 @@ func (d *Doc) Bytes() ([]byte, error) {
 	}
 
 	type patch struct {
+		path string
 		span
 		lit []byte
 	}
@@ -123,10 +124,20 @@ func (d *Doc) Bytes() ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("encoding value for %q: %w", p, err)
 		}
-		patches = append(patches, patch{span: d.spans[p], lit: lit})
+		patches = append(patches, patch{path: p, span: d.spans[p], lit: lit})
 	}
 	// Apply back to front so an earlier patch's offsets stay valid.
-	sort.Slice(patches, func(i, j int) bool { return patches[i].start > patches[j].start })
+	sort.Slice(patches, func(i, j int) bool {
+		if patches[i].start != patches[j].start {
+			return patches[i].start > patches[j].start
+		}
+		return patches[i].end > patches[j].end
+	})
+	for i := 1; i < len(patches); i++ {
+		if patches[i].end > patches[i-1].start || patches[i].start == patches[i-1].start {
+			return nil, fmt.Errorf("edits for %q and %q overlap and cannot both be applied", patches[i].path, patches[i-1].path)
+		}
+	}
 
 	out := append([]byte(nil), d.src...)
 	for i, p := range patches {

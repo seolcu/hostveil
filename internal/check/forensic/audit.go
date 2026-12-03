@@ -70,12 +70,22 @@ func (c *Checker) serviceUsers() []serviceUser {
 	return out
 }
 
+var (
+	auditNeverRule = regexp.MustCompile(`-a\s+(?:never,\S+|\S+,never)(?:\s|$)`)
+	auditExecve    = regexp.MustCompile(`-S\s+(?:\S*,)?execve(?:,|\s|$)`)
+	auditUIDFilter = regexp.MustCompile(`-F\s+(?:e|a|s|fs)?uid(?:=|!=|<|>|<=|>=)`)
+)
+
 // execRuleFor reports whether an auditctl -l listing records execve for
-// the given user, by uid or by name, as auid, uid or euid.
+// the given user, by uid or by name (as auid, uid or euid), or via an
+// unfiltered execve rule. Suppression rules (-a never,exit) are excluded.
 func execRuleFor(listing string, u serviceUser) bool {
-	who := regexp.MustCompile(`-F (?:e|a)?uid=(?:` + regexp.QuoteMeta(u.uid) + `|` + regexp.QuoteMeta(u.name) + `)(?:\s|$)`)
+	who := regexp.MustCompile(`-F\s+(?:e|a)?uid=(?:` + regexp.QuoteMeta(u.uid) + `|` + regexp.QuoteMeta(u.name) + `)(?:\s|$)`)
 	for _, line := range strings.Split(listing, "\n") {
-		if strings.Contains(line, "execve") && who.MatchString(line) {
+		if auditNeverRule.MatchString(line) || !auditExecve.MatchString(line) {
+			continue
+		}
+		if who.MatchString(line) || !auditUIDFilter.MatchString(line) {
 			return true
 		}
 	}

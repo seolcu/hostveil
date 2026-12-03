@@ -57,13 +57,14 @@ func composeKeyTarget(f model.Finding, has func(compose.Service) bool) (string, 
 	if len(files) == 1 {
 		return files[0], nil
 	}
+	svcName := composeServiceName(f)
 	var carrying []string
 	for _, path := range files {
 		proj, err := compose.ParseFile(path)
 		if err != nil {
 			continue
 		}
-		if svc, ok := proj.Services[f.Service]; ok && has(svc) {
+		if svc, ok := proj.Services[svcName]; ok && has(svc) {
 			carrying = append(carrying, path)
 		}
 	}
@@ -72,10 +73,10 @@ func composeKeyTarget(f model.Finding, has func(compose.Service) bool) (string, 
 		return carrying[0], nil
 	case 0:
 		return "", fmt.Errorf("finding %s: none of the %d files this project is composed from sets it on %s alone, so there is no line to remove",
-			f.ID, len(files), f.Service)
+			f.ID, len(files), svcName)
 	default:
 		return "", fmt.Errorf("finding %s: %s all set it on %s, and removing it from one would leave the others in force",
-			f.ID, strings.Join(carrying, " and "), f.Service)
+			f.ID, strings.Join(carrying, " and "), svcName)
 	}
 }
 
@@ -180,9 +181,10 @@ func buildRemoveHostUserns(f model.Finding) (Fix, error) {
 }
 
 func hasSecurityOpt(opt string) func(compose.Service) bool {
+	want := strings.ReplaceAll(strings.ToLower(strings.ReplaceAll(opt, " ", "")), "=", ":")
 	return func(s compose.Service) bool {
 		for _, o := range s.SecurityOpt {
-			if strings.EqualFold(strings.ReplaceAll(o, " ", ""), opt) {
+			if strings.ReplaceAll(strings.ToLower(strings.ReplaceAll(o, " ", "")), "=", ":") == want {
 				return true
 			}
 		}

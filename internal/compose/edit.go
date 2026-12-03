@@ -226,6 +226,19 @@ func (d *Doc) service(name string) *yaml.Node {
 // AddSecurityOpt appends opt to a service's security_opt list, creating
 // the list if needed. It is a no-op if opt is already present.
 func (d *Doc) AddSecurityOpt(service, opt string) error {
+	svc := d.service(service)
+	if svc == nil {
+		return fmt.Errorf("service %q not found", service)
+	}
+	if seq := mapGet(svc, "security_opt"); seq != nil {
+		want := normalizeSecurityOpt(opt)
+		for _, item := range seq.Content {
+			got := normalizeSecurityOpt(item.Value)
+			if got == want || (want == "no-new-privileges:true" && got == "no-new-privileges") {
+				return nil
+			}
+		}
+	}
 	return d.addSeqItem(service, "security_opt", opt)
 }
 
@@ -305,9 +318,9 @@ func (d *Doc) setTyped(service, key, value, tag string) error {
 	return nil
 }
 
-// BindPortLoopback rewrites a published port whose host port matches
-// hostPort so it binds to 127.0.0.1 instead of all interfaces. It handles
-// both short ("6379:6379") and long-form port entries.
+// BindPortLoopback rewrites every exposed published port whose host port
+// matches hostPort so it binds to loopback instead of all interfaces. It
+// handles both short ("6379:6379", "[::]:6379:6379") and long-form port entries.
 func (d *Doc) BindPortLoopback(service, hostPort string) error {
 	svc := d.service(service)
 	if svc == nil {
@@ -317,6 +330,7 @@ func (d *Doc) BindPortLoopback(service, hostPort string) error {
 	if ports == nil {
 		return fmt.Errorf("service %q has no ports", service)
 	}
+	rewrote := false
 	for _, entry := range ports.Content {
 		switch entry.Kind {
 		case yaml.ScalarNode:
@@ -324,19 +338,33 @@ func (d *Doc) BindPortLoopback(service, hostPort string) error {
 				d.recordReplace(entry, `"`+rewritten+`"`)
 				entry.Value = rewritten
 				entry.Style = yaml.DoubleQuotedStyle
-				return nil
+				rewrote = true
 			}
 		case yaml.MappingNode:
 			if hp := mapGet(entry, "published"); hp != nil && strings.Trim(hp.Value, `"`) == hostPort {
-				// Long-form entries add a host_ip key; leave that to the full
-				// re-encode.
+				hostIP := ""
+				if ipNode := mapGet(entry, "host_ip"); ipNode != nil {
+					hostIP = strings.TrimSpace(ipNode.Value)
+				}
+				if !(Port{HostIP: hostIP, Published: true}).ExposedOnAllInterfaces() {
+					continue
+				}
+				loopback := "127.0.0.1"
+				if strings.Contains(hostIP, ":") {
+					loopback = "::1"
+				}
+				// Long-form entries add or update a host_ip key; leave that to
+				// the full re-encode.
 				d.minimalOff = true
-				mapSet(entry, "host_ip", scalar("127.0.0.1"))
-				return nil
+				mapSet(entry, "host_ip", scalar(loopback))
+				rewrote = true
 			}
 		}
 	}
-	return fmt.Errorf("port %s not found on service %q", hostPort, service)
+	if !rewrote {
+		return fmt.Errorf("port %s not found on service %q", hostPort, service)
+	}
+	return nil
 }
 
 // RemoveKey deletes service.<key> and everything under it. It is the shape
@@ -388,10 +416,12 @@ func (d *Doc) RemoveSeqItem(service, key string, match func(*yaml.Node) bool) er
 }
 
 // RemoveSecurityOpt deletes opt from a service's security_opt list,
-// comparing the way the checker does: case-insensitively, spaces ignored.
+// comparing the way the checker does: case-insensitively, spaces ignored,
+// treating "=" and ":" as equivalent separators.
 func (d *Doc) RemoveSecurityOpt(service, opt string) error {
+	want := normalizeSecurityOpt(opt)
 	return d.RemoveSeqItem(service, "security_opt", func(n *yaml.Node) bool {
-		return n.Kind == yaml.ScalarNode && strings.EqualFold(normalizeOpt(n.Value), normalizeOpt(opt))
+		return n.Kind == yaml.ScalarNode && normalizeSecurityOpt(n.Value) == want
 	})
 }
 
@@ -614,14 +644,30 @@ func blockEndLine(n *yaml.Node) int {
 	return max
 }
 
-// rewriteShortPort turns "6379:6379" or "0.0.0.0:6379:6379" into
-// "127.0.0.1:6379:6379" when the host port matches. Returns ok=false if
-// the entry does not match or is already loopback-bound.
+// rewriteShortPort turns "6379:6379", "0.0.0.0:6379:6379", or "[::]:6379:6379"
+// into a loopback-bound form when the host port matches and the entry is
+// exposed on all interfaces. Returns ok=false if the entry does not match or
+// is not exposed on all interfaces.
 func rewriteShortPort(value, hostPort string) (string, bool) {
 	proto := ""
 	base := value
 	if i := strings.LastIndex(value, "/"); i >= 0 {
 		base, proto = value[:i], value[i:]
+	}
+	if strings.HasPrefix(base, "[") {
+		closeIdx := strings.IndexByte(base, ']')
+		if closeIdx < 0 || closeIdx+1 >= len(base) || base[closeIdx+1] != ':' {
+			return "", false
+		}
+		hostIP := base[1:closeIdx]
+		rest := strings.Split(base[closeIdx+2:], ":")
+		if len(rest) != 2 || rest[0] != hostPort {
+			return "", false
+		}
+		if !(Port{HostIP: hostIP, Published: true}).ExposedOnAllInterfaces() {
+			return "", false
+		}
+		return "[::1]:" + rest[0] + ":" + rest[1] + proto, true
 	}
 	parts := strings.Split(base, ":")
 	switch len(parts) {
@@ -634,8 +680,8 @@ func rewriteShortPort(value, hostPort string) (string, bool) {
 		if parts[1] != hostPort {
 			return "", false
 		}
-		if parts[0] == "127.0.0.1" || parts[0] == "localhost" {
-			return "", false // already loopback
+		if !(Port{HostIP: parts[0], Published: true}).ExposedOnAllInterfaces() {
+			return "", false
 		}
 		return "127.0.0.1:" + parts[1] + ":" + parts[2] + proto, true
 	default:
@@ -676,4 +722,8 @@ func scalar(v string) *yaml.Node {
 
 func normalizeOpt(s string) string {
 	return strings.ReplaceAll(strings.TrimSpace(s), " ", "")
+}
+
+func normalizeSecurityOpt(s string) string {
+	return strings.ReplaceAll(strings.ToLower(normalizeOpt(s)), "=", ":")
 }

@@ -87,9 +87,9 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		return host, cov.Err()
 	}
 
-	projects, unparsed, err := compose.Discover(ctx, env.Runner)
-	if err != nil {
-		return nil, err
+	projects, unparsed, discoverErr := compose.Discover(ctx, env.Runner)
+	if discoverErr != nil {
+		cov.Missed(0, "cannot enumerate Compose projects; compose images were not scanned")
 	}
 
 	var targets []target
@@ -105,7 +105,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	for _, p := range projects {
 		for _, name := range p.ServiceNames() {
 			svc := p.Services[name]
-			add(target{image: svc.Image, service: svc.Name, file: p.File, project: p.Name})
+			add(target{image: svc.Image, service: svc.Name, file: p.File, files: p.Files, project: p.Name})
 		}
 	}
 
@@ -131,6 +131,9 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	// here would hand back a scored axis built on nothing.
 	if hostErr != nil && failed == attempted {
 		if attempted == 0 {
+			if discoverErr != nil {
+				return nil, fmt.Errorf("%v; %w", hostErr, discoverErr)
+			}
 			return nil, hostErr
 		}
 		return nil, fmt.Errorf("no image could be scanned: %w", firstErr)
@@ -184,6 +187,7 @@ type target struct {
 	image      string
 	service    string
 	file       string
+	files      []string
 	project    string
 	standalone bool
 }
@@ -669,13 +673,17 @@ func imageService(project, service string) string {
 }
 
 func imageOpts(t target) []model.FindingOption {
-	return []model.FindingOption{
+	opts := []model.FindingOption{
 		model.WithService(imageService(t.project, t.service)),
 		model.WithEvidence("image", t.image),
 		model.WithMetadata("file", t.file),
 		model.WithMetadata("service", t.service),
 		model.WithMetadata("project", t.project),
 	}
+	if len(t.files) > 0 {
+		opts = append(opts, model.WithMetadata("files", strings.Join(t.files, model.PathListSeparator)))
+	}
+	return opts
 }
 
 // imageReferenceIsMutable reports whether re-pulling the reference could

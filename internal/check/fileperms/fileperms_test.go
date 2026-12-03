@@ -308,3 +308,44 @@ func TestTheDistributionDefaultCrontabIsLowNotHigh(t *testing.T) {
 		}
 	}
 }
+
+func TestWrongOwnerDeduplicatedAndPatternsUnreadableDir(t *testing.T) {
+	path := writeMode(t, "crontab", 0o644)
+	c := &Checker{
+		OwnerUID: os.Geteuid() + 1,
+		Rules: []Rule{
+			{Path: path, MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.crontab", Title: "a", Desc: "d"},
+			{Path: path, MaxMode: 0o600, Sev: model.SeverityLow, ID: "fileperms.crontab-readable", Title: "b", Desc: "d"},
+		},
+	}
+	fs, err := c.Check(context.Background(), platform.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fs {
+		if f.ID == ownerFindingID {
+			if strings.Count(f.Evidence["owner-paths"], path) != 1 {
+				t.Errorf("duplicate path in owner-paths: %q", f.Evidence["owner-paths"])
+			}
+		}
+	}
+
+	if os.Geteuid() == 0 {
+		return
+	}
+	locked := filepath.Join(t.TempDir(), "bin")
+	if err := os.Mkdir(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(locked, 0o700) })
+	c2 := &Checker{
+		Rules: []Rule{
+			{Patterns: []string{filepath.Join(locked, "*-linux-gnu-as")}, MaxMode: 0o750, Sev: model.SeverityLow, ID: "fileperms.compiler", Title: "c", Desc: "d"},
+		},
+	}
+	_, err = c2.Check(context.Background(), platform.Env{})
+	var pe *check.PartialError
+	if !errors.As(err, &pe) {
+		t.Fatalf("unreadable Patterns dir must return PartialError, got %v", err)
+	}
+}

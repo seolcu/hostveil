@@ -497,3 +497,48 @@ func TestAModuleBlockedInAnotherFileIsNotReported(t *testing.T) {
 		}
 	}
 }
+
+func TestModuleFindingsDemotedInContainerAndEarlierOriginWording(t *testing.T) {
+	dir := t.TempDir()
+	c := &Checker{
+		Root:         t.TempDir(),
+		ModprobePath: filepath.Join(dir, "99-hostveil-hardening.conf"),
+		InContainer:  inAContainer,
+	}
+	fs, err := c.Check(context.Background(), checktest.New().Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	seenMod := false
+	for _, f := range fs {
+		if strings.HasPrefix(f.ID, "sysctl.module-") {
+			seenMod = true
+			if f.Remediation != model.RemediationManual || f.Evidence["scanned_from"] != "inside a container" {
+				t.Errorf("%s inside container: rem=%v ev=%v", f.ID, f.Remediation, f.Evidence)
+			}
+		}
+	}
+	if !seenMod {
+		t.Fatal("expected sysctl.module-* findings")
+	}
+
+	// An origin sorting before 60-hostveil-* must not claim it is read after /etc/sysctl.d.
+	confDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(confDir, "10-early.conf"), []byte("kernel.yama.ptrace_scope = 0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := writeKeys(t, map[string]string{"kernel.yama.ptrace_scope": "0"})
+	c2 := checkerFor(root)
+	c2.ConfDirs = []string{confDir}
+	fs2, err := c2.Check(context.Background(), platform.Env{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range fs2 {
+		if f.ID == "sysctl.ptrace-scope" {
+			if strings.Contains(f.HowToFix, "read after anything in /etc/sysctl.d") {
+				t.Errorf("10-early.conf does not outrank 60-hostveil-*: %s", f.HowToFix)
+			}
+		}
+	}
+}

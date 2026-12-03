@@ -6,6 +6,7 @@ package compose
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"github.com/seolcu/hostveil/internal/check"
@@ -54,8 +55,10 @@ func (*Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding, e
 			svc := p.Services[name]
 			for _, fnd := range auditService(svc) {
 				// The compose file is not the only place a healthcheck can
-				// come from. See imageDeclaresHealthcheck.
-				if fnd.ID == "compose.ds012" && imageDeclaresHealthcheck(ctx, env.Runner, svc.Image) {
+				// come from. See imageDeclaresHealthcheck. If the compose
+				// service explicitly disables the healthcheck, the image's own
+				// HEALTHCHECK is overridden and does not run.
+				if fnd.ID == "compose.ds012" && !svc.Healthcheck.Disabled() && imageDeclaresHealthcheck(ctx, env.Runner, svc.Image) {
 					continue
 				}
 				// Record where the fix layer should apply the change.
@@ -141,6 +144,9 @@ var runtimeOnlyRules = []rule{
 	ruleNoHealthcheck,
 	ruleNoResourceLimits,
 	ruleWritableRootFS,
+	ruleSeccompUnconfined,
+	ruleAppArmorUnconfined,
+	ruleHostUserNamespace,
 }
 
 // auditContainer audits a container with no compose file behind it.
@@ -390,9 +396,14 @@ func ruleDangerousCaps(s compose.Service) (model.Finding, bool) {
 	return model.Finding{}, false
 }
 
+func normalizeSecurityOpt(opt string) string {
+	return strings.ReplaceAll(strings.ToLower(strings.ReplaceAll(opt, " ", "")), "=", ":")
+}
+
 func ruleNoNewPrivileges(s compose.Service) (model.Finding, bool) {
 	for _, o := range s.SecurityOpt {
-		if strings.Contains(strings.ReplaceAll(o, " ", ""), "no-new-privileges:true") {
+		norm := normalizeSecurityOpt(o)
+		if norm == "no-new-privileges" || norm == "no-new-privileges:true" {
 			return model.Finding{}, false
 		}
 	}
@@ -404,7 +415,9 @@ func ruleNoNewPrivileges(s compose.Service) (model.Finding, bool) {
 
 func ruleRunsAsRoot(s compose.Service) (model.Finding, bool) {
 	u := strings.TrimSpace(s.User)
-	if u != "" && u != "0" && u != "root" && u != "0:0" && u != "root:root" {
+	user, _, _ := strings.Cut(u, ":")
+	user = strings.TrimSpace(user)
+	if user != "" && user != "0" && !strings.EqualFold(user, "root") {
 		return model.Finding{}, false
 	}
 	return f("ds009", "Container runs as root", model.SeverityMedium, model.RemediationReview, s.Name,
@@ -442,7 +455,7 @@ func ruleNoRestart(s compose.Service) (model.Finding, bool) {
 }
 
 func ruleNoHealthcheck(s compose.Service) (model.Finding, bool) {
-	if s.Healthcheck != nil {
+	if s.Healthcheck != nil && !s.Healthcheck.Disabled() {
 		return model.Finding{}, false
 	}
 	return f("ds012", "No healthcheck defined", model.SeverityLow, model.RemediationManual, s.Name,
@@ -474,7 +487,7 @@ func ruleWritableRootFS(s compose.Service) (model.Finding, bool) {
 
 func ruleSeccompUnconfined(s compose.Service) (model.Finding, bool) {
 	for _, opt := range s.SecurityOpt {
-		if strings.EqualFold(strings.ReplaceAll(opt, " ", ""), "seccomp:unconfined") {
+		if normalizeSecurityOpt(opt) == "seccomp:unconfined" {
 			return f("ds023", "Container disables the seccomp syscall filter", model.SeverityHigh, model.RemediationReview, s.Name,
 				model.WithDescription("seccomp:unconfined removes Docker's default syscall denylist, exposing a compromised container to kernel interfaces that are normally blocked."),
 				model.WithHowToFix("Remove `seccomp:unconfined`, or replace it with a reviewed profile containing only the additional syscalls this application needs.")), true
@@ -485,7 +498,7 @@ func ruleSeccompUnconfined(s compose.Service) (model.Finding, bool) {
 
 func ruleAppArmorUnconfined(s compose.Service) (model.Finding, bool) {
 	for _, opt := range s.SecurityOpt {
-		if strings.EqualFold(strings.ReplaceAll(opt, " ", ""), "apparmor:unconfined") {
+		if normalizeSecurityOpt(opt) == "apparmor:unconfined" {
 			return f("ds024", "Container disables its AppArmor profile", model.SeverityMedium, model.RemediationReview, s.Name,
 				model.WithDescription("apparmor:unconfined removes a host-enforced boundary around the container process and widens what a compromise can read or execute."),
 				model.WithHowToFix("Remove `apparmor:unconfined`, or assign a reviewed application-specific AppArmor profile.")), true
@@ -510,7 +523,13 @@ func ruleInlineSecret(s compose.Service) (model.Finding, bool) {
 	if s.RawEnvironment != nil {
 		env = s.RawEnvironment
 	}
-	for k, v := range env {
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		v := env[k]
 		// The heuristic is shared with the agent checker; keeping one copy
 		// stops the two domains from drifting on what counts as a secret.
 		if !secretkey.Matches(k) || !secretkey.LooksLiteral(v) {
@@ -543,21 +562,11 @@ func imageBasename(image string) string {
 		return ""
 	}
 	name := image
-	if i := strings.IndexAny(name, "@:"); i >= 0 {
-		// strip tag/digest, but keep a registry port (host:5000/img) intact:
-		// only strip after the last path segment.
-		if slash := strings.LastIndex(name, "/"); slash >= 0 {
-			seg := name[slash+1:]
-			if j := strings.IndexAny(seg, "@:"); j >= 0 {
-				seg = seg[:j]
-			}
-			name = seg
-		} else if j := strings.IndexByte(name, ':'); j >= 0 {
-			name = name[:j]
-		}
-	}
 	if slash := strings.LastIndex(name, "/"); slash >= 0 {
 		name = name[slash+1:]
+	}
+	if i := strings.IndexAny(name, "@:"); i >= 0 {
+		name = name[:i]
 	}
 	return strings.ToLower(name)
 }

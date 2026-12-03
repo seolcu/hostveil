@@ -24,18 +24,25 @@ import (
 // declares nothing", and of the two ways to be wrong here, reporting a
 // healthcheck that is already there costs the operator a moment and hiding a
 // missing one costs them the thing the check is for.
+const healthcheckInspectFormat = "{{if .Config.Healthcheck}}{{if .Config.Healthcheck.Test}}{{index .Config.Healthcheck.Test 0}}{{end}}{{end}}"
+
 func imageDeclaresHealthcheck(ctx context.Context, r platform.CommandRunner, image string) bool {
 	if strings.TrimSpace(image) == "" {
 		return false
 	}
-	// The format prints exactly one token so a daemon that answers something
-	// unexpected is a miss. Asking for the whole struct
-	// and searching it would call a healthcheck present on any image whose
-	// metadata happens to contain the word.
+	// The format prints the first token of Healthcheck.Test (CMD, CMD-SHELL,
+	// or NONE) so a daemon answering anything unexpected is a miss and an
+	// image that disables healthchecks with HEALTHCHECK NONE is treated as
+	// having none.
 	out, err := r.Run(ctx, "docker", "image", "inspect",
-		"--format", "{{if .Config.Healthcheck}}{{if .Config.Healthcheck.Test}}yes{{end}}{{end}}", image)
+		"--format", healthcheckInspectFormat, image)
 	if err != nil {
 		return false
 	}
-	return strings.TrimSpace(string(out)) == "yes"
+	switch strings.TrimSpace(string(out)) {
+	case "CMD", "CMD-SHELL":
+		return true
+	default:
+		return false
+	}
 }

@@ -57,3 +57,45 @@ func TestUFWInactiveBlocksNothing(t *testing.T) {
 		t.Error("an inactive ufw blocks nothing")
 	}
 }
+
+func TestUFWSourceScopedDenyDoesNotBlockEveryone(t *testing.T) {
+	status := `Status: active
+Default: allow (incoming), allow (outgoing), disabled (routed)
+
+To                         Action      From
+--                         ------      ----
+6379/tcp                   DENY IN     192.168.1.50
+6379/tcp (v6)              DENY IN     fe80::1
+`
+	v := parseUFWStatus(status)
+	if v.Blocks(6379) {
+		t.Error("a source-scoped DENY rule does not block the port for other sources")
+	}
+}
+
+func TestUFWUnparsedInboundAllowMakesViewUnclear(t *testing.T) {
+	status := `Status: active
+Default: deny (incoming), allow (outgoing), disabled (routed)
+
+To                         Action      From
+--                         ------      ----
+6379/tcp on eth0           ALLOW IN    Anywhere
+`
+	v := parseUFWStatus(status)
+	if v.Blocks(6379) || v.Blocks(5432) {
+		t.Error("an unparsed inbound ALLOW rule must prevent Blocks from returning true")
+	}
+
+	// Cleanly parsed UDP-only allow rule must NOT make the view unclear.
+	udpOnly := `Status: active
+Default: deny (incoming), allow (outgoing), disabled (routed)
+
+To                         Action      From
+--                         ------      ----
+53/udp                     ALLOW IN    Anywhere
+`
+	v2 := parseUFWStatus(udpOnly)
+	if !v2.Blocks(6379) {
+		t.Error("a UDP-only allow rule must not mark the TCP view unclear")
+	}
+}

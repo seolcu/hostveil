@@ -223,3 +223,24 @@ func TestTheComposeFixEditsTheOverrideThatPublishesThePort(t *testing.T) {
 		t.Errorf("the override still publishes on every interface after the fix:\n%s", out)
 	}
 }
+
+func TestBuildRepullImagePassesAllComposeFiles(t *testing.T) {
+	f := model.NewFinding("cve.outdated-image", "t", model.SeverityHigh, model.SourceCVE, model.RemediationReview,
+		model.WithService("stack/web"),
+		model.WithMetadata("file", "/opt/stack/docker-compose.yml"),
+		model.WithMetadata("files", "/opt/stack/docker-compose.yml"+model.PathListSeparator+"/opt/stack/docker-compose.override.yml"),
+		model.WithMetadata("service", "web"),
+		model.WithEvidence("reference", "tag"))
+	fx, ok, err := fix.Default().Build(f)
+	if err != nil || !ok {
+		t.Fatalf("Build: ok=%v err=%v", ok, err)
+	}
+	wantPull := "docker compose -f /opt/stack/docker-compose.yml -f /opt/stack/docker-compose.override.yml pull web"
+	wantUp := "docker compose -f /opt/stack/docker-compose.yml -f /opt/stack/docker-compose.override.yml up -d web"
+	if got := strings.Join(fx.Actions[0].Commands[0], " "); got != wantPull {
+		t.Errorf("pull = %q, want %q", got, wantPull)
+	}
+	if got := strings.Join(fx.Actions[0].Commands[1], " "); got != wantUp {
+		t.Errorf("up = %q, want %q", got, wantUp)
+	}
+}

@@ -317,28 +317,35 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 		if !r.Flagged(vals) {
 			continue
 		}
+		dropIn := "/etc/sysctl.d/60-hostveil-" + strings.TrimPrefix(r.ID, "sysctl.") + ".conf"
 		opts := []model.FindingOption{
 			model.WithDescription(r.Desc),
 			model.WithEvidence("value", evidenceFor(r.Keys, vals)),
 			// Name the file the default persistent action may create so
 			// rollback measurements can record its absence before fixing.
-			model.WithEvidence("fix-target", "/etc/sysctl.d/60-hostveil-"+strings.TrimPrefix(r.ID, "sysctl.")+".conf"),
+			model.WithEvidence("fix-target", dropIn),
 			// The machine-readable form of the same recommendation, so the
 			// fix registry can build an action from the finding alone; a
 			// fix never sees the Rule it came from.
 			model.WithEvidence("set", strings.Join(r.Set, ",")),
 		}
 		if origin, ok := originOf(r.Keys, vals, byKey); ok {
-			// Name the file, and tell the operator to edit it. A new file under /etc/sysctl.d is only read
-			// before this one on the hosts where it happens to sort earlier,
-			// and on the common case (Ubuntu's 99-sysctl.conf symlink to
-			// /etc/sysctl.conf) it is read before it and loses silently.
 			opts = append(opts,
 				model.WithEvidence("set-by", origin.String()),
 				model.WithEvidence("fix-origin", origin.Path),
-				model.WithHowToFix(fmt.Sprintf(
+			)
+			outranks := origin.Path == defaultConfFile ||
+				(c.ConfFile != "" && origin.Path == c.ConfFile) ||
+				filepath.Base(origin.Path) > filepath.Base(dropIn)
+			if outranks {
+				opts = append(opts, model.WithHowToFix(fmt.Sprintf(
 					"`%s` sets this value and is read after anything in /etc/sysctl.d, so a new drop-in there would not take effect. Change that line to `%s`, then run `sysctl --system` to apply it without a reboot.",
 					origin, r.Want)))
+			} else {
+				opts = append(opts, model.WithHowToFix(fmt.Sprintf(
+					"`%s` sets this value. Override it by adding `%s` to a file under /etc/sysctl.d (e.g. %s), then run `sysctl --system` to apply it without a reboot.",
+					origin, r.Want, filepath.Base(dropIn))))
+			}
 		} else {
 			opts = append(opts, model.WithHowToFix(fmt.Sprintf(
 				"Add `%s` to a file under /etc/sysctl.d (e.g. 99-hardening.conf), then run `sysctl --system` to apply it without a reboot.", r.Want)))
@@ -388,7 +395,11 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 					kind = model.RemediationAuto
 				}
 			}
-			findings = append(findings, model.NewFinding(module.id, "Optional kernel protocol or driver is available: "+module.name, model.SeverityLow, model.SourceSysctl, kind, opts...))
+			f := model.NewFinding(module.id, "Optional kernel protocol or driver is available: "+module.name, model.SeverityLow, model.SourceSysctl, kind, opts...)
+			if inContainer {
+				demoteForContainer(&f, containerWhy, "install "+module.name+" /bin/false")
+			}
+			findings = append(findings, f)
 		}
 	}
 	if len(unreadable) > 0 {

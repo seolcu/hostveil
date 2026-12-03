@@ -8,7 +8,7 @@ import (
 	"github.com/seolcu/hostveil/internal/check/checktest"
 )
 
-const hcFormat = "{{if .Config.Healthcheck}}{{if .Config.Healthcheck.Test}}yes{{end}}{{end}}"
+const hcFormat = healthcheckInspectFormat
 
 // The image is the other place a healthcheck comes from, and ds012 read only
 // the compose file. On a real host this produced the finding "No healthcheck
@@ -22,9 +22,16 @@ func TestAnImagesOwnHealthcheckCountsAsOne(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("the image declares one", func(t *testing.T) {
-		r := checktest.New().Script("yes\n", argv("itzg/minecraft-server:java25")...)
+		r := checktest.New().Script("CMD-SHELL\n", argv("itzg/minecraft-server:java25")...)
 		if !imageDeclaresHealthcheck(ctx, r, "itzg/minecraft-server:java25") {
 			t.Error("an image with a HEALTHCHECK was read as having none")
+		}
+	})
+
+	t.Run("the image disables healthcheck with NONE", func(t *testing.T) {
+		r := checktest.New().Script("NONE\n", argv("custom/disabled:1")...)
+		if imageDeclaresHealthcheck(ctx, r, "custom/disabled:1") {
+			t.Error("an image with HEALTHCHECK NONE was read as having one")
 		}
 	})
 

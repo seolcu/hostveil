@@ -73,6 +73,13 @@ func composeFiles(f model.Finding) ([]string, error) {
 // Compose resolves scalars last-wins, so the file that decides is the last one
 // defining the service. Writing into an earlier one would be overwritten by
 // the merge and the fix would report a success docker never sees.
+func composeServiceName(f model.Finding) string {
+	if svc := f.Metadata["service"]; svc != "" {
+		return svc
+	}
+	return f.Service
+}
+
 func composeScalarTarget(f model.Finding) (string, error) {
 	files, err := composeFiles(f)
 	if err != nil {
@@ -81,17 +88,18 @@ func composeScalarTarget(f model.Finding) (string, error) {
 	if len(files) == 1 {
 		return files[0], nil
 	}
+	svc := composeServiceName(f)
 	for i := len(files) - 1; i >= 0; i-- {
 		proj, err := compose.ParseFile(files[i])
 		if err != nil {
 			continue // a file this scan could not read decides nothing it can prove
 		}
-		if _, ok := proj.Services[f.Service]; ok {
+		if _, ok := proj.Services[svc]; ok {
 			return files[i], nil
 		}
 	}
 	return "", fmt.Errorf("finding %s: none of the %d files this project is composed from defines %s, so there is no file to edit",
-		f.ID, len(files), f.Service)
+		f.ID, len(files), svc)
 }
 
 // composePortTarget is the file to edit when rebinding a published port, and
@@ -116,13 +124,14 @@ func composePortTarget(f model.Finding, port string) (string, error) {
 	if len(files) == 1 {
 		return files[0], nil
 	}
+	svcName := composeServiceName(f)
 	var publishes []string
 	for _, path := range files {
 		proj, err := compose.ParseFile(path)
 		if err != nil {
 			continue
 		}
-		svc, ok := proj.Services[f.Service]
+		svc, ok := proj.Services[svcName]
 		if !ok {
 			continue
 		}
@@ -234,7 +243,7 @@ func buildSetMemLimit(f model.Finding) (Fix, error) {
 // directory to the file's parent, keeping relative env_file and build paths
 // resolvable.
 func buildRepullImage(f model.Finding) (Fix, error) {
-	path, err := composeScalarTarget(f)
+	files, err := composeFiles(f)
 	if err != nil {
 		return Fix{}, err
 	}
@@ -251,7 +260,14 @@ func buildRepullImage(f model.Finding) (Fix, error) {
 	}
 
 	noRollback := "There is no rollback checkpoint: exec fixes are not file-backed, so Hostveil cannot undo this."
-	pull := []string{"docker", "compose", "-f", path, "pull", svc}
+	base := make([]string, 0, 2+2*len(files)+3)
+	base = append(base, "docker", "compose")
+	for _, p := range files {
+		base = append(base, "-f", p)
+	}
+	pull := append(append([]string(nil), base...), "pull", svc)
+	up := append(append([]string(nil), base...), "up", "-d", svc)
+	fileFlags := strings.Join(files, " -f ")
 
 	return Fix{
 		Label: "Update the image for " + svc,
@@ -264,11 +280,11 @@ func buildRepullImage(f model.Finding) (Fix, error) {
 					"triggered this finding, though Hostveil cannot guarantee it does, since the same tag " +
 					"can also move for unrelated reasons. On a host where staying current matters more than " +
 					"staying unchanged, this is the fastest way to find out.",
-				Warning: "This recreates the container: the service goes down briefly and comes back on a different image. " + noRollback + " Note the current image ID (`docker compose -f " + path + " images`) before applying, so you can pin it back if the new one misbehaves. The new image may also carry unrelated upstream changes since you last pulled. On a host you are not trying to disturb, that is a real cost to weigh against a fix that is not guaranteed to land anyway.",
+				Warning: "This recreates the container: the service goes down briefly and comes back on a different image. " + noRollback + " Note the current image ID (`docker compose -f " + fileFlags + " images`) before applying, so you can pin it back if the new one misbehaves. The new image may also carry unrelated upstream changes since you last pulled. On a host you are not trying to disturb, that is a real cost to weigh against a fix that is not guaranteed to land anyway.",
 				Kind:    ActionExec,
 				Commands: [][]string{
 					pull,
-					{"docker", "compose", "-f", path, "up", "-d", svc},
+					up,
 				},
 			},
 			{

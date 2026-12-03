@@ -800,3 +800,36 @@ func TestSummaryNamesEachSeverityOnce(t *testing.T) {
 		t.Errorf("evidence[%q] = %q, want 2", top, got)
 	}
 }
+
+func TestComposeDiscoverErrorKeepsHostCVEsAndMetadataFiles(t *testing.T) {
+	hostOut := `{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-2025-1","PkgName":"curl","FixedVersion":"","Severity":"HIGH"}]}]}`
+	r := &scriptRunner{
+		host:   hostOut,
+		lsJSON: "not-valid-json",
+	}
+	fs, err := New().Check(context.Background(), platform.Env{Runner: r})
+	var partial *check.PartialError
+	if !errors.As(err, &partial) {
+		t.Fatalf("expected PartialError on compose.Discover failure, got %v", err)
+	}
+	if len(fs) != 1 || fs[0].ID != "cve.unpatched-host" {
+		t.Errorf("host CVEs must be preserved on compose.Discover error; got %v", fs)
+	}
+
+	// Verify Metadata["files"] is populated on compose targets.
+	out := `{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-2025-2","PkgName":"openssl","FixedVersion":"2.0","Severity":"HIGH"}]}]}`
+	imgFs, err := parseTrivy([]byte(out), target{
+		image:   "nginx:1.25",
+		service: "web",
+		file:    "/opt/app/docker-compose.yml",
+		files:   []string{"/opt/app/docker-compose.yml", "/opt/app/override.yml"},
+		project: "app",
+	})
+	if err != nil || len(imgFs) != 1 {
+		t.Fatalf("parseTrivy: fs=%v err=%v", imgFs, err)
+	}
+	wantFiles := "/opt/app/docker-compose.yml" + model.PathListSeparator + "/opt/app/override.yml"
+	if imgFs[0].Metadata["files"] != wantFiles {
+		t.Errorf("Metadata[files] = %q, want %q", imgFs[0].Metadata["files"], wantFiles)
+	}
+}

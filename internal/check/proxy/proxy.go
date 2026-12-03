@@ -220,18 +220,14 @@ func isTraefik(s compose.Service) bool {
 // split between them. The command line first: `--api.insecure=true` is what
 // nearly every copied compose file carries.
 func traefikInsecureAPI(s compose.Service) (string, bool) {
-	for _, arg := range s.Command {
-		a := strings.ToLower(strings.TrimSpace(arg))
-		a = strings.TrimPrefix(a, "\"")
-		a = strings.TrimSuffix(a, "\"")
-		switch {
-		case a == "--api.insecure" || a == "--api.insecure=true":
-			return "command: " + strings.TrimSpace(arg), true
-		case strings.HasPrefix(a, "--api.insecure="):
-			// Anything but true is an explicit off, which is the reason for
-			// writing it out.
-			if strings.TrimPrefix(a, "--api.insecure=") == "true" {
-				return "command: " + strings.TrimSpace(arg), true
+	for _, entry := range s.Command {
+		for _, tok := range splitCommandTokens(entry) {
+			a := strings.ToLower(strings.Trim(strings.TrimSpace(tok), `"'`))
+			if a == "--api.insecure" {
+				return "command: " + strings.TrimSpace(tok), true
+			}
+			if val, ok := strings.CutPrefix(a, "--api.insecure="); ok && isTrue(val) {
+				return "command: " + strings.TrimSpace(tok), true
 			}
 		}
 	}
@@ -241,6 +237,17 @@ func traefikInsecureAPI(s compose.Service) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+func splitCommandTokens(entry string) []string {
+	trimmed := strings.TrimSpace(entry)
+	if trimmed == "" {
+		return nil
+	}
+	if !strings.ContainsAny(trimmed, " \t\n\r") {
+		return []string{trimmed}
+	}
+	return strings.Fields(trimmed)
 }
 
 func isTrue(v string) bool {
@@ -268,6 +275,9 @@ func traefikFinding(p compose.Project, name string, svc compose.Service, where s
 	}
 	if p.File != "" {
 		opts = append(opts, model.WithMetadata("file", p.File), model.WithEvidence("file", p.File))
+	}
+	if len(p.Files) > 0 {
+		opts = append(opts, model.WithMetadata("files", strings.Join(p.Files, model.PathListSeparator)))
 	}
 	if p.Name != "" {
 		opts = append(opts, model.WithEvidence("project", p.Name))
@@ -486,8 +496,21 @@ func nginxFiles(root string) ([]string, []string) {
 			if gerr != nil {
 				continue
 			}
+			if len(matches) == 0 && strings.ContainsAny(pattern, "*?[") {
+				if _, rerr := os.ReadDir(filepath.Dir(pattern)); rerr != nil && !os.IsNotExist(rerr) {
+					unread = append(unread, pattern)
+				}
+				continue
+			}
 			for _, m := range matches {
-				if fi, serr := os.Stat(m); serr == nil && !fi.IsDir() {
+				fi, serr := os.Stat(m)
+				if serr != nil {
+					if !os.IsNotExist(serr) {
+						unread = append(unread, m)
+					}
+					continue
+				}
+				if !fi.IsDir() {
 					walk(m, depth+1)
 				}
 			}

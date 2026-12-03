@@ -61,11 +61,30 @@ type Service struct {
 	// tutorial passes `--api.insecure=true` here. StringOrList because compose accepts both the shell form and the
 	// exec form.
 	Command     StringOrList      `yaml:"command"`
-	Healthcheck *yaml.Node        `yaml:"healthcheck"`
+	Healthcheck *Healthcheck      `yaml:"healthcheck"`
 	Deploy      *Deploy           `yaml:"deploy"`
 	MemLimit    string            `yaml:"mem_limit"`
 	CPUs        string            `yaml:"cpus"`
 	Labels      map[string]string `yaml:"-"`
+}
+
+// Healthcheck holds the subset of a compose healthcheck definition Hostveil
+// inspects: whether it is explicitly disabled or declares a test command.
+type Healthcheck struct {
+	Test    StringOrList `yaml:"test"`
+	Disable bool         `yaml:"disable"`
+}
+
+// Disabled reports whether this healthcheck explicitly turns healthchecks off
+// (`disable: true` or `test: ["NONE"]`).
+func (h *Healthcheck) Disabled() bool {
+	if h == nil {
+		return false
+	}
+	if h.Disable {
+		return true
+	}
+	return len(h.Test) > 0 && strings.EqualFold(strings.TrimSpace(h.Test[0]), "NONE")
 }
 
 // Deploy carries the resource limits Hostveil checks for.
@@ -96,7 +115,7 @@ func (p Port) ExposedOnAllInterfaces() bool {
 		return false
 	}
 	switch p.HostIP {
-	case "", "0.0.0.0", "::", "[::]":
+	case "", "0.0.0.0", "::", "[::]", "::0", "[::0]":
 		return true
 	default:
 		return false
@@ -135,6 +154,22 @@ func (p *Port) parseShort(s string) error {
 	if proto, rest, ok := cutLast(s, "/"); ok {
 		p.Protocol = rest
 		s = proto
+	}
+	if strings.HasPrefix(s, "[") {
+		closeIdx := strings.IndexByte(s, ']')
+		if closeIdx < 0 || closeIdx+1 >= len(s) || s[closeIdx+1] != ':' {
+			return fmt.Errorf("cannot parse port %q", s)
+		}
+		hostIP := s[1:closeIdx]
+		rest := strings.Split(s[closeIdx+2:], ":")
+		if len(rest) != 2 {
+			return fmt.Errorf("cannot parse port %q", s)
+		}
+		p.HostIP = hostIP
+		p.HostPort = rest[0]
+		p.ContainerPort = rest[1]
+		p.Published = true
+		return nil
 	}
 	parts := strings.Split(s, ":")
 	switch len(parts) {
@@ -205,7 +240,12 @@ func (v *Volume) parseShort(s string) error {
 	default:
 		v.Source = parts[0]
 		v.Target = parts[1]
-		v.ReadOnly = parts[2] == "ro" || strings.Contains(parts[2], "ro")
+		for _, o := range strings.Split(parts[2], ",") {
+			if o == "ro" || o == "rro" {
+				v.ReadOnly = true
+				break
+			}
+		}
 	}
 	v.Bind = strings.HasPrefix(v.Source, "/") || strings.HasPrefix(v.Source, ".")
 	return nil

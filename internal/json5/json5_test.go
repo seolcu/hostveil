@@ -80,19 +80,14 @@ func TestSetRewritesTheRightScalarKinds(t *testing.T) {
 	}{
 		{"string", `{"tools":{"exec":{"security":"full"}}}`, "tools.exec.security", "deny", `{"tools":{"exec":{"security":"deny"}}}`},
 		{"bool", `{"tools":{"elevated":{"enabled":true}}}`, "tools.elevated.enabled", false, `{"tools":{"elevated":{"enabled":false}}}`},
-		{"bare key", `{tools:{exec:{security:'x'}}}`, "tools.exec.security", "deny", ""},
-		{"single-quoted value", `{"a":'full'}`, "a", "deny", ""},
+		{"bare key", `{tools:{exec:{security:'x'}}}`, "tools.exec.security", "deny", `{tools:{exec:{security:"deny"}}}`},
+		{"single-quoted value", `{"a":'full'}`, "a", "deny", `{"a":"deny"}`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			d, err := Load([]byte(tc.src))
 			if err != nil {
-				// Single quotes and bare keys are JSON5 the locator
-				// understands but encoding/json cannot decode, so Load
-				// refuses them. That is the accurate outcome: the checker
-				// could not read such a file either, so there is no
-				// finding for a fix to serve.
-				t.Skipf("not decodable, so not fixable: %v", err)
+				t.Fatalf("Load: %v", err)
 			}
 			if err := d.Set(tc.path, tc.v); err != nil {
 				t.Fatalf("Set: %v", err)
@@ -138,6 +133,52 @@ func TestAmbiguousDottedKeyIsRefused(t *testing.T) {
 	}
 	if err := d.Set("a.b", 3); err == nil || !strings.Contains(err.Error(), "ambiguous") {
 		t.Errorf("want an ambiguity error, got %v", err)
+	}
+
+	d2, err := Load([]byte(`{"a.b":{"c":1}}`))
+	if err != nil {
+		t.Fatalf("Load dotted-only: %v", err)
+	}
+	if d2.Has("a.b") || d2.Has("a.b.c") {
+		t.Fatal("Has accepted a literal-dot key or its descendant")
+	}
+	if err := d2.Set("a.b.c", 2); err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Errorf("want an ambiguity error on descendant, got %v", err)
+	}
+}
+
+func TestSingleQuotedStringsAndBareKeysDecode(t *testing.T) {
+	src := `{
+  // comment
+  url: 'http://example.com/a/*b*/',
+  msg: 'it\'s "quoted", }',
+  nested: { flag: true, },
+}`
+	got, err := Decode([]byte(src))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+	if got["url"] != "http://example.com/a/*b*/" {
+		t.Errorf("url = %q", got["url"])
+	}
+	if got["msg"] != `it's "quoted", }` {
+		t.Errorf("msg = %q", got["msg"])
+	}
+}
+
+func TestOverlappingPatchesAreRejected(t *testing.T) {
+	d, err := Load([]byte(`{"a":{"b":1}}`))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if err := d.Set("a", map[string]any{"b": 2}); err != nil {
+		t.Fatalf("Set a: %v", err)
+	}
+	if err := d.Set("a.b", 3); err != nil {
+		t.Fatalf("Set a.b: %v", err)
+	}
+	if _, err := d.Bytes(); err == nil || !strings.Contains(err.Error(), "overlap") {
+		t.Errorf("want overlap error, got %v", err)
 	}
 }
 

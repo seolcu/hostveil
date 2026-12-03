@@ -116,6 +116,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 
 	var findings []model.Finding
 	var reasons []string
+	needSudo := false
 	// Coverage counts configs we needed to read. An install
 	// that has no config file yet is not ground we failed to cover, and
 	// counting it would understate the fraction for no reason.
@@ -144,6 +145,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			s.cfgMissing = true
 		case err != nil:
 			total++
+			needSudo = true
 			reasons = append(reasons, fmt.Sprintf("cannot read %s config for %s", in.rt.Display, in.user.Name))
 		default:
 			total++
@@ -157,7 +159,10 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			}
 		}
 
-		findings = append(findings, modeFindings(s)...)
+		modeFs, modeReasons, modeSudo := modeFindings(s)
+		findings = append(findings, modeFs...)
+		reasons = append(reasons, modeReasons...)
+		needSudo = needSudo || modeSudo
 		findings = append(findings, gatewayFindings(s, listeners)...)
 		if s.cfgKnown || s.cfgMissing {
 			findings = append(findings, dangerFindings(s)...)
@@ -165,12 +170,17 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	}
 
 	for _, h := range unreadableHomes {
+		needSudo = true
 		reasons = append(reasons, "cannot read home directory "+h)
 	}
 	if len(reasons) > 0 {
 		sort.Strings(reasons)
+		reason := strings.Join(reasons, "; ")
+		if needSudo {
+			reason += "; re-run with sudo for full coverage"
+		}
 		return findings, &check.PartialError{
-			Reason:  strings.Join(reasons, "; ") + "; re-run with sudo for full coverage",
+			Reason:  reason,
 			Covered: covered,
 			Total:   total,
 		}
@@ -187,8 +197,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 // 0644 mode, and have root tighten it for them, which on /etc/passwd is a
 // host-wide denial of service. A symlink or any other non-regular file is not
 // the layout the registry describes, so it is skipped.
-func modeFindings(s scan) []model.Finding {
-	var out []model.Finding
+func modeFindings(s scan) (out []model.Finding, reasons []string, needSudo bool) {
 	for _, rule := range s.in.rt.Modes {
 		path := s.in.path(rule.Rel)
 		fi, err := os.Lstat(path)
@@ -211,7 +220,17 @@ func modeFindings(s scan) []model.Finding {
 			// "Secrets live in a secrets file" is the design.
 			// The finding is only meaningful once we know real credentials are
 			// in there *and* the file is readable beyond its owner.
-			keys = secretKeysIn(s, path)
+			var rerr error
+			keys, rerr = secretKeysIn(s, path)
+			if rerr != nil {
+				if !os.IsNotExist(rerr) {
+					reasons = append(reasons, fmt.Sprintf("cannot read %s credentials file %s for %s", s.in.rt.Display, rule.Rel, s.in.user.Name))
+					if !strings.Contains(rerr.Error(), "parsing") {
+						needSudo = true
+					}
+				}
+				continue
+			}
 			if len(keys) == 0 {
 				continue
 			}
@@ -249,24 +268,24 @@ func modeFindings(s scan) []model.Finding {
 		}
 		out = append(out, model.NewFinding(id, title, sev, model.SourceAgent, model.RemediationAuto, opts...))
 	}
-	return out
+	return out, reasons, needSudo
 }
 
 // secretKeysIn returns the credential-named keys carrying a literal value in
 // a KEY=value file, reusing the already-parsed env file when it is the same
 // path.
-func secretKeysIn(s scan, path string) []string {
+func secretKeysIn(s scan, path string) ([]string, error) {
 	if s.envKnown && s.in.rt.EnvFile != "" && path == s.in.path(s.in.rt.EnvFile) {
-		return s.env.SecretKeys
+		return s.env.SecretKeys, nil
 	}
 	if strings.HasSuffix(path, ".yaml") || strings.HasSuffix(path, ".yml") {
 		return yamlSecretKeys(path)
 	}
 	ef, err := loadEnvFile(path, nil)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	return ef.SecretKeys
+	return ef.SecretKeys, nil
 }
 
 // gatewayFindings judges the runtime's network exposure from its configured

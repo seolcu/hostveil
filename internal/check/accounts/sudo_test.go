@@ -257,3 +257,26 @@ func TestNonLoginAccountsAreNotAsked(t *testing.T) {
 		t.Errorf("a nologin account's sudo rule is not a login risk, got %v", fs)
 	}
 }
+
+func TestRunasSpecFiltering(t *testing.T) {
+	cases := []struct {
+		line string
+		want bool
+	}{
+		{"(ALL : ALL) NOPASSWD: ALL", true},
+		{"(root) NOPASSWD: ALL", true},
+		{"(#0) NOPASSWD: ALL", true},
+		{"() NOPASSWD: ALL", true},
+		{"(www-data) NOPASSWD: ALL", false},
+		{"(postgres : postgres) NOPASSWD: ALL", false},
+		{"(ALL, !root) NOPASSWD: ALL", false},
+		{"(ALL, !#0) NOPASSWD: ALL", false},
+		{"(: root) NOPASSWD: ALL", false},
+	}
+	for _, tc := range cases {
+		out := "User alice may run the following commands on host:\n    " + tc.line + "\n"
+		if got := grantsPasswordlessRoot(out); got != tc.want {
+			t.Errorf("grantsPasswordlessRoot(%q) = %v, want %v", tc.line, got, tc.want)
+		}
+	}
+}

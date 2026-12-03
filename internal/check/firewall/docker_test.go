@@ -187,3 +187,30 @@ func TestUnreadableDockerUserChainIsPartial(t *testing.T) {
 		t.Fatalf("want a PartialError so the axis reports Degraded, got %v", err)
 	}
 }
+
+func TestSpecificIPAndPortRangesBypassUFW(t *testing.T) {
+	ps := "cache\t192.168.1.10:6379->6379/tcp, [::1]:6380->6380/tcp\napp\t0.0.0.0:8000-8010->8000-8010/tcp\n"
+	r := dockerHost(ps, emptyDockerUser)
+
+	fs, err := checkWith(t, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fs) != 1 || fs[0].ID != "firewall.docker-bypass" {
+		t.Fatalf("want firewall.docker-bypass, got %v", fs)
+	}
+	if got, want := fs[0].Evidence["published"], "6379 (cache), 8000-8010 (app)"; got != want {
+		t.Errorf("published = %q, want %q", got, want)
+	}
+}
+
+func TestDockerPSFailureIsPartial(t *testing.T) {
+	r := dockerHost("", emptyDockerUser)
+	r.Unscript("docker", "ps", "--format", "{{.Names}}\t{{.Ports}}")
+
+	_, err := checkWith(t, r)
+	var partial *check.PartialError
+	if !errors.As(err, &partial) {
+		t.Fatalf("want PartialError when docker ps fails, got %v", err)
+	}
+}

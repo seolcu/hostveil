@@ -522,3 +522,61 @@ func TestRootLoginIsAutoWhenRootsPasswordIsLocked(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitDirectiveStripsDoubleQuotes(t *testing.T) {
+	cfg := parseConfig([]byte("PermitRootLogin \"yes\"\nPasswordAuthentication=\"no\"\nKbdInteractiveAuthentication \"no\"\n"))
+	if got := effective(cfg, "PermitRootLogin", ""); got != "yes" {
+		t.Errorf("PermitRootLogin = %q, want yes", got)
+	}
+	if got := effective(cfg, "PasswordAuthentication", ""); got != "no" {
+		t.Errorf("PasswordAuthentication = %q, want no", got)
+	}
+	if _, ok := idsOf(auditConfig(cfg, "x"))["ssh.rootlogin"]; !ok {
+		t.Error("quoted PermitRootLogin yes must be flagged")
+	}
+}
+
+func TestKbdInteractiveFirstSeenPrecedenceAcrossAliases(t *testing.T) {
+	// ChallengeResponseAuthentication no appears first, so later KbdInteractiveAuthentication yes loses.
+	cfg1 := parseConfig([]byte("PasswordAuthentication no\nChallengeResponseAuthentication no\nKbdInteractiveAuthentication yes\n"))
+	if _, ok := idsOf(auditConfig(cfg1, "x"))["ssh.kbdinteractive"]; ok {
+		t.Error("first-seen ChallengeResponseAuthentication no must win over later KbdInteractiveAuthentication yes")
+	}
+
+	// ChallengeResponseAuthentication yes appears first, so later KbdInteractiveAuthentication no loses.
+	cfg2 := parseConfig([]byte("PasswordAuthentication no\nChallengeResponseAuthentication yes\nKbdInteractiveAuthentication no\n"))
+	f, ok := idsOf(auditConfig(cfg2, "x"))["ssh.kbdinteractive"]
+	if !ok {
+		t.Fatal("first-seen ChallengeResponseAuthentication yes must win over later KbdInteractiveAuthentication no")
+	}
+	if f.Evidence["directive"] != "ChallengeResponseAuthentication" {
+		t.Errorf("directive = %q, want ChallengeResponseAuthentication", f.Evidence["directive"])
+	}
+}
+
+func TestUnreadableIncludeDirIsCoverageGap(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads mode-000 directories")
+	}
+	dir := t.TempDir()
+	incDir := filepath.Join(dir, "conf.d")
+	if err := os.Mkdir(incDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(incDir, "10.conf"), []byte("PermitRootLogin yes\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sshd_config"), []byte("Include conf.d/*.conf\nPermitRootLogin no\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(incDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(incDir, 0o700) })
+
+	_, err := (&Checker{ConfigPath: filepath.Join(dir, "sshd_config")}).Check(context.Background(), platform.Env{})
+	var partial *check.PartialError
+	if !errors.As(err, &partial) {
+		t.Fatalf("unreadable Include directory must produce PartialError, got %v", err)
+	}
+}
