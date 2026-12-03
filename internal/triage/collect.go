@@ -264,20 +264,9 @@ func (c *collector) glob(patterns ...string) []string {
 func (c *collector) files(phase int, name string, patterns ...string) {
 	for _, p := range c.glob(patterns...) {
 		a := Artifact{Name: name, Path: "artifacts/files" + p, Phase: phase, Kind: "file", Source: p}
-		f, err := os.Open(c.host(p))
+		data, err := platform.ReadFileNoFollow(c.host(p), maxFileCopy)
 		if err != nil {
 			a.Error = err.Error()
-			c.record(a, nil)
-			continue
-		}
-		data, err := io.ReadAll(io.LimitReader(f, maxFileCopy+1))
-		_ = f.Close()
-		switch {
-		case err != nil:
-			a.Error = err.Error()
-			data = nil
-		case len(data) > maxFileCopy:
-			a.Error = fmt.Sprintf("larger than %d bytes; not copied, so no partial copy exists", maxFileCopy)
 			data = nil
 		}
 		c.record(a, data)
@@ -476,18 +465,24 @@ func (c *collector) packageOwners(ctx context.Context, phase int, paths []string
 		c.record(a, nil)
 		return
 	}
-	ask := func(p string) string {
+	ask := func(p string) (string, error) {
 		cctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		out, err := c.opts.Runner.Run(cctx, tool[0], append(tool[1:], p)...)
+		if err != nil {
+			if isNotOwned(tool[0], out, err) {
+				return "-", nil
+			}
+			return "", err
+		}
 		owner := strings.TrimSpace(string(out))
-		if err != nil || owner == "" || strings.Contains(owner, "not owned") {
-			return "-"
+		if owner == "" || isNotOwned(tool[0], out, nil) {
+			return "-", nil
 		}
 		if tool[0] == "dpkg" {
 			owner, _, _ = strings.Cut(owner, ":")
 		}
-		return owner
+		return owner, nil
 	}
 	var b strings.Builder
 	seen := map[string]bool{}
@@ -496,15 +491,42 @@ func (c *collector) packageOwners(ctx context.Context, phase int, paths []string
 			continue
 		}
 		seen[p] = true
-		owner := ask(p)
+		owner, err := ask(p)
+		if err != nil {
+			a.Error = err.Error()
+			break
+		}
 		// On a merged-/usr system dpkg still records many files under the
 		// path the package shipped them at, such as /bin.
 		if alias := unmergedPath(p); owner == "-" && alias != "" {
-			owner = ask(alias)
+			owner, err = ask(alias)
+			if err != nil {
+				a.Error = err.Error()
+				break
+			}
 		}
 		fmt.Fprintf(&b, "%s\t%s\n", p, owner)
 	}
 	c.record(a, []byte(b.String()))
+}
+
+func isNotOwned(tool string, out []byte, err error) bool {
+	if err == nil {
+		return strings.Contains(strings.ToLower(string(out)), "not owned")
+	}
+	code, ok := platform.ExitCode(err)
+	if !ok || code != 1 {
+		return false
+	}
+	msg := strings.ToLower(string(out) + " " + err.Error())
+	switch tool {
+	case "dpkg":
+		return strings.Contains(msg, "no path found matching pattern")
+	case "rpm":
+		return strings.Contains(msg, "not owned by any package")
+	default:
+		return false
+	}
 }
 
 func unmergedPath(p string) string {

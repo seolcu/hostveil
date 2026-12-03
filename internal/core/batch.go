@@ -50,7 +50,11 @@ func (e *Engine) applyBatch(ctx context.Context, findings []model.Finding, revie
 		}
 		res, eligible, err := e.applyOneLocked(ctx, f, reviewed)
 		if err != nil {
-			out.Failed[f.ID] = err.Error()
+			key := f.ID
+			if f.Service != "" {
+				key = f.ID + " (" + f.Service + ")"
+			}
+			out.Failed[key] = err.Error()
 			continue
 		}
 		if !eligible {

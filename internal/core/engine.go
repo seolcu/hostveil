@@ -165,7 +165,7 @@ func (e *Engine) ScanWith(ctx context.Context, progress chan<- model.ScanEvent, 
 	env := platform.Detect(ctx, platform.NewScanCache(e.runner))
 	results := check.NewRegistry(e.plannedCheckers(opts)...).Run(ctx, env, progress)
 
-	var findings []model.Finding
+	findings := []model.Finding{}
 	states := make(map[model.Source]model.ScanState, len(results))
 	domains := make([]model.DomainResult, 0, len(results))
 

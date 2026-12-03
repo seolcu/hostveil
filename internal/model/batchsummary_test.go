@@ -49,6 +49,11 @@ func TestBatchOutcomeSummary(t *testing.T) {
 			out:  BatchOutcome{Skipped: []string{"a"}, NewScore: score},
 			want: []string{"Applied 0", "skipped 1"},
 		},
+		"inapplicable score renders N/A": {
+			out:     BatchOutcome{Applied: []string{"a"}, NewScore: ScoreBreakdown{Applicable: false}},
+			want:    []string{"Applied 1", "New score: N/A."},
+			wantNot: []string{"0/100"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := tc.out.Summary()

@@ -41,27 +41,49 @@ func TestElevationCarriesTheVariablesTheUserSet(t *testing.T) {
 	if argv[0] != "sudo" {
 		t.Fatalf("argv does not start with sudo: %v", argv)
 	}
-	for name, want := range set {
-		if !slices.Contains(argv, name+"="+want) {
-			t.Errorf("%s=%s is not carried across the re-exec; the child will not see it:\n  %v",
-				name, want, argv)
-		}
-	}
-
-	// Order matters to sudo: assignments come before the command, and the
-	// command's own arguments after it. Getting this wrong turns a variable
-	// into an argument Hostveil then rejects as an unknown flag.
+	// Order matters to sudo: flags come before the command, and the command's
+	// own arguments after it. Getting this wrong turns a flag into an argument
+	// Hostveil then rejects as an unknown flag.
 	exe := slices.Index(argv, "/usr/local/bin/hostveil")
 	if exe < 0 {
 		t.Fatalf("the executable is missing from argv: %v", argv)
 	}
-	for i, a := range argv[1:exe] {
-		if !strings.Contains(a, "=") {
-			t.Errorf("argv[%d] = %q sits before the executable but is not an assignment", i+1, a)
+	if exe != 2 || !strings.HasPrefix(argv[1], "--preserve-env=") {
+		t.Fatalf("expected --preserve-env=... right before executable, got %v", argv)
+	}
+	preserved := strings.Split(strings.TrimPrefix(argv[1], "--preserve-env="), ",")
+	for name := range set {
+		if !slices.Contains(preserved, name) {
+			t.Errorf("%s is not preserved across the re-exec; the child will not see it:\n  %v",
+				name, argv)
 		}
 	}
 	if got := argv[exe+1:]; !slices.Equal(got, []string{"scan", "--json"}) {
 		t.Errorf("the command's arguments were disturbed: %v", got)
+	}
+}
+
+func TestElevationDoesNotLeakSecretsInArgv(t *testing.T) {
+	const anthropicSecret = "sk-ant-secret-token-value"
+	const openaiSecret = "sk-openai-secret-token-value"
+	set := map[string]string{
+		"ANTHROPIC_API_KEY":       anthropicSecret,
+		"HOSTVEIL_OPENAI_API_KEY": openaiSecret,
+	}
+	argv := elevatedArgv("/usr/local/bin/hostveil", nil, func(k string) string { return set[k] })
+	if len(argv) != 3 || !strings.HasPrefix(argv[1], "--preserve-env=") {
+		t.Fatalf("unexpected argv: %v", argv)
+	}
+	preserved := strings.Split(strings.TrimPrefix(argv[1], "--preserve-env="), ",")
+	for name := range set {
+		if !slices.Contains(preserved, name) {
+			t.Errorf("secret env name %s missing from --preserve-env: %v", name, argv)
+		}
+	}
+	for _, arg := range argv {
+		if strings.Contains(arg, anthropicSecret) || strings.Contains(arg, openaiSecret) {
+			t.Errorf("secret value leaked into sudo argv: %q", arg)
+		}
 	}
 }
 

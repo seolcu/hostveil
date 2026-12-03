@@ -20,6 +20,16 @@ func cmdAIContext(_ context.Context, args []string) int {
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
 	}
+	if text == "" && fs.NArg() > 0 {
+		text = fs.Arg(0)
+		if fs.NArg() > 1 {
+			fmt.Fprintln(os.Stderr, "hostveil: ai-context takes at most one text argument")
+			return 2
+		}
+	} else if text != "" && fs.NArg() > 0 {
+		fmt.Fprintln(os.Stderr, "hostveil: ai-context takes at most one text argument")
+		return 2
+	}
 	if clear && text != "" {
 		fmt.Fprintln(os.Stderr, "hostveil: --clear takes no text")
 		return 2

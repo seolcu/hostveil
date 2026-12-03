@@ -21,6 +21,12 @@ import (
 // seals the manifest. It returns the result and the manifest's SHA-256,
 // which the caller shows the operator to record elsewhere.
 func Run(ctx context.Context, opts Options, env platform.Env) (*Result, *Manifest, string, error) {
+	if opts.Root == "" {
+		opts.Root = "/"
+	}
+	if opts.Now == nil {
+		opts.Now = time.Now
+	}
 	opts.Runner = env.Runner
 	m, err := Collect(ctx, opts)
 	if err != nil {
@@ -190,10 +196,12 @@ func Report(res *Result, m *Manifest) string {
 	return b.String()
 }
 
+var oneLineReplacer = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ", "`", "'")
+
 func oneLine(s string) string {
-	s = strings.ReplaceAll(s, "`", "'")
-	if len(s) > 220 {
-		s = s[:220] + "…"
+	s = oneLineReplacer.Replace(s)
+	if r := []rune(s); len(r) > 220 {
+		return string(r[:220]) + "…"
 	}
 	return s
 }
@@ -220,11 +228,15 @@ func Verify(dir string) (VerifyResult, error) {
 	if err != nil {
 		return v, err
 	}
-	v.Seal, _ = hashFile(filepath.Join(dir, "manifest.json"))
+	v.Seal, _ = hashFile(filepath.Join(b.dir, "manifest.json"))
 	listed := map[string]bool{"manifest.json": true}
 	for _, a := range b.m.Artifacts {
+		full, err := b.artifactPath(a.Path)
+		if err != nil {
+			return v, err
+		}
 		listed[a.Path] = true
-		sum, err := hashFile(filepath.Join(dir, a.Path))
+		sum, err := hashFile(full)
 		if err != nil {
 			if a.Size == 0 && a.Error != "" {
 				continue // never written: recorded as a collection failure
@@ -237,11 +249,11 @@ func Verify(dir string) (VerifyResult, error) {
 			v.Mismatch = append(v.Mismatch, a.Path)
 		}
 	}
-	_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+	_ = filepath.WalkDir(b.dir, func(p string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
 		}
-		rel, _ := filepath.Rel(dir, p)
+		rel, _ := filepath.Rel(b.dir, p)
 		if !listed[filepath.ToSlash(rel)] {
 			v.Extra = append(v.Extra, rel)
 		}

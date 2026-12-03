@@ -3,6 +3,8 @@ package report
 import (
 	"strings"
 	"testing"
+
+	"github.com/seolcu/hostveil/internal/model"
 )
 
 func markdownOf(t *testing.T) string {
@@ -102,5 +104,33 @@ func TestMarkdownGroupsFindingsSeverityFirst(t *testing.T) {
 	}
 	if highIdx > medIdx {
 		t.Error("High findings should be grouped before Medium")
+	}
+}
+
+func TestMarkdownRendersBothHowToFixAndWhyNoFixAndEscapesTables(t *testing.T) {
+	f := model.NewFinding("compose.manual", "Manual finding", model.SeverityMedium, model.SourceCompose,
+		model.RemediationManual,
+		model.WithHowToFix("Edit the file by hand."),
+		model.WithEvidence("paths", "/a\x1f/b\nline2|pipe"))
+	f.WhyNoFix = "Hostveil leaves this choice to the operator."
+
+	rep := model.Report{
+		Findings: []model.Finding{f},
+		Score:    model.ScoreReport([]model.Finding{f}, map[model.Source]model.ScanState{model.SourceCompose: model.ScanDone}),
+		Domains:  []model.DomainResult{{Source: model.SourceCompose, State: model.ScanDone, FindingCount: 1}},
+	}
+	data, _, err := Export(rep, "v-test", "markdown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(data)
+	if !strings.Contains(got, "**How to fix it.** Edit the file by hand.") {
+		t.Error("missing HowToFix when WhyNoFix is also set")
+	}
+	if !strings.Contains(got, "**Why Hostveil won't do this for you.** Hostveil leaves this choice to the operator.") {
+		t.Error("missing WhyNoFix when HowToFix is also set")
+	}
+	if !strings.Contains(got, "| paths | /a, /b line2\\|pipe |") {
+		t.Errorf("table cell was not escaped cleanly:\n%s", got)
 	}
 }

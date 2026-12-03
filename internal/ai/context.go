@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/seolcu/hostveil/internal/platform"
 )
 
 // contextFile holds the operator's own description of this host: "a
@@ -24,8 +26,7 @@ func LoadContext(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	//nolint:gosec // G304: fixed file name under the state directory the caller resolved
-	b, err := os.ReadFile(filepath.Join(dir, contextFile))
+	b, err := platform.ReadFileBounded(filepath.Join(dir, contextFile), maxContextBytes+64)
 	if err != nil {
 		return ""
 	}
@@ -41,9 +42,6 @@ func SaveContext(dir, text string) error {
 	if len(text) > maxContextBytes {
 		return fmt.Errorf("context is %d bytes, over the %d-byte limit", len(text), maxContextBytes)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
 	path := filepath.Join(dir, contextFile)
 	if text == "" {
 		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
@@ -51,5 +49,8 @@ func SaveContext(dir, text string) error {
 		}
 		return nil
 	}
-	return os.WriteFile(path, []byte(text+"\n"), 0o600)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return platform.WriteFileAtomic(path, []byte(text+"\n"), 0o600)
 }

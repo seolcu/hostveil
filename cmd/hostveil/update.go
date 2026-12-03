@@ -51,17 +51,17 @@ func cmdUpdate(ctx context.Context, args []string) int {
 	if code := parseFlags(fs, args); code >= 0 {
 		return code
 	}
-	if !check {
-		maybeElevate("update") // on success the process is replaced and does not return
-	}
 
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil: cannot locate this binary:", err)
 		return 1
 	}
-	runner := platform.DefaultRunner{}
+	runner := platform.DefaultRunner{Timeout: 5 * time.Minute}
 	origin := selfupdate.DetectOrigin(ctx, runner, exe)
+	if !check && origin != selfupdate.OriginGoInstall {
+		maybeElevate("update") // on success the process is replaced and does not return
+	}
 
 	rel, err := selfupdate.Latest(ctx, resolveClient())
 	if err != nil {
@@ -70,6 +70,10 @@ func cmdUpdate(ctx context.Context, args []string) int {
 	}
 	if selfupdate.SameVersion(version, rel.Version) {
 		fmt.Printf("Hostveil %s is the latest version.\n", version)
+		return 0
+	}
+	if selfupdate.IsNewer(version, rel.Version) {
+		fmt.Printf("Hostveil %s is already newer than the latest release (%s).\n", version, rel.Version)
 		return 0
 	}
 	fmt.Printf("Hostveil %s is installed; %s is available.\n", version, rel.Version)
@@ -104,6 +108,7 @@ func cmdUpdate(ctx context.Context, args []string) int {
 			"records the new version, or when the binary on disk was replaced by hand.")
 		return 1
 	}
+	selfupdate.SaveCache(stateDir(), selfupdate.Cache{CheckedAt: time.Now(), Latest: rel.Version})
 	fmt.Printf("✓ Hostveil %s installed.\n", rel.Version)
 	return 0
 }
@@ -173,7 +178,7 @@ func cmdUninstall(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, "hostveil: cannot locate this binary:", err)
 		return 1
 	}
-	runner := platform.DefaultRunner{}
+	runner := platform.DefaultRunner{Timeout: 5 * time.Minute}
 	origin := selfupdate.DetectOrigin(ctx, runner, exe)
 	if origin == selfupdate.OriginUnknown {
 		fmt.Fprintln(os.Stderr, "hostveil: "+origin.Advice())

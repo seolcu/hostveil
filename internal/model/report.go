@@ -146,7 +146,7 @@ type Report struct {
 func (r Report) IncompleteDomains() int {
 	n := 0
 	for _, d := range r.Domains {
-		if !d.State.Complete() {
+		if !d.State.Complete() && !d.Absent() {
 			n++
 		}
 	}

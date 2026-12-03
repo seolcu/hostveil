@@ -65,3 +65,21 @@ func TestContextLoadTolerant(t *testing.T) {
 		t.Errorf("LoadContext of a missing dir = %q, want empty", got)
 	}
 }
+
+func TestContextClearDoesNotCreateDirectoryAndLoadIsBounded(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "never-created")
+	if err := SaveContext(missing, ""); err != nil {
+		t.Fatalf("SaveContext clear on missing dir: %v", err)
+	}
+	if _, err := os.Stat(missing); !os.IsNotExist(err) {
+		t.Errorf("clearing context created missing directory %s", missing)
+	}
+
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, contextFile), []byte(strings.Repeat("x", maxContextBytes+1000)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadContext(dir); got != "" {
+		t.Errorf("oversized context file should not be loaded, got len=%d", len(got))
+	}
+}

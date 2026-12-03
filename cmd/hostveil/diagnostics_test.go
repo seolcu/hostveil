@@ -17,6 +17,7 @@ func TestDiagnosticsWritesToOutputWithoutPrinting(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root; HOME does not redirect history.DefaultDir")
 	}
+	t.Setenv("HOSTVEIL_NO_SUDO", "1")
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("SUDO_UID", "")
 	t.Setenv("SUDO_GID", "")
@@ -50,25 +51,35 @@ func TestDiagnosticsWritesToOutputWithoutPrinting(t *testing.T) {
 	}
 }
 
-// With no --output, the report goes to stdout and diagnostics names where a
-// human pastes it: there is no --send left to do that step automatically.
+// With no --output, the report goes to stdout and the filing hint goes to
+// stderr so redirecting stdout to a file keeps the diagnostics clean.
 func TestDiagnosticsWithoutOutputPrintsAndNamesWhereToPasteIt(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root; HOME does not redirect history.DefaultDir")
 	}
+	t.Setenv("HOSTVEIL_NO_SUDO", "1")
 	t.Setenv("HOME", t.TempDir())
 
-	code, out := runCmd(t, func() int {
-		return cmdDiagnostics(context.Background(), nil)
+	var (
+		code int
+		out  string
+	)
+	errOut := captureStderr(t, func() {
+		code, out = runCmd(t, func() int {
+			return cmdDiagnostics(context.Background(), nil)
+		})
 	})
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\n%s", code, out)
 	}
 	if !strings.Contains(out, "# hostveil diagnostics") {
-		t.Errorf("report was not printed:\n%s", out)
+		t.Errorf("report was not printed to stdout:\n%s", out)
 	}
-	if !strings.Contains(out, "github.com/seolcu/hostveil/issues/new") {
-		t.Errorf("output does not say where to paste the report:\n%s", out)
+	if strings.Contains(out, "github.com/seolcu/hostveil/issues/new") {
+		t.Errorf("filing instructions leaked into stdout:\n%s", out)
+	}
+	if !strings.Contains(errOut, "github.com/seolcu/hostveil/issues/new") {
+		t.Errorf("stderr does not say where to paste the report:\n%s", errOut)
 	}
 }
 

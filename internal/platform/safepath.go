@@ -158,8 +158,16 @@ func WriteFileAtomicBeneath(root, target string, data []byte, mode os.FileMode, 
 		return err
 	}
 	if !creating {
-		if err := tmp.Chown(int(prior.Uid), int(prior.Gid)); err != nil {
+		uid, gid := int(prior.Uid), int(prior.Gid)
+		tmpFI, err := tmp.Stat()
+		if err != nil {
 			return err
+		}
+		tmpUID, tmpGID, ok := FileOwner(tmpFI)
+		if !ok || tmpUID != uid || tmpGID != gid {
+			if err := tmp.Chown(uid, gid); err != nil {
+				return err
+			}
 		}
 	}
 	if err := tmp.Sync(); err != nil {

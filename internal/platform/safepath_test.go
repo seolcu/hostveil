@@ -318,3 +318,23 @@ func TestChownNoFollowRefusesASymlinkAndADirectory(t *testing.T) {
 		t.Error("a directory must be refused; only a created output file is chowned")
 	}
 }
+
+func TestWriteFileAtomicBeneathUpdatesExistingFile(t *testing.T) {
+	root := t.TempDir()
+	p := filepath.Join(root, "config.json")
+	orig := []byte(`{"bind":"lan"}`)
+	if err := os.WriteFile(p, orig, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	next := []byte(`{"bind":"loopback"}`)
+	if err := WriteFileAtomicBeneath(root, p, next, 0o600, orig, false); err != nil {
+		t.Fatalf("WriteFileAtomicBeneath: %v", err)
+	}
+	got, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(next) {
+		t.Errorf("got %q, want %q", got, next)
+	}
+}

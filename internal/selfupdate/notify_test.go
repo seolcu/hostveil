@@ -78,6 +78,9 @@ func TestTheNoticeStaysQuietUnlessThereIsSomethingToSay(t *testing.T) {
 		{"a version with no leading v", Cache{Latest: "3.18.0"}, "3.17.0", true},
 		{"no version stamped at all", Cache{Latest: "3.17.0"}, "", false},
 		{"a newer release", Cache{Latest: "3.18.0"}, "v3.17.0", true},
+		{"already ahead of latest release", Cache{Latest: "3.17.0"}, "v3.18.0", false},
+		{"numeric minor comparison newer", Cache{Latest: "3.10.0"}, "v3.9.0", true},
+		{"numeric minor comparison ahead", Cache{Latest: "3.9.0"}, "v3.10.0", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			note := tc.cache.Notice(tc.current)

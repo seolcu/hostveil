@@ -2,12 +2,14 @@ package triage
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/seolcu/hostveil/internal/check/checktest"
 	"github.com/seolcu/hostveil/internal/platform"
@@ -116,6 +118,7 @@ func TestTracesOfACompromiseAreReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.r.Script("  801   800 www-data                             12 sh -c id\n", "ps", "-eo", "pid=,ppid=,user:32=,etimes=,args=")
+	h.r.Fail(fmt.Errorf("%w: dpkg-query: no path found matching pattern /tmp/.cache/sh", checktest.ExitStatus(1)), "dpkg", "-S", "/tmp/.cache/sh")
 	h.r.Script("??5??????   /usr/bin/ls\n??5?????? c /etc/ssh/sshd_config\n", "dpkg", "--verify")
 
 	res, _, _ := h.run()
@@ -236,7 +239,7 @@ func TestPackagedFilesAreNotBackdatingOrUnpackaged(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.r.Script("e2fsprogs: /etc/cron.d/e2scrub_all\n", "dpkg", "-S", "/etc/cron.d/e2scrub_all")
-	h.r.Fail(os.ErrNotExist, "dpkg", "-S", "/usr/bin/fusermount3")
+	h.r.Fail(fmt.Errorf("%w: dpkg-query: no path found matching pattern /usr/bin/fusermount3", checktest.ExitStatus(1)), "dpkg", "-S", "/usr/bin/fusermount3")
 	h.r.Script("fuse3: /bin/fusermount3\n", "dpkg", "-S", "/bin/fusermount3")
 	h.r.Script("", "dpkg", "--verify")
 
@@ -317,5 +320,157 @@ func TestGuessingFromManyPublicAddressesIsNotAProxy(t *testing.T) {
 	res, _, _ := h.run()
 	if v := verdicts(res); v["login.guessing-through-proxy"] != "" || v["bans.recorded"] != "" {
 		t.Errorf("public guessing read as a proxy, or bans invented with no fail2ban log: %v", v)
+	}
+}
+
+func TestOpenBundleAndVerifyRejectEscapingArtifactPaths(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "secret.txt")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	writeManifest := func(t *testing.T, dir string, artPath string) {
+		t.Helper()
+		m := Manifest{
+			Tool:      "hostveil triage",
+			Artifacts: []Artifact{{Name: "auth-log", Path: artPath, Kind: "file", Size: 6}},
+		}
+		b, err := json.Marshal(m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "manifest.json"), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, bad := range []string{"/etc/passwd", "../secret.txt", "artifacts/../../secret.txt", `artifacts\..\secret.txt`} {
+		dir := t.TempDir()
+		writeManifest(t, dir, bad)
+		if _, _, err := Analyze(dir); err == nil {
+			t.Errorf("Analyze accepted artifact path %q", bad)
+		}
+		if _, err := Verify(dir); err == nil {
+			t.Errorf("Verify accepted artifact path %q", bad)
+		}
+	}
+
+	// Symlink inside the bundle pointing outside must also be rejected.
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "artifacts"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(dir, "artifacts", "escape.txt")); err != nil {
+		t.Fatal(err)
+	}
+	writeManifest(t, dir, "artifacts/escape.txt")
+	if _, _, err := Analyze(dir); err == nil {
+		t.Error("Analyze accepted a symlink escaping the bundle directory")
+	}
+	if _, err := Verify(dir); err == nil {
+		t.Error("Verify accepted a symlink escaping the bundle directory")
+	}
+}
+
+func TestRunDefaultsNilNow(t *testing.T) {
+	h := newFakeHost(t)
+	out := filepath.Join(t.TempDir(), "bundle")
+	res, m, seal, err := Run(context.Background(), Options{
+		Out:     out,
+		Root:    h.root,
+		Version: "test",
+	}, platform.Env{ServiceManager: platform.SMSystemd, Runner: h.r})
+	if err != nil {
+		t.Fatalf("Run with nil Now failed: %v", err)
+	}
+	if res == nil || m == nil || seal == "" {
+		t.Fatalf("Run returned incomplete result: res=%v m=%v seal=%q", res, m, seal)
+	}
+}
+
+func TestOneLineStripsNewlinesAndPreservesUTF8(t *testing.T) {
+	got := oneLine("line1\r\nline2\n`code`\rline3")
+	if strings.ContainsAny(got, "\r\n`") {
+		t.Errorf("oneLine left control chars or backticks: %q", got)
+	}
+	longUTF8 := strings.Repeat("한", 250)
+	trunc := oneLine(longUTF8)
+	if !utf8.ValidString(trunc) {
+		t.Errorf("oneLine produced invalid UTF-8: %q", trunc)
+	}
+	if len([]rune(trunc)) != 221 {
+		t.Errorf("oneLine rune length = %d, want 221", len([]rune(trunc)))
+	}
+}
+
+func TestAuditARM64ExecveAndFail2banWindowAndNonLoginShell(t *testing.T) {
+	h := newFakeHost(t)
+	// ARM64 execve is syscall 221.
+	h.write("/var/log/audit/audit.log", `type=SYSCALL msg=audit(1792602005.100:200): arch=c00000b7 syscall=221 success=yes exit=0 ppid=800 pid=801 auid=4294967295 uid=33 gid=33 euid=33 suid=33 fsuid=33 egid=33 sgid=33 fsgid=33 tty=(none) ses=4294967295 comm="sh" exe="/usr/bin/dash" subj=unconfined key="hostveil-svc-exec"`+"\n")
+	// Fail2ban line older than the 30-day window (testNow is 2026-10-25).
+	h.write("/var/log/fail2ban.log", "2026-01-01 10:00:01,100 fail2ban.actions [812]: NOTICE  [sshd] Ban 100.91.99.24\n")
+	// Account with empty password and /bin/true shell (non-login) must not trigger empty-password.
+	h.write("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nwww-data:x:33:33::/var/www:/usr/sbin/nologin\nfake:x:1001:1001::/home/fake:/bin/true\nnoshell:x:1002:1002::/home/noshell:\n")
+	h.write("/etc/shadow", "root:!:20000::::::\nfake::20000::::::\nnoshell::20000::::::\n")
+
+	res, _, _ := h.run()
+	v := verdicts(res)
+	if v["audit.webuser-exec"] != Compromise {
+		t.Errorf("ARM64 syscall 221 not detected: %v", v)
+	}
+	if v["bans.recorded"] != "" || v["bans.internal-address"] != "" {
+		t.Errorf("fail2ban entry outside window was counted: %v", v)
+	}
+	if v["account.empty-password"] != "" {
+		t.Errorf("non-login shell account flagged for empty password: %v", v)
+	}
+}
+
+func TestLoginGuessingWordingReflectsSuccess(t *testing.T) {
+	h := newFakeHost(t)
+	var auth []string
+	for i := 0; i < 6; i++ {
+		auth = append(auth, "2026-10-22T01:00:00.000000+09:00 host sshd[9]: Failed password for alice from 192.0.2.50 port 4000 ssh2")
+	}
+	auth = append(auth, "2026-10-22T01:01:00.000000+09:00 host sshd[9]: Accepted password for alice from 192.0.2.50 port 4001 ssh2")
+	h.write("/var/log/auth.log", authLines(auth...))
+
+	res, _, _ := h.run()
+	for _, in := range res.Indicators {
+		if in.ID == IDPrefix+"login.guessing" {
+			if strings.Contains(in.Detail, "none followed by a success") {
+				t.Errorf("login.guessing claimed no success after login.after-guessing fired: %s", in.Detail)
+			}
+			return
+		}
+	}
+	t.Error("expected login.guessing indicator")
+}
+
+func TestPackageOwnerCommandFailureDoesNotFlagUnpackagedSetuid(t *testing.T) {
+	h := newFakeHost(t)
+	h.write("/usr/bin/sudo", "")
+	if err := os.Chmod(filepath.Join(h.root, "usr/bin/sudo"), os.ModeSetuid|0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.r.Fail(context.DeadlineExceeded, "dpkg", "-S", "/usr/bin/sudo")
+	h.r.Script("", "dpkg", "--verify")
+
+	res, out, _ := h.run()
+	if v := verdicts(res); v["integrity.setuid-unpackaged"] != "" {
+		t.Errorf("command timeout was misread as unpackaged setuid: %v", v)
+	}
+	b, err := openBundle(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundErr := false
+	for _, a := range b.m.Artifacts {
+		if a.Name == "pkg-owner" && a.Error != "" {
+			foundErr = true
+		}
+	}
+	if !foundErr {
+		t.Error("pkg-owner artifact did not record the command error")
 	}
 }

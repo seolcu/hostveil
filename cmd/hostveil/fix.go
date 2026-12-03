@@ -53,6 +53,10 @@ func cmdFix(ctx context.Context, args []string) int {
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
 	}
+	if review && !all {
+		fmt.Fprintln(os.Stderr, "hostveil: --review only applies with --all")
+		return 2
+	}
 
 	if all {
 		// --all applies every Auto fix on the host, so there is no one
@@ -82,9 +86,9 @@ func cmdFix(ctx context.Context, args []string) int {
 	engine := newEngine()
 	report := engine.Scan(ctx, nil)
 
-	finding, ok := findFinding(report, findingID, service)
-	if !ok {
-		fmt.Fprintf(os.Stderr, "hostveil: no active finding %q%s\n", findingID, serviceSuffix(service))
+	finding, err := findFinding(report, findingID, service)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "hostveil: %v\n", err)
 		return 1
 	}
 	if !finding.IsFixable() {
@@ -206,7 +210,7 @@ func fixAll(ctx context.Context, yes, review bool) int {
 	// "✓ Applied 0 · failed 3" and exit 0, which is what a cron wrapper
 	// reads as a clean run on a host where every fix was refused.
 	mark := "✓"
-	if len(out.Failed) > 0 {
+	if out.Interrupted || len(out.Failed) > 0 {
 		mark = "✗"
 	}
 	fmt.Printf("\n%s %s\n", mark, out.Message)
@@ -256,7 +260,11 @@ func activate(ctx context.Context, engine *core.Engine, yes bool) bool {
 	if len(res.Failed) > 0 {
 		mark = "✗"
 	}
-	fmt.Printf("%s %d fixes are in force. Score: %d/100.\n", mark, res.InForce, res.NewScore.Overall)
+	if res.NewScore.Applicable {
+		fmt.Printf("%s %d fixes are in force. Score: %d/100.\n", mark, res.InForce, res.NewScore.Overall)
+	} else {
+		fmt.Printf("%s %d fixes are in force. Score: N/A.\n", mark, res.InForce)
+	}
 	return len(res.Failed) == 0
 }
 
@@ -278,19 +286,36 @@ func printIndividual(fs []model.Finding) {
 	}
 }
 
-func findFinding(r model.Report, id, service string) (model.Finding, bool) {
+func findFinding(r model.Report, id, service string) (model.Finding, error) {
 	// Active, not !Fixed: this resolves which finding the operator named, and
 	// a fix that is written and waiting on a restart is still one they can ask
 	// about. The dashboard's lookup answers the same question the same way.
+	var matches []model.Finding
 	for _, f := range r.Findings {
 		if !f.Active() || f.ID != id {
 			continue
 		}
 		if service == "" || f.Service == service {
-			return f, true
+			matches = append(matches, f)
 		}
 	}
-	return model.Finding{}, false
+	if len(matches) == 0 {
+		return model.Finding{}, fmt.Errorf("no active finding %q%s", id, serviceSuffix(service))
+	}
+	if len(matches) > 1 && service == "" {
+		var svcs []string
+		for _, m := range matches {
+			if m.Service != "" && !slices.Contains(svcs, m.Service) {
+				svcs = append(svcs, m.Service)
+			}
+		}
+		if len(svcs) > 1 {
+			slices.Sort(svcs)
+			return model.Finding{}, fmt.Errorf("multiple active %s findings match (%s); re-run with --service NAME",
+				id, strings.Join(svcs, ", "))
+		}
+	}
+	return matches[0], nil
 }
 
 func resolveAction(p model.FixPreview, action int, yes bool) (int, error) {
@@ -375,7 +400,11 @@ func printOutcome(o model.FixOutcome) {
 			fmt.Printf("    %s\n", o.VerifyNote)
 		}
 	}
-	fmt.Printf("  New security score: %d/100\n", o.NewScore.Overall)
+	if o.NewScore.Applicable {
+		fmt.Printf("  New security score: %d/100\n", o.NewScore.Overall)
+	} else {
+		fmt.Println("  New security score: N/A")
+	}
 }
 
 func serviceSuffix(service string) string {

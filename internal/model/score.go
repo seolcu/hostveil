@@ -490,7 +490,7 @@ func pointsLeft(findings, offered []Finding, states map[Source]ScanState, score,
 		}
 	}
 	if left.PendingCount > 0 {
-		left.Pending = gain(scoreOnce(inForce, states).Overall, score)
+		left.Pending = gain(scoreOnce(resolveConsequences(inForce), states).Overall, score)
 	}
 
 	resolved := make([]Finding, len(offered))

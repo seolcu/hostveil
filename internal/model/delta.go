@@ -170,11 +170,13 @@ func sharedDomains(prev, curr Report) map[Source]bool {
 	}
 	inPrev := make(map[Source]bool, len(prev.Domains))
 	for _, d := range prev.Domains {
-		inPrev[d.Source] = true
+		if d.State.Ran() {
+			inPrev[d.Source] = true
+		}
 	}
 	shared := make(map[Source]bool, len(curr.Domains))
 	for _, d := range curr.Domains {
-		if inPrev[d.Source] {
+		if d.State.Ran() && inPrev[d.Source] {
 			shared[d.Source] = true
 		}
 	}

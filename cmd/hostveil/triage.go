@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,11 +20,16 @@ import (
 // re-derives its conclusions without touching it.
 func cmdTriage(ctx context.Context, args []string) int {
 	if len(args) > 0 && (args[0] == "verify" || args[0] == "analyze") {
-		if len(args) != 2 {
-			fmt.Fprintf(os.Stderr, "usage: hostveil triage %s <bundle-dir>\n", args[0])
+		sub := args[0]
+		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
+			fmt.Printf("usage: hostveil triage %s <bundle-dir>\n", sub)
+			return 0
+		}
+		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
+			fmt.Fprintf(os.Stderr, "usage: hostveil triage %s <bundle-dir>\n", sub)
 			return 2
 		}
-		if args[0] == "verify" {
+		if sub == "verify" {
 			return triageVerify(args[1])
 		}
 		res, m, err := triage.Analyze(args[1])
@@ -139,15 +145,14 @@ func parseSince(s string) (time.Duration, error) {
 // sameFilesystem reports whether path (or the directory it will be made
 // in) is on the same device as ref.
 func sameFilesystem(path, ref string) bool {
-	dir := path
+	dir := filepath.Clean(path)
 	for {
 		if _, err := os.Stat(dir); err == nil {
 			break
 		}
-		next := dir[:max(0, strings.LastIndex(dir, "/"))]
-		if next == "" || next == dir {
-			dir = "."
-			break
+		next := filepath.Dir(dir)
+		if next == dir {
+			return false
 		}
 		dir = next
 	}

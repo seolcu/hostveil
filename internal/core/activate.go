@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -51,13 +52,23 @@ func (e *Engine) Activate(ctx context.Context) ActivateOutcome {
 
 	plan, byCommand := e.state.activationPlan()
 	out := ActivateOutcome{Activation: plan, Failed: map[string]string{}}
-	var done []string
+	failedKeys := map[string]bool{}
+	var succeeded []string
 	for i, argv := range plan.Commands {
 		if err := runEach(ctx, e.runner, [][]string{argv}); err != nil {
 			out.Failed[strings.Join(argv, " ")] = err.Error()
+			for _, k := range byCommand[i] {
+				failedKeys[k] = true
+			}
 			continue
 		}
-		done = append(done, byCommand[i]...)
+		succeeded = append(succeeded, byCommand[i]...)
+	}
+	var done []string
+	for _, k := range succeeded {
+		if !failedKeys[k] {
+			done = append(done, k)
+		}
 	}
 	out.InForce = e.state.markInForce(done)
 	out.NewScore = e.state.rescore()
@@ -112,14 +123,10 @@ func composeUp(argv []string) (prefix []string, service string, ok bool) {
 func projectOf(prefix []string) string {
 	for i := 0; i+1 < len(prefix); i++ {
 		if prefix[i] == "-f" {
-			dir := prefix[i+1]
-			if j := strings.LastIndex(dir, "/"); j >= 0 {
-				dir = dir[:j]
+			name := filepath.Base(filepath.Dir(filepath.Clean(prefix[i+1])))
+			if name != "" && name != "." && name != string(filepath.Separator) {
+				return name
 			}
-			if j := strings.LastIndex(dir, "/"); j >= 0 {
-				dir = dir[j+1:]
-			}
-			return dir
 		}
 	}
 	return "compose"

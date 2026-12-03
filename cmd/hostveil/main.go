@@ -298,6 +298,8 @@ Exit status:
        host than it should have; a clean-looking result you cannot trust
   A domain skipped for a missing dependency, or degraded to partial coverage,
   does not change the status; both are reported in the output instead.
+  hostveil triage exits 3 when the bundle shows a sign of compromise, 0 when
+  it does not, and 1 on a collection or analysis error.
   hostveil update --check adds 10: a newer release is available. Without
   --check, update and every other command exit 0 on success, 1 on failure,
   and 2 on a usage error. fix --all exits 1 if any fix failed or the batch

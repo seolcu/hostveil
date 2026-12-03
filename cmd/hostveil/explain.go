@@ -29,15 +29,18 @@ func cmdExplain(ctx context.Context, args []string) int {
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
 	}
+	if findingID == "" && fs.NArg() > 0 {
+		findingID = fs.Arg(0)
+	}
 	if findingID == "" {
 		return explainAll(ctx, useAI, only, skip)
 	}
 
 	engine := newEngineWithAI(useAI)
 	report := engine.Scan(ctx, nil)
-	finding, ok := findFinding(report, findingID, service)
-	if !ok {
-		fmt.Fprintf(os.Stderr, "hostveil: no active finding %q%s\n", findingID, serviceSuffix(service))
+	finding, err := findFinding(report, findingID, service)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "hostveil: %v\n", err)
 		return 1
 	}
 

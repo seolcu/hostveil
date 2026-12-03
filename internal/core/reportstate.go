@@ -121,6 +121,7 @@ func (s *reportState) unmarkFixed(cp history.Checkpoint) []string {
 		// being charged) which is correct and is why Unfixed is the accurate
 		// signal that anything happened.
 		f.Pending = false
+		delete(s.activations, f.Key())
 		unfixed = append(unfixed, f.ID)
 	}
 	return unfixed
@@ -135,7 +136,7 @@ func (s *reportState) rescore() model.ScoreBreakdown {
 	for _, d := range s.current.Domains {
 		states[d.Source] = d.State
 	}
-	s.current.Score = model.ScoreReport(s.current.Findings, states)
+	s.current.Score = withoutUnaskedOptIn(model.ScoreReport(s.current.Findings, states), states)
 	return s.current.Score
 }
 
