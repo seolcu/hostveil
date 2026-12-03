@@ -41,6 +41,15 @@ HV=${HOSTVEIL:-hostveil}
 DIAGNOSE=""
 
 SCENARIO=""
+TRACKED_PIDS=()
+cleanup_tracked_pids() {
+    (( ${#TRACKED_PIDS[@]} > 0 )) || return 0
+    local pid
+    for pid in "${TRACKED_PIDS[@]}"; do
+        kill "$pid" 2>/dev/null || true
+    done
+}
+trap cleanup_tracked_pids EXIT
 
 # diagnose prints what DIAGNOSE's unit says about itself.
 diagnose() {
@@ -593,15 +602,20 @@ JSON5
 # auto warned that it was binding off loopback. This is the same on a VM.
 # Observed and printed here until the answer is known.
 observe_openclaw_default_bind() {
-    local home
+    local home gw_pid
     home=$(getent passwd "$OC_USER" | cut -d: -f6)
     printf '{\n  "gateway": {"mode": "local", "auth": {"mode": "token", "token": "e2e-observe-only-0123456789abcdef"}},\n}\n' >"$home/.openclaw/openclaw.json"
     chown "$OC_USER" "$home/.openclaw/openclaw.json"
-    (runuser -u "$OC_USER" -- timeout 40 openclaw gateway >/tmp/oc-gateway.log 2>&1 &)
+    runuser -u "$OC_USER" -- timeout 40 openclaw gateway >/tmp/oc-gateway.log 2>&1 &
+    gw_pid=$!
+    TRACKED_PIDS+=("$gw_pid")
     sleep 30
     printf '\n== observed: listeners of the OpenClaw gateway with gateway.bind unset\n'
     ss -ltnp | grep -E ':18789 ' || echo "(nothing listening on 18789)"
     grep -iE 'bind|loopback|listening' /tmp/oc-gateway.log || tail -20 /tmp/oc-gateway.log || true
+    kill "$gw_pid" 2>/dev/null || true
+    pkill -u "$OC_USER" -f 'openclaw gateway' 2>/dev/null || true
+    wait "$gw_pid" 2>/dev/null || true
 }
 
 # --- Proxmox -------------------------------------------------------------------
@@ -738,7 +752,8 @@ scenario_fedora_firewall() {
     zone=$(firewall-cmd --get-default-zone)
     python3 -m http.server 6379 --bind 0.0.0.0 >/dev/null 2>&1 &
     local listener=$!
-    trap 'kill $listener 2>/dev/null || true' RETURN
+    TRACKED_PIDS+=("$listener")
+    trap 'kill "$listener" 2>/dev/null || true' RETURN
     sleep 1
 
     step "ports: a port firewalld refuses is not reported reachable"

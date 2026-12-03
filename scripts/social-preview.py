@@ -69,11 +69,6 @@ def font_file(env, *patterns):
     sys.exit(f"no font for {patterns[0]}: install it, or set {env} to a font file")
 
 
-SANS = font_file("HOSTVEIL_FONT_SANS", "Inter:style=SemiBold")
-SANS_MEDIUM = font_file("HOSTVEIL_FONT_SANS_MEDIUM", "Inter:style=Medium")
-MONO = font_file("HOSTVEIL_FONT_MONO", "JetBrains Mono", "DejaVu Sans Mono")
-
-
 def mark(d, x, y, size, back, front, ground):
     """mark.svg at `size` px, from its own 48-unit coordinates.
 
@@ -106,7 +101,8 @@ def wrapped(d, text, font, width):
         if d.textlength(trial, font=font) <= width:
             cur = trial
         else:
-            lines.append(cur)
+            if cur:
+                lines.append(cur)
             cur = word
     if cur:
         lines.append(cur)
@@ -124,7 +120,7 @@ def save(img, name):
     print(f"site/assets/{name}", (w // SS, h // SS))
 
 
-def social_preview():
+def social_preview(sans, sans_medium, mono):
     p = DARK
     W, H, PAD = 1280, 640, 96
     img, d = canvas(W, H, p)
@@ -141,34 +137,34 @@ def social_preview():
 
     m = 84
     mark(d, PAD * s, 112 * s, m * s, p["bone"], p["safe"], p["bg"])
-    word = ImageFont.truetype(SANS, 84 * s)
+    word = ImageFont.truetype(sans, 84 * s)
     tracked(d, ((PAD + m + 26) * s, 108 * s), "Hostveil", word, p["text"], -84 * s * 0.035)
 
-    tag = ImageFont.truetype(SANS, 54 * s)
+    tag = ImageFont.truetype(sans, 54 * s)
     y = 250
     for line in wrapped(d, SLOGAN_EN, tag, 760 * s):
         tracked(d, (PAD * s, y * s), line, tag, p["text"], -54 * s * 0.02)
         y += 66
 
-    small = ImageFont.truetype(SANS_MEDIUM, 26 * s)
+    small = ImageFont.truetype(sans_medium, 26 * s)
     y += 18
     for line in wrapped(d, SUMMARY, small, 760 * s):
         d.text((PAD * s, y * s), line, font=small, fill=p["muted"])
         y += 38
 
-    url = ImageFont.truetype(MONO, 22 * s)
+    url = ImageFont.truetype(mono, 22 * s)
     d.text((PAD * s, (H - 74) * s), "github.com/seolcu/hostveil", font=url, fill=p["muted"])
     save(img, "social-preview.png")
 
 
-def banner(p, name, slogan, tag_font):
+def banner(p, name, slogan, sans, tag_font):
     W, H, PAD = 1280, 320, 88
     img, d = canvas(W, H, p)
     s = SS
     m = 112
     mark(d, PAD * s, (H - m) // 2 * s, m * s, p["bone"], p["safe"], p["bg"])
 
-    word = ImageFont.truetype(SANS, 92 * s)
+    word = ImageFont.truetype(sans, 92 * s)
     x = (PAD + m + 40) * s
     tracked(d, (x, 86 * s), "Hostveil", word, p["text"], -92 * s * 0.035)
     tag = ImageFont.truetype(tag_font, 34 * s)
@@ -177,12 +173,15 @@ def banner(p, name, slogan, tag_font):
 
 
 def main():
-    social_preview()
-    banner(LIGHT, "banner-light.png", SLOGAN_EN, SANS_MEDIUM)
-    banner(DARK, "banner-dark.png", SLOGAN_EN, SANS_MEDIUM)
+    sans = font_file("HOSTVEIL_FONT_SANS", "Inter:style=SemiBold")
+    sans_medium = font_file("HOSTVEIL_FONT_SANS_MEDIUM", "Inter:style=Medium")
+    mono = font_file("HOSTVEIL_FONT_MONO", "JetBrains Mono", "DejaVu Sans Mono")
+    social_preview(sans, sans_medium, mono)
+    banner(LIGHT, "banner-light.png", SLOGAN_EN, sans, sans_medium)
+    banner(DARK, "banner-dark.png", SLOGAN_EN, sans, sans_medium)
     ko = font_file("HOSTVEIL_FONT_KO", "Noto Sans KR:weight=500", "Noto Sans CJK KR:style=Medium")
-    banner(LIGHT, "banner-ko-light.png", SLOGAN_KO, ko)
-    banner(DARK, "banner-ko-dark.png", SLOGAN_KO, ko)
+    banner(LIGHT, "banner-ko-light.png", SLOGAN_KO, sans, ko)
+    banner(DARK, "banner-ko-dark.png", SLOGAN_KO, sans, ko)
 
 
 if __name__ == "__main__":

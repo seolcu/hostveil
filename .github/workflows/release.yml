@@ -38,6 +38,7 @@ jobs:
   # The tag being built, whichever way this workflow started.
   resolve:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
     steps:
@@ -45,7 +46,14 @@ jobs:
         env:
           INPUT_TAG: ${{ inputs.tag }}
           REF_NAME: ${{ github.ref_name }}
-        run: echo "tag=${INPUT_TAG:-$REF_NAME}" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          tag="${INPUT_TAG:-$REF_NAME}"
+          if [[ ! "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            echo "::error::Invalid release tag: $tag (expected vMAJOR.MINOR.PATCH)"
+            exit 1
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
   # The same gate branch protection runs on pull requests, re-run against the
   # exact commit the tag points at. The release pull request is gone, so this
@@ -55,6 +63,8 @@ jobs:
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.resolve.outputs.tag }}
 
   # A tag must point at a commit that is on main. This is the guard for the
   # failure that produced v3.0.0: a release published from a commit that was
@@ -64,6 +74,7 @@ jobs:
   verify-on-main:
     needs: resolve
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: read
     steps:
@@ -75,14 +86,18 @@ jobs:
           TAG: ${{ needs.resolve.outputs.tag }}
         run: |
           set -euo pipefail
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+ ]]; then
+            echo "::error::Invalid release tag: $TAG (expected vMAJOR.MINOR.PATCH)"
+            exit 1
+          fi
           # checkout gives us the triggering ref; main and the tag object are
           # fetched explicitly so this works for a tag push and for a manual
           # dispatch alike, and never silently compares against a ref that
           # was not fetched.
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
-          git fetch origin "refs/tags/${TAG}:refs/tags/${TAG}" || true
+          git fetch origin "+refs/tags/${TAG}:refs/tags/${TAG}"
 
-          sha=$(git rev-list -n 1 "$TAG")
+          sha=$(git rev-list -n 1 "refs/tags/${TAG}")
           if ! git merge-base --is-ancestor "$sha" refs/remotes/origin/main; then
             echo "::error::$TAG points at $sha, which is not on main. Refusing to publish it."
             exit 1
@@ -91,6 +106,7 @@ jobs:
 
   goreleaser:
     needs: [resolve, ci, verify-on-main]
+    timeout-minutes: 20
     permissions:
       contents: write
       # Required to mint a build-provenance attestation for the release
@@ -141,10 +157,13 @@ jobs:
     needs: [resolve, ci, verify-on-main, goreleaser]
     if: >-
       always()
-      && (needs.ci.result != 'success'
-          || needs.verify-on-main.result != 'success'
-          || needs.goreleaser.result != 'success')
+      && !cancelled()
+      && needs.resolve.result == 'success'
+      && (needs.ci.result == 'failure'
+          || needs.verify-on-main.result == 'failure'
+          || needs.goreleaser.result == 'failure')
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       contents: write
     steps:

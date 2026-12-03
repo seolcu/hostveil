@@ -119,8 +119,15 @@ packages: [$PACKAGES]
 runcmd:
   - systemctl enable --now docker
   - |
-    v=\$(curl -fsSL https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt | awk '/linux-x64.tar.xz/ {print \$2}')
-    curl -fsSL "https://nodejs.org/dist/latest-v24.x/\$v" | tar xJ -C /usr/local --strip-components=1
+    set -euo pipefail
+    base=https://nodejs.org/dist/latest-v24.x
+    curl -fsSL "\$base/SHASUMS256.txt" -o /tmp/node-shasums.txt
+    v=\$(awk '/linux-x64\.tar\.xz\$/ {print \$2}' /tmp/node-shasums.txt)
+    test -n "\$v"
+    curl -fsSL "\$base/\$v" -o "/tmp/\$v"
+    (cd /tmp && grep -F "  \$v" /tmp/node-shasums.txt | sha256sum -c -)
+    tar xJf "/tmp/\$v" -C /usr/local --strip-components=1
+    rm -f "/tmp/\$v" /tmp/node-shasums.txt
   - touch /var/lib/hostveil-e2e-ready
 EOF
     printf 'instance-id: hostveil-e2e\nlocal-hostname: hostveil-e2e\n' >"$CACHE/meta-data"
@@ -151,6 +158,17 @@ boot() {
     printf ' ready in %ss\n' "$((SECONDS - start))"
 }
 
+wait_exit() {
+    local pid=$1 limit=${2:-30} start=$SECONDS
+    while kill -0 "$pid" 2>/dev/null; do
+        if ((SECONDS - start >= limit)); then
+            kill -9 "$pid" 2>/dev/null || true
+            break
+        fi
+        sleep 1
+    done
+}
+
 # provision builds PROVISIONED once: boot the cloud image with the seed, wait
 # for cloud-init to finish, and power off so the disk is consistent.
 provision() {
@@ -165,7 +183,7 @@ provision() {
     vssh sudo poweroff || true
     local pid
     pid=$(cat "$STATE/pid")
-    while kill -0 "$pid" 2>/dev/null; do sleep 1; done
+    wait_exit "$pid" 60
     rm -f "$STATE/pid"
     mv "$PROVISIONED.part" "$PROVISIONED"
 }
@@ -188,7 +206,10 @@ cmd_up() {
 
 cmd_down() {
     if running; then
-        kill "$(cat "$STATE/pid")"
+        local pid
+        pid=$(cat "$STATE/pid")
+        kill "$pid" 2>/dev/null || true
+        wait_exit "$pid" 15
         echo "stopped"
     fi
     rm -f "$STATE/pid"
@@ -219,7 +240,10 @@ cmd_run() {
     # In CI, a failure inside the VM writes its summary there; carry it out to
     # the job's own, so it reads the same as a scenario run on the runner.
     local summary=""
-    [[ -n ${GITHUB_STEP_SUMMARY:-} ]] && summary=GITHUB_STEP_SUMMARY=/tmp/hv-summary.md
+    if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
+        summary=GITHUB_STEP_SUMMARY=/tmp/hv-summary.md
+        vssh "sudo rm -f /tmp/hv-summary.md"
+    fi
 
     local results=() s start rc=0
     for s in "$@"; do

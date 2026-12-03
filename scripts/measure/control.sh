@@ -113,7 +113,8 @@ path = "/etc/docker/daemon.json"
 cfg = {}
 if os.path.exists(path):
     try:
-        cfg = json.load(open(path))
+        with open(path) as f:
+            cfg = json.load(f)
     except ValueError:
         cfg = {}
 # 2.1 restrict inter-container traffic, 2.13 disable userland proxy,
@@ -122,7 +123,8 @@ if os.path.exists(path):
 cfg.update({"icc": False, "userland-proxy": False,
             "no-new-privileges": True, "live-restore": True})
 cfg.pop("hosts", None)
-json.dump(cfg, open(path, "w"), indent=2)
+with open(path, "w") as f:
+    json.dump(cfg, f, indent=2)
 PY
 fi
 

@@ -19,7 +19,8 @@ log=$work/dbench
 python3 - "$log.json" <<'PY'
 import json, sys
 try:
-    d = json.load(open(sys.argv[1]))
+    with open(sys.argv[1]) as f:
+        d = json.load(f)
 except Exception as e:
     print(json.dumps({"error": str(e)})); raise SystemExit
 # The check IDs behind the counts, because a count that does not move and a

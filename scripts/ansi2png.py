@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import sys
@@ -97,6 +98,7 @@ def parse_sgr(params: str, state: dict[str, object]) -> dict[str, object]:
             state["strike"] = True
         elif code == 22:
             state["bold"] = False
+            state["faint"] = False
         elif code == 39:
             state["fg"] = DEFAULT_FG
         elif code == 49:
@@ -153,8 +155,14 @@ def ansi_to_image(text: str, font_path: str, font_size: int = 13) -> Image.Image
 
     width = max(int(char_w * 8), 80)
     for spans in lines:
-        line_len = sum(len(seg) for seg, _ in spans)
-        width = max(width, int(line_len * char_w) + 20)
+        line_w = 0.0
+        for seg, _ in spans:
+            for ch in seg:
+                if ch == "\t":
+                    line_w += char_w * 4
+                else:
+                    line_w += font.getlength(ch)
+        width = max(width, math.ceil(line_w) + 20)
 
     height = max(len(lines), 1) * line_h + 20
     img = Image.new("RGB", (width, height), DEFAULT_BG)

@@ -30,7 +30,7 @@ systemctl reload apache2
 
 # Every fix Hostveil offers in the domain, first alternative.
 scan > /root/readiness-before.json || true
-jq -r '.findings[] | select(.source == "forensic" or (.id | startswith("forensic."))) | select(.remediation != "manual") | [.id, .service] | @tsv' /root/readiness-before.json |
+jq -r '.findings[] | select(.source == "forensic" or (.id | startswith("forensic."))) | select(.remediation == "auto" or .remediation == "review") | [.id, .service] | @tsv' /root/readiness-before.json |
 while IFS=$'\t' read -r id svc; do
   args=(fix "$id" --yes)
   [[ -n $svc ]] && args+=(--service "$svc")

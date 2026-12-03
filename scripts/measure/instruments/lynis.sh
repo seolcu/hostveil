@@ -30,16 +30,17 @@ report = "/var/log/lynis-report.dat"
 idx, tests = None, 0
 warnings, suggestions = set(), set()
 try:
-    for line in open(report, errors="replace"):
-        key, _, value = line.rstrip("\n").partition("=")
-        if key == "hardening_index":
-            idx = int(value)
-        elif key == "warning[]":
-            warnings.add(value.split("|")[0])
-        elif key == "suggestion[]":
-            suggestions.add(value.split("|")[0])
-        elif key == "tests_executed":
-            tests = len([t for t in value.split("|") if t])
+    with open(report, errors="replace") as f:
+        for line in f:
+            key, _, value = line.rstrip("\n").partition("=")
+            if key == "hardening_index":
+                idx = int(value)
+            elif key == "warning[]":
+                warnings.add(value.split("|")[0])
+            elif key == "suggestion[]":
+                suggestions.add(value.split("|")[0])
+            elif key == "tests_executed":
+                tests = len([t for t in value.split("|") if t])
 except FileNotFoundError:
     print(json.dumps({"error": "lynis left no report at " + report}))
     raise SystemExit(0)

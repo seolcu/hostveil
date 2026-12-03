@@ -13,7 +13,8 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "results")
-TRUTH = json.load(open(os.path.join(HERE, "truth.json")))["elements"]
+with open(os.path.join(HERE, "truth.json")) as _f:
+    TRUTH = json.load(_f)["elements"]
 TOOLS = ["triage", "rkhunter", "chkrootkit", "lynis", "uac"]
 
 # Files every run touches whatever the tool does: the system's own logging
@@ -67,7 +68,8 @@ def detect(tool, label):
     if tool == "triage":
         ins = indicators(label)
         for e in TRUTH:
-            m = [i for i in ins if i["id"] == e["triage"] and (not e["tokens"][0] or any(k and k in json.dumps(i) for k in e["tokens"]))]
+            tokens = [k for k in e.get("tokens") or [] if k]
+            m = [i for i in ins if i["id"] == e["triage"] and (not tokens or any(k in json.dumps(i) for k in tokens))]
             hits[e["id"]] = {"detected": bool(m), "verdict_ok": any(i["verdict"] == e["verdict"] for i in m)}
         return hits
     if tool == "uac":
@@ -148,17 +150,22 @@ def e2(label):
     base = os.path.join(RES, label, "triage", "bundle")
     if not os.path.isdir(base):
         return None
-    res = json.load(open(os.path.join(base, "indicators.json")))
+    with open(os.path.join(base, "indicators.json")) as f:
+        res = json.load(f)
     ids = {i["id"] for i in res["indicators"]}
     gaps = {g.get("finding", "") for g in res["gaps"]}
-    man = json.load(open(os.path.join(base, "manifest.json")))
+    with open(os.path.join(base, "manifest.json")) as f:
+        man = json.load(f)
 
     def art(name):
         return [a for a in man["artifacts"] if a["name"] == name]
 
     def text(a):
         p = os.path.join(base, a["path"])
-        return open(p, errors="replace").read() if os.path.exists(p) else ""
+        if not os.path.exists(p):
+            return ""
+        with open(p, errors="replace") as f:
+            return f.read()
 
     weblines = "".join(text(a) for a in art("web-log"))
     journal = "".join(text(a) for a in art("journal-sshd"))
@@ -184,7 +191,8 @@ def main():
         sys.exit("no results/ yet")
     summary = {"tools": [tool_row(t) for t in TOOLS], "elements": TRUTH, "verify": verify_bundles(),
                "e2": {"default": e2("e2-default"), "ready": e2("e2-ready")}, "noise_excluded": NOISE}
-    json.dump(summary, open(os.path.join(RES, "summary.json"), "w"), indent=2, ensure_ascii=False)
+    with open(os.path.join(RES, "summary.json"), "w") as f:
+        json.dump(summary, f, indent=2, ensure_ascii=False)
 
     md = ["# Forensics testbed results", "", "## Experiment 1: detection (18 planted traces)", "",
           "| Tool | Detected | Clean-host warnings | Seconds (attacked) | Output | Host files changed |", "|---|---|---|---|---|---|"]
@@ -216,7 +224,8 @@ def main():
         for k in d["questions"]:
             md.append(f'| {k} | {"✓" if d["questions"][k] else "–"} | {"✓" if r["questions"][k] else "–"} |')
         md.append(f'| **Answered** | **{d["answered"]}/10** | **{r["answered"]}/10** |')
-    open(os.path.join(RES, "summary.md"), "w").write("\n".join(md) + "\n")
+    with open(os.path.join(RES, "summary.md"), "w") as f:
+        f.write("\n".join(md) + "\n")
     print("\n".join(md))
 
 
