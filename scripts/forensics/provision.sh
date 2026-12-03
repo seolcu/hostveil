@@ -31,6 +31,7 @@ if [[ ! -d /opt/uac ]]; then
   curl -fsSL -o /tmp/uac.tar.gz "https://github.com/tclahr/uac/releases/download/v${UAC_VER}/uac-${UAC_VER}.tar.gz"
   echo "${UAC_SHA256}  /tmp/uac.tar.gz" | sha256sum -c --quiet
   mkdir -p /opt/uac && tar -xzf /tmp/uac.tar.gz -C /opt/uac --strip-components=1
+  rm -f /tmp/uac.tar.gz
 fi
 
 systemctl enable --now apache2 >/dev/null

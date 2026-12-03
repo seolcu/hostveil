@@ -6,11 +6,10 @@ name: PR Title
 # subjects, so linting them here is what keeps that derivation accurate; the
 # commits on your branch stay unconstrained.
 #
-# pull_request_target so the check re-runs on
-# `edited` for fork pull requests too. It never checks out the head ref and
-# holds only read permission, so the elevated token has nothing to exploit.
+# Uses pull_request with read-only pull-requests permission (GitHub restricts
+# pull_request_target on public repositories by default).
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions:
@@ -24,6 +23,7 @@ concurrency:
 jobs:
   lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: amannn/action-semantic-pull-request@v6
         env:
@@ -67,6 +67,21 @@ jobs:
             ci
             release
             deps
+            triage
+            selfupdate
+            report
+            diagnostics
+            clirender
+            json5
+            diff
+            glyph
+            textwidth
+            theme
+            resultcache
+            secretkey
+            measure
+            forensics
+            e2e
           requireScope: false
           subjectPattern: ^(?![A-Z]).+[^.]$
           subjectPatternError: |

@@ -8,6 +8,11 @@ on:
   # Callable so the release workflow can run this exact gate against the
   # commit being tagged. An earlier run passing is not enough. Adding this does not change when CI runs on its own.
   workflow_call:
+    inputs:
+      ref:
+        description: "Git ref to check out (defaults to the triggering ref)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -30,6 +35,8 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -47,7 +54,9 @@ jobs:
         run: go mod download
 
       - name: Build
-        run: go build ./...
+        run: |
+          go build ./...
+          CGO_ENABLED=0 go build -o /dev/null ./cmd/hostveil
 
       - name: Vet
         run: go vet ./...
@@ -155,7 +164,7 @@ jobs:
       # buying nothing, and a hand-kept list is how the next script joins the
       # repo unchecked.
       - name: Lint shell scripts
-        run: find . -name '*.sh' -not -path './.git/*' -print0 | xargs -0 shellcheck
+        run: find . \( -name '*.sh' -o -path './demo/homelab' \) -not -path './.git/*' -print0 | xargs -0 shellcheck
 
       - name: Test
         run: go test -race -coverprofile=coverage.out ./... | tee test.out

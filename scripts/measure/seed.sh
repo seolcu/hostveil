@@ -33,7 +33,10 @@ INSTRUMENTS=1
 FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --user) SEED_USER=$2; shift 2 ;;
+    --user)
+      [ $# -ge 2 ] || { echo "seed: --user requires a value" >&2; exit 2; }
+      SEED_USER=$2; shift 2
+      ;;
     --no-instruments) INSTRUMENTS=0; shift ;;
     --force) FORCE=1; shift ;;
     -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
@@ -257,7 +260,7 @@ if ! command -v docker >/dev/null 2>&1; then
   fi
 fi
 svc_enable docker || true
-docker version --format '{{.Server.Version}}' 2>&1 | tail -1
+docker version --format '{{.Server.Version}}' 2>&1 | tail -1 || true
 # Half the domains are about containers, so a host without a daemon is not a
 # different measurement, it is most of one missing.
 require docker have_docker
@@ -270,11 +273,17 @@ say "weak SSH: a drop-in that outranks the image's own"
 install -d -m 0755 /etc/ssh/sshd_config.d
 install -m 0644 "$FIXTURES/seed/sshd_hostveil.conf" /etc/ssh/sshd_config.d/00-hostveil-demo.conf
 # Not every sshd_config includes the drop-in directory. Ubuntu's does at the
-# top of the file, which is what makes the 00- prefix win; Alpine's and
-# Fedora's may not, and a drop-in nothing reads seeds nothing. Append the
-# Include when it is absent.
+# top of the file, which gives the 00- prefix precedence; Alpine's and Fedora's
+# may not, and a drop-in nothing reads seeds nothing. Prepend the Include when
+# it is absent, because sshd keeps the first value for each keyword.
 if ! grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config 2>/dev/null; then
-  printf '\nInclude /etc/ssh/sshd_config.d/*.conf\n' >> /etc/ssh/sshd_config
+  tmp_sshd=$(mktemp)
+  {
+    printf 'Include /etc/ssh/sshd_config.d/*.conf\n\n'
+    cat /etc/ssh/sshd_config 2>/dev/null || true
+  } > "$tmp_sshd"
+  cat "$tmp_sshd" > /etc/ssh/sshd_config
+  rm -f "$tmp_sshd"
 fi
 svc_enable "$SSHD_SVC" || true
 svc_restart "$SSHD_SVC" || true

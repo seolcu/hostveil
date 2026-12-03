@@ -25,6 +25,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
 
@@ -33,6 +34,7 @@ jobs:
 
       - name: Copy installer into site
         run: |
+          (cd scripts && sha256sum -c install.sh.sha256)
           cp scripts/install.sh site/install.sh
           cp scripts/install.sh.sha256 site/install.sh.sha256
 

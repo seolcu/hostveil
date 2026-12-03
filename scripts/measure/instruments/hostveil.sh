@@ -11,16 +11,18 @@ scan=$(hostveil scan --json 2>/dev/null || true)
 printf '%s' "$scan" | python3 -c '
 import json, sys
 r = json.load(sys.stdin)
-axes = {a["id"]: (a["score"] if a["applicable"] else None) for a in r["score"]["axes"]}
+findings = r.get("findings") or []
+domains = r.get("domains") or []
+axes = {a["id"]: (a["score"] if a["applicable"] else None) for a in (r["score"].get("axes") or [])}
 sev = {}
-for f in r["findings"]:
+for f in findings:
     sev[f["severity"]] = sev.get(f["severity"], 0) + 1
 print(json.dumps({
     "overall": r["score"]["overall"] if r["score"]["applicable"] else None,
     "applicable": r["score"]["applicable"],
-    "findings": len(r["findings"]),
+    "findings": len(findings),
     "by_severity": sev,
     "axes": axes,
-    "domains_run": sum(1 for d in r["domains"] if d["state"] in ("done", "degraded")),
-    "domains_complete": sum(1 for d in r["domains"] if d["state"] == "done"),
+    "domains_run": sum(1 for d in domains if d["state"] in ("done", "degraded")),
+    "domains_complete": sum(1 for d in domains if d["state"] == "done"),
 }))'

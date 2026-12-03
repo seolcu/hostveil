@@ -25,9 +25,20 @@ GOVULNCHECK=golang.org/x/vuln/cmd/govulncheck@v1.6.0
 cd "$(dirname "$0")/.." || exit 1
 
 fast=false
-if [[ ${1:-} == "-fast" ]]; then
-    fast=true
-fi
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -fast|--fast) fast=true; shift ;;
+        -h|--help)
+            printf 'Usage: %s [-fast|--fast]\n' "$0"
+            exit 0
+            ;;
+        *)
+            printf 'gate.sh: unknown option: %s\n' "$1" >&2
+            printf 'Usage: %s [-fast|--fast]\n' "$0" >&2
+            exit 2
+            ;;
+    esac
+done
 
 failed=()
 
@@ -55,33 +66,90 @@ tidy_clean() {
 }
 
 cross_compile() {
-    local os arch
+    local native_os native_arch os arch
+    native_os=$(go env GOOS) || return 1
+    native_arch=$(go env GOARCH) || return 1
     for os in linux darwin; do
         for arch in amd64 arm64; do
-            GOOS=$os GOARCH=$arch go build -o /dev/null ./cmd/hostveil || return 1
+            if [[ $os == "$native_os" && $arch == "$native_arch" ]]; then
+                continue
+            fi
+            GOOS=$os GOARCH=$arch go build ./... || return 1
         done
     done
 }
 
+eastasian() {
+    RUNEWIDTH_EASTASIAN=1 go test ./internal/ui/tui ./internal/textwidth
+}
+
 lint() {
-    local cache=${XDG_CACHE_HOME:-$HOME/.cache}/hostveil
-    local dir=$cache/golangci-lint-$LINT_VERSION-linux-amd64
+    local goos goarch cache dir tmp archive base expected actual
+    goos=$(go env GOOS) || return 1
+    goarch=$(go env GOARCH) || return 1
+    cache=${XDG_CACHE_HOME:-$HOME/.cache}/hostveil
+    dir=$cache/golangci-lint-$LINT_VERSION-$goos-$goarch
     if [[ ! -x $dir/golangci-lint ]]; then
         mkdir -p "$cache" || return 1
-        curl -fsSL "https://github.com/golangci/golangci-lint/releases/download/v$LINT_VERSION/golangci-lint-$LINT_VERSION-linux-amd64.tar.gz" |
-            tar xz -C "$cache" || return 1
+        tmp=$(mktemp -d "$cache/.golangci-lint-XXXXXX") || return 1
+        archive="golangci-lint-$LINT_VERSION-$goos-$goarch.tar.gz"
+        base="https://github.com/golangci/golangci-lint/releases/download/v$LINT_VERSION"
+        if ! curl -fsSL --proto '=https' --tlsv1.2 "$base/$archive" -o "$tmp/$archive" ||
+            ! curl -fsSL --proto '=https' --tlsv1.2 "$base/golangci-lint-$LINT_VERSION-checksums.txt" -o "$tmp/checksums.txt"; then
+            rm -rf "$tmp"
+            return 1
+        fi
+        expected=$(awk -v f="$archive" 'NF == 2 && ($2 == f || $2 == "*" f) { print tolower($1) }' "$tmp/checksums.txt")
+        if [[ -z $expected ]] || [[ $(printf '%s\n' "$expected" | wc -l | tr -d ' ') -ne 1 ]]; then
+            printf 'golangci-lint checksum entry missing or ambiguous for %s\n' "$archive" >&2
+            rm -rf "$tmp"
+            return 1
+        fi
+        if command -v sha256sum >/dev/null 2>&1; then
+            actual=$(sha256sum "$tmp/$archive" | awk '{print tolower($1)}')
+        elif command -v shasum >/dev/null 2>&1; then
+            actual=$(shasum -a 256 "$tmp/$archive" | awk '{print tolower($1)}')
+        else
+            printf 'no sha256 tool available to verify %s\n' "$archive" >&2
+            rm -rf "$tmp"
+            return 1
+        fi
+        if [[ $expected != "$actual" ]]; then
+            printf 'golangci-lint checksum mismatch for %s\n' "$archive" >&2
+            rm -rf "$tmp"
+            return 1
+        fi
+        if ! tar xzf "$tmp/$archive" -C "$tmp" || [[ ! -x $tmp/golangci-lint-$LINT_VERSION-$goos-$goarch/golangci-lint ]]; then
+            rm -rf "$tmp"
+            return 1
+        fi
+        rm -rf "$dir"
+        if ! mv "$tmp/golangci-lint-$LINT_VERSION-$goos-$goarch" "$dir"; then
+            rm -rf "$tmp"
+            return 1
+        fi
+        rm -rf "$tmp"
     fi
     "$dir/golangci-lint" run ./...
 }
 
 site_clean() {
     # sitegen also writes the computed counts into its source and the READMEs.
-    go run ./cmd/sitegen >/dev/null &&
-        git diff --exit-code --stat site/ cmd/sitegen/content/ README.md README.ko.md
+    local changes
+    go run ./cmd/sitegen >/dev/null || return 1
+    changes=$(git status --porcelain site/ cmd/sitegen/content/ README.md README.ko.md)
+    [[ -z $changes ]] || { printf '%s\n' "$changes"; return 1; }
 }
 
 install_sum() {
-    (cd scripts && sha256sum -c install.sh.sha256)
+    if command -v sha256sum >/dev/null 2>&1; then
+        (cd scripts && sha256sum -c install.sh.sha256)
+    elif command -v shasum >/dev/null 2>&1; then
+        (cd scripts && shasum -a 256 -c install.sh.sha256)
+    else
+        printf 'no sha256 tool available\n' >&2
+        return 1
+    fi
 }
 
 step build go build ./...
@@ -94,6 +162,7 @@ else
     step race go test -race ./...
     step cross-compile cross_compile
 fi
+step eastasian eastasian
 step lint lint
 step sitegen site_clean
 step install.sh install_sum

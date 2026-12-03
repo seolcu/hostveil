@@ -68,34 +68,36 @@ package_owner() {
 # something else, and silently removing another tool is not ours to do.
 uninstall() {
   local removed=false
+  local target="${BIN_DIR}/hostveil"
 
-  if [[ -e /usr/bin/hostveil ]]; then
-    if owner=$(package_owner /usr/bin/hostveil); then
-      echo "${RED}ERROR:${RESET} /usr/bin/hostveil is owned by ${owner}; the install script will not bypass its package database." >&2
+  if [[ -e "$target" ]]; then
+    if owner=$(package_owner "$target"); then
+      echo "${RED}ERROR:${RESET} ${target} is owned by ${owner}; the install script will not bypass its package database." >&2
       echo "  Use: hostveil uninstall --yes" >&2
       return 1
     fi
-    "${SUDO[@]}" rm -f /usr/bin/hostveil
-    echo "  ${GREEN}✓${RESET} removed /usr/bin/hostveil"
+    "${SUDO[@]}" rm -f "$target"
+    echo "  ${GREEN}✓${RESET} removed ${target}"
     removed=true
   else
-    echo "  Hostveil is not installed at /usr/bin/hostveil"
+    echo "  Hostveil is not installed at ${target}"
   fi
 
-  local state
+  local state="" state_sudo=""
   if [[ -d /var/lib/hostveil ]]; then
     state=/var/lib/hostveil
+    state_sudo="${SUDO[*]:+sudo }"
   elif [[ -d "${HOME}/.local/share/hostveil" ]]; then
     state="${HOME}/.local/share/hostveil"
   fi
 
-  if [[ -n "${state:-}" ]]; then
+  if [[ -n "${state}" ]]; then
     echo ""
     echo "  Saved scans and rollback checkpoints are still in:"
     echo "    ${state}"
     echo "  Those checkpoints are the backups of every file Hostveil edited here."
     echo "  Delete them only if you no longer need to undo any of its fixes:"
-    echo "    ${SUDO[*]:+sudo }rm -rf ${state}"
+    echo "    ${state_sudo}rm -rf \"${state}\""
   fi
 
   if command -v trivy >/dev/null 2>&1; then
@@ -122,6 +124,12 @@ while [[ $# -gt 0 ]]; do
       VERSION_EXPLICIT=true
       shift 2
       ;;
+    --version=*)
+      VERSION="${1#--version=}"
+      VERSION="${VERSION#v}"
+      VERSION_EXPLICIT=true
+      shift
+      ;;
     --no-trivy) SKIP_TRIVY=true; shift ;;
     --no-deps) SKIP_TRIVY=true; shift ;;
     --yes|-y) FORCE=true; shift ;;
@@ -135,27 +143,54 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+if [[ "$VERSION_EXPLICIT" == true && -z "$VERSION" ]]; then
+  echo "${RED}ERROR:${RESET} --version requires a non-empty version (e.g. v2.6.0)" >&2
+  exit 1
+fi
+if [[ "$VERSION_EXPLICIT" == true && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "${RED}ERROR:${RESET} --version must be a release version such as v3.21.0" >&2
+  exit 1
+fi
+
 if [[ "$UNINSTALL" != true ]]; then
   echo "${BOLD}▣ Hostveil${RESET}${DIM}: guided hardening for self-hosted Linux${RESET}"
 fi
 
+# ─── OS / ARCH ────────────────────────────────────────────────────────────
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+case "$OS" in
+  linux)  BIN_DIR="/usr/bin" ;;
+  darwin) BIN_DIR="/usr/local/bin" ;;
+  *)
+    echo "${RED}ERROR:${RESET} Unsupported OS: $OS" >&2
+    exit 1
+    ;;
+esac
+
 # ─── privilege ────────────────────────────────────────────────────────────
-# Installing into /usr/bin needs root. Which is not the same as needing sudo,
-# and the script used to assume it was: it called `sudo install` unconditionally,
-# so on a host where you are *already* root and sudo is not installed it got all
-# the way through downloading and verifying and then died with
-# "sudo: command not found". That is not an exotic host: Debian's own default
-# is root-only administration with no sudo, and every `docker run … | bash` is
-# the same shape.
+# Installing into /usr/bin on Linux needs root. Which is not the same as needing
+# sudo, and the script used to assume it was: it called `sudo install`
+# unconditionally, so on a host where you are *already* root and sudo is not
+# installed it got all the way through downloading and verifying and then died
+# with "sudo: command not found". That is not an exotic host: Debian's own
+# default is root-only administration with no sudo, and every
+# `docker run … | bash` is the same shape. On macOS, /usr/bin is protected by
+# SIP, so binaries go to /usr/local/bin.
 #
 # An array so that the empty case expands to nothing at
 # all, instead of to an empty argument that `install` would read as a filename.
 SUDO=()
 if [[ ${EUID} -ne 0 ]]; then
-  if command -v sudo &>/dev/null; then
+  if [[ "$OS" == "darwin" && -d "$BIN_DIR" && -w "$BIN_DIR" ]]; then
+    :
+  elif command -v sudo &>/dev/null; then
     SUDO=(sudo)
   else
-    echo "${RED}ERROR:${RESET} installing into /usr/bin needs root, and sudo is not available." >&2
+    if [[ "$UNINSTALL" == true ]]; then
+      echo "${RED}ERROR:${RESET} removing ${BIN_DIR}/hostveil needs root, and sudo is not available." >&2
+    else
+      echo "${RED}ERROR:${RESET} installing into ${BIN_DIR} needs root, and sudo is not available." >&2
+    fi
     echo "  Re-run this as root, or install sudo first." >&2
     exit 1
   fi
@@ -166,17 +201,6 @@ if [[ "$UNINSTALL" == true ]]; then
   exit 0
 fi
 
-if [[ "$VERSION_EXPLICIT" == true && -z "$VERSION" ]]; then
-  echo "${RED}ERROR:${RESET} --version requires a non-empty version (e.g. v2.6.0)" >&2
-  exit 1
-fi
-if [[ "$VERSION_EXPLICIT" == true && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-  echo "${RED}ERROR:${RESET} --version must be a release version such as v3.21.0" >&2
-  exit 1
-fi
-
-# ─── OS / ARCH ────────────────────────────────────────────────────────────
-OS=$(uname -s | tr '[:upper:]' '[:lower:]')
 ARCH=$(uname -m)
 case "$ARCH" in
   x86_64|amd64) ARCH="amd64" ;;
@@ -186,22 +210,15 @@ case "$ARCH" in
     exit 1
     ;;
 esac
-case "$OS" in
-  linux|darwin) ;;
-  *)
-    echo "${RED}ERROR:${RESET} Unsupported OS: $OS" >&2
-    exit 1
-    ;;
-esac
 
-TMPDIR=$(mktemp -d)
-trap 'rm -rf "$TMPDIR"' EXIT
+WORK_DIR=$(mktemp -d)
+trap 'rm -rf "$WORK_DIR"' EXIT
 
 # ─── HELPERS ──────────────────────────────────────────────────────────────
 github_latest_tag() {
   local repo=$1
   local url tag
-  url=$(curl -fsSL --retry 3 -o /dev/null -w '%{url_effective}' \
+  url=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o /dev/null -w '%{url_effective}' \
     "https://github.com/${repo}/releases/latest") || return 1
   tag=${url##*/}
   tag=${tag#v}
@@ -213,9 +230,9 @@ github_latest_tag() {
 
 sha256_hash() {
   if command -v sha256sum &>/dev/null; then
-    sha256sum "$1" 2>/dev/null | awk '{print $1}'
+    sha256sum "$1" 2>/dev/null | awk '{print tolower($1)}'
   elif command -v shasum &>/dev/null; then
-    shasum -a 256 "$1" 2>/dev/null | awk '{print $1}'
+    shasum -a 256 "$1" 2>/dev/null | awk '{print tolower($1)}'
   else
     echo ""
   fi
@@ -232,15 +249,39 @@ require_sha256() {
   echo "$actual"
 }
 
+extract_checksum() {
+  local file=$1 target=$2
+  local matches count hash
+  matches=$(awk -v f="$target" 'NF == 2 && ($2 == f || $2 == "*" f) { print tolower($1) }' "$file")
+  if [[ -z "$matches" ]]; then
+    return 1
+  fi
+  count=$(printf '%s\n' "$matches" | wc -l | tr -d ' ')
+  if [[ "$count" -ne 1 ]]; then
+    return 2
+  fi
+  hash=$matches
+  if [[ ! "$hash" =~ ^[0-9a-f]{64}$ ]]; then
+    return 3
+  fi
+  printf '%s\n' "$hash"
+}
+
 install_packages() {
   case "$PM" in
-    apt) "${SUDO[@]}" apt install -y "$@" ;;
+    apt) "${SUDO[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y "$@" ;;
     dnf) "${SUDO[@]}" dnf install -y "$@" ;;
     yum) "${SUDO[@]}" yum install -y "$@" ;;
     pacman) "${SUDO[@]}" pacman -S --noconfirm "$@" ;;
     apk) "${SUDO[@]}" apk add "$@" ;;
     zypper) "${SUDO[@]}" zypper install -y "$@" ;;
-    brew) brew install "$@" ;;
+    brew)
+      if [[ ${EUID} -eq 0 ]]; then
+        echo "  ${DIM}•${RESET} $1: skipping brew as root"
+        return 1
+      fi
+      brew install "$@"
+      ;;
     *)
       echo "  ${DIM}•${RESET} $1: no package manager found, skipping (install manually)"
       return 1
@@ -271,7 +312,7 @@ fi
 # Trivy enables image CVE scanning. Hostveil works fully without it, so it
 # is entirely optional and can be added later.
 DEP_TRIVY=true
-if ! $FORCE && [[ -t 0 ]]; then
+if [[ "$SKIP_TRIVY" != true ]] && ! $FORCE && [[ -t 0 ]] && ! command -v trivy &>/dev/null; then
   printf "  Install Trivy for optional image CVE scanning? [Y/n] "
   IFS= read -r answer
   case "$answer" in
@@ -286,18 +327,18 @@ install_tool() {
     echo "  ${DIM}•${RESET} $name: already installed"
     return 0
   fi
-  if [[ -z "$PM" ]]; then
-    echo "  ${DIM}•${RESET} $name: no package manager found, skipping (install manually)"
-    return 0
-  fi
-  if package_available "$name"; then
-    echo "  ${DIM}•${RESET} $name: installing via $PM..."
-    if install_packages "$@"; then
-      return 0
+  if [[ -n "$PM" ]]; then
+    if package_available "$name"; then
+      echo "  ${DIM}•${RESET} $name: installing via $PM..."
+      if install_packages "$@"; then
+        return 0
+      fi
+      echo "  ${DIM}•${RESET} $name: package install failed, trying binary download..."
+    else
+      echo "  ${DIM}•${RESET} $name: not in $PM repos, downloading binary..."
     fi
-    echo "  ${DIM}•${RESET} $name: package install failed, trying binary download..."
   else
-    echo "  ${DIM}•${RESET} $name: not in $PM repos, downloading binary..."
+    echo "  ${DIM}•${RESET} $name: no package manager found, downloading binary..."
   fi
 
   case "$name" in
@@ -306,33 +347,36 @@ install_tool() {
         echo "  ${RED}ERROR:${RESET} failed to determine latest trivy version" >&2
         return 1
       }
+      if [[ ! "$TRIVY_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "  ${RED}ERROR:${RESET} GitHub returned an invalid trivy version: ${TRIVY_VER}" >&2
+        return 1
+      fi
       case "$OS" in linux) TRIVY_OS="Linux" ;; darwin) TRIVY_OS="Darwin" ;; esac
       case "$ARCH" in amd64) TRIVY_ARCH="64bit" ;; arm64) TRIVY_ARCH="ARM64" ;; esac
       TRIVY_TAR="trivy_${TRIVY_VER}_${TRIVY_OS}-${TRIVY_ARCH}.tar.gz"
       TRIVY_BASE="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VER}"
-      # Extract into its own directory. A bare `find` over $TMPDIR would also
+      # Extract into its own directory. A bare `find` over $WORK_DIR would also
       # match anything named trivy that another step left there.
-      TRIVY_DIR="${TMPDIR}/trivy-unpack"
+      TRIVY_DIR="${WORK_DIR}/trivy-unpack"
       mkdir -p "$TRIVY_DIR"
 
-      curl -fsSL --retry 3 "${TRIVY_BASE}/${TRIVY_TAR}" -o "${TRIVY_DIR}/${TRIVY_TAR}" || {
+      curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "${TRIVY_BASE}/${TRIVY_TAR}" -o "${TRIVY_DIR}/${TRIVY_TAR}" || {
         echo "  ${RED}ERROR:${RESET} trivy download failed" >&2
         return 1
       }
 
       # Verified for the same reason Hostveil's own archive is: this is
-      # installed to /usr/bin and Hostveil then executes it. Trivy publishes
+      # installed to $BIN_DIR and Hostveil then executes it. Trivy publishes
       # checksums with every release, and skipping them here while insisting
       # on them for Hostveil would secure the front door and leave the side
       # one open.
-      curl -fsSL --retry 3 "${TRIVY_BASE}/trivy_${TRIVY_VER}_checksums.txt" \
+      curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "${TRIVY_BASE}/trivy_${TRIVY_VER}_checksums.txt" \
         -o "${TRIVY_DIR}/checksums.txt" || {
         echo "  ${RED}ERROR:${RESET} could not download trivy's checksums; refusing to install it unverified" >&2
         return 1
       }
-      TRIVY_EXPECTED=$(awk -v f="$TRIVY_TAR" '$2 == f || $2 == "*" f {print $1}' "${TRIVY_DIR}/checksums.txt")
-      if [[ -z "$TRIVY_EXPECTED" ]]; then
-        echo "  ${RED}ERROR:${RESET} ${TRIVY_TAR} is not listed in trivy's checksums file" >&2
+      if ! TRIVY_EXPECTED=$(extract_checksum "${TRIVY_DIR}/checksums.txt" "$TRIVY_TAR"); then
+        echo "  ${RED}ERROR:${RESET} ${TRIVY_TAR} has no valid unique entry in trivy's checksums file" >&2
         return 1
       fi
       TRIVY_ACTUAL=$(require_sha256 "${TRIVY_DIR}/${TRIVY_TAR}")
@@ -349,11 +393,25 @@ install_tool() {
       }
       TRIVY_BIN="${TRIVY_DIR}/trivy"
       if [[ -f "$TRIVY_BIN" && ! -L "$TRIVY_BIN" ]]; then
-        "${SUDO[@]}" install -m 755 "$TRIVY_BIN" /usr/bin/trivy
+        [[ -d "$BIN_DIR" ]] || "${SUDO[@]}" mkdir -p "$BIN_DIR"
+        TRIVY_TMP="${BIN_DIR}/.trivy-install-${RANDOM}-$$"
+        if ! "${SUDO[@]}" install -m 755 "$TRIVY_BIN" "$TRIVY_TMP"; then
+          "${SUDO[@]}" rm -f "$TRIVY_TMP" || true
+          echo "  ${RED}ERROR:${RESET} trivy install failed" >&2
+          return 1
+        fi
+        if ! "${SUDO[@]}" mv -f "$TRIVY_TMP" "${BIN_DIR}/trivy"; then
+          "${SUDO[@]}" rm -f "$TRIVY_TMP" || true
+          echo "  ${RED}ERROR:${RESET} trivy atomic install failed" >&2
+          return 1
+        fi
       else
         echo "  ${RED}ERROR:${RESET} trivy binary not found after extraction" >&2
         return 1
       fi
+      ;;
+    *)
+      return 1
       ;;
   esac
 }
@@ -377,8 +435,9 @@ if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
   exit 1
 fi
 
-if [[ -e /usr/bin/hostveil ]] && owner=$(package_owner /usr/bin/hostveil); then
-  echo "  ${RED}ERROR:${RESET} /usr/bin/hostveil is owned by ${owner}." >&2
+TARGET_BIN="${BIN_DIR}/hostveil"
+if [[ -e "$TARGET_BIN" ]] && owner=$(package_owner "$TARGET_BIN"); then
+  echo "  ${RED}ERROR:${RESET} ${TARGET_BIN} is owned by ${owner}." >&2
   echo "  Run 'hostveil update' so the package manager remains authoritative." >&2
   exit 1
 fi
@@ -386,7 +445,7 @@ fi
 echo "  ${DIM}•${RESET} hostveil: downloading v${VERSION}..."
 TAR="hostveil-${OS}-${ARCH}.tar.gz"
 URL="https://github.com/${REPO}/releases/download/v${VERSION}/${TAR}"
-curl -fsSL --retry 3 "$URL" -o "${TMPDIR}/${TAR}" || {
+curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "$URL" -o "${WORK_DIR}/${TAR}" || {
   echo "  ${RED}ERROR:${RESET} download failed for ${URL}" >&2
   exit 1
 }
@@ -397,23 +456,22 @@ curl -fsSL --retry 3 "$URL" -o "${TMPDIR}/${TAR}" || {
 # fetched or did not list the archive. That turns a network-level attacker
 # who can serve one file and block another into an attacker who can hand you
 # any binary they like, and this binary is about to be installed to
-# /usr/bin and run as root. There is no partial credit here: either the
+# $BIN_DIR and run as root. There is no partial credit here: either the
 # artifact matches what the release published, or it does not get installed.
 echo "  ${DIM}•${RESET} hostveil: verifying checksum..."
 CHECKSUM_URL="https://github.com/${REPO}/releases/download/v${VERSION}/hostveil-checksums.txt"
-if ! curl -fsSL --retry 3 "$CHECKSUM_URL" -o "${TMPDIR}/hostveil-checksums.txt"; then
+if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "$CHECKSUM_URL" -o "${WORK_DIR}/hostveil-checksums.txt"; then
   echo "  ${RED}ERROR:${RESET} could not download the checksums file for v${VERSION}" >&2
   echo "    ${CHECKSUM_URL}" >&2
   echo "    Refusing to install an unverified binary." >&2
   exit 1
 fi
-EXPECTED=$(awk -v f="$TAR" '$2 == f || $2 == "*" f {print $1}' "${TMPDIR}/hostveil-checksums.txt")
-if [[ -z "$EXPECTED" ]]; then
-  echo "  ${RED}ERROR:${RESET} ${TAR} is not listed in the release's checksums file" >&2
+if ! EXPECTED=$(extract_checksum "${WORK_DIR}/hostveil-checksums.txt" "$TAR"); then
+  echo "  ${RED}ERROR:${RESET} ${TAR} has no valid unique entry in the release's checksums file" >&2
   echo "    Refusing to install an unverified binary." >&2
   exit 1
 fi
-ACTUAL=$(require_sha256 "${TMPDIR}/${TAR}")
+ACTUAL=$(require_sha256 "${WORK_DIR}/${TAR}")
 if [[ "$EXPECTED" != "$ACTUAL" ]]; then
   echo "  ${RED}ERROR:${RESET} checksum mismatch for ${TAR}" >&2
   echo "    expected: $EXPECTED" >&2
@@ -427,45 +485,64 @@ echo "  ${GREEN}✓${RESET} checksum verified"
 # transit. It does not prove the release itself is genuine. The release workflow
 # mints a signed build provenance attestation tying the archive to the
 # workflow run and commit that produced it, and that is the claim worth
-# checking. Verified when the tooling is present; silently skipped when it
-# is not, because gh is not a dependency this installer can require.
+# checking. Verified when gh is installed, recent enough, and authenticated;
+# skipped with a warning when gh lacks the subcommand or credentials.
 if command -v gh >/dev/null 2>&1; then
-  if gh attestation verify "${TMPDIR}/${TAR}" --repo "$REPO" >/dev/null 2>&1; then
-    echo "  ${GREEN}✓${RESET} build provenance verified (built by ${REPO}'s release workflow)"
+  if ! gh attestation verify --help >/dev/null 2>&1; then
+    echo "  ${YELLOW}⚠${RESET} skipping build provenance check: installed gh does not support 'gh attestation verify'"
+  elif ! gh auth status >/dev/null 2>&1 && [[ -z "${GH_TOKEN:-}${GITHUB_TOKEN:-}" ]]; then
+    echo "  ${YELLOW}⚠${RESET} skipping build provenance check: gh is not authenticated (set GH_TOKEN or run 'gh auth login')"
   else
-    echo "  ${RED}ERROR:${RESET} build provenance could not be verified for ${TAR}." >&2
-    echo "  The checksum matched, but nothing proves this archive came from" >&2
-    echo "  ${REPO}'s release workflow. Refusing to install." >&2
-    exit 1
+    ATTEST_ERR=""
+    if ATTEST_ERR=$(gh attestation verify "${WORK_DIR}/${TAR}" --repo "$REPO" --signer-workflow "${REPO}/.github/workflows/release.yml" 2>&1 >/dev/null); then
+      echo "  ${GREEN}✓${RESET} build provenance verified (built by ${REPO}'s release workflow)"
+    else
+      echo "  ${RED}ERROR:${RESET} build provenance could not be verified for ${TAR}." >&2
+      if [[ -n "$ATTEST_ERR" ]]; then
+        printf '  %s\n' "$ATTEST_ERR" >&2
+      fi
+      echo "  The checksum matched, but nothing proves this archive came from" >&2
+      echo "  ${REPO}'s release workflow. Refusing to install." >&2
+      exit 1
+    fi
   fi
 fi
 
-tar xzf "${TMPDIR}/${TAR}" -C "$TMPDIR" -- hostveil || {
+tar xzf "${WORK_DIR}/${TAR}" -C "$WORK_DIR" -- hostveil || {
   echo "  ${RED}ERROR:${RESET} extraction failed" >&2
   exit 1
 }
-if [[ ! -f "${TMPDIR}/hostveil" || -L "${TMPDIR}/hostveil" ]]; then
+if [[ ! -f "${WORK_DIR}/hostveil" || -L "${WORK_DIR}/hostveil" ]]; then
   echo "  ${RED}ERROR:${RESET} archive entry 'hostveil' is not a regular file" >&2
   exit 1
 fi
-INSTALL_TMP="/usr/bin/.hostveil-install-${RANDOM}-$$"
-"${SUDO[@]}" install -m 755 "${TMPDIR}/hostveil" "$INSTALL_TMP" || {
+[[ -d "$BIN_DIR" ]] || "${SUDO[@]}" mkdir -p "$BIN_DIR"
+INSTALL_TMP="${BIN_DIR}/.hostveil-install-${RANDOM}-$$"
+if ! "${SUDO[@]}" install -m 755 "${WORK_DIR}/hostveil" "$INSTALL_TMP"; then
+  "${SUDO[@]}" rm -f "$INSTALL_TMP" || true
   echo "  ${RED}ERROR:${RESET} install failed" >&2
   exit 1
-}
-if ! "${SUDO[@]}" mv -f "$INSTALL_TMP" /usr/bin/hostveil; then
+fi
+if ! "${SUDO[@]}" mv -f "$INSTALL_TMP" "$TARGET_BIN"; then
   "${SUDO[@]}" rm -f "$INSTALL_TMP" || true
   echo "  ${RED}ERROR:${RESET} atomic install failed" >&2
   exit 1
 fi
 
-if ! INSTALLED=$(/usr/bin/hostveil --version 2>/dev/null); then
+if ! INSTALLED=$("$TARGET_BIN" --version 2>/dev/null); then
   echo "  ${RED}ERROR:${RESET} Hostveil installed but --version check failed" >&2
   exit 1
 fi
 if [[ "${INSTALLED##* }" != "v${VERSION}" ]]; then
-  echo "  ${RED}ERROR:${RESET} /usr/bin/hostveil reports '${INSTALLED}', expected v${VERSION}" >&2
+  echo "  ${RED}ERROR:${RESET} ${TARGET_BIN} reports '${INSTALLED}', expected v${VERSION}" >&2
   exit 1
+fi
+
+RESOLVED_BIN=$(command -v hostveil 2>/dev/null || true)
+if [[ -z "$RESOLVED_BIN" ]]; then
+  echo "  ${YELLOW}⚠${RESET} ${BIN_DIR} is not on PATH; add ${BIN_DIR} to PATH or invoke ${TARGET_BIN}"
+elif [[ "$RESOLVED_BIN" != "$TARGET_BIN" ]]; then
+  echo "  ${YELLOW}⚠${RESET} 'hostveil' on PATH resolves to ${RESOLVED_BIN} while the installer wrote ${TARGET_BIN}"
 fi
 
 echo ""

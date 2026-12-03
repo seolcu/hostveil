@@ -20,13 +20,13 @@
 # distinction between two of the fixes being measured.
 set -euo pipefail
 
-IMAGE=${EXTSCAN_IMAGE:-alpine:3.14}
+IMAGE=${EXTSCAN_IMAGE:-alpine:3.21}
 # The ports Hostveil itself has opinions about: SSH, the Docker API, the
 # datastores that ship with no password, the dashboards, and the two agent
 # gateways (11434 Ollama, 18789 OpenClaw).
 PORTS=${EXTSCAN_PORTS:-"22 80 443 2375 2376 3306 5432 6379 6380 8080 8086 8096 9000 9090 11211 11434 18789 27017"}
 
-gw=$(ip -4 addr show docker0 2>/dev/null | grep -oP '(?<=inet )[\d.]+' | head -1)
+gw=$(ip -4 addr show docker0 2>/dev/null | awk '/inet / { sub(/\/.*/, "", $2); print $2; exit }')
 [ -n "$gw" ] || { echo '{"error":"no docker0 bridge to scan from"}'; exit 0; }
 
 # busybox nc's -w is a *connect* timeout and nothing else: it does not bound

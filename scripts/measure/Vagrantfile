@@ -23,7 +23,7 @@
 # It edits the host it runs on, irreversibly. That is the purpose of the
 # host being disposable, and it is why this file exists.
 
-GO_VERSION = "1.26.3"
+GO_VERSION = File.read(File.expand_path("../../go.mod", __dir__))[/^go\s+(\S+)/, 1] || "1.26.11"
 
 # One entry per host the seam claims to support. Ubuntu is here too, not
 # because it needs proving, but because a seam is only a seam if the runs are

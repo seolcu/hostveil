@@ -7,6 +7,10 @@
 #
 # Results go to /root/results/LABEL/<tool>/.
 set -Euo pipefail
+if [[ $# -lt 1 ]]; then
+  echo "usage: $0 LABEL [TOOLS...]" >&2
+  exit 2
+fi
 label=$1; shift
 tools=("$@")
 [[ ${#tools[@]} -gt 0 ]] || tools=(triage rkhunter chkrootkit lynis uac)
@@ -45,6 +49,9 @@ for t in "${tools[@]}"; do
       mkdir -p "$out/collection"
       (cd /opt/uac && ./uac -p ir_triage "$out/collection") >"$out/stdout.txt" 2>"$out/stderr.txt"
       echo $? > "$out/exit" ;;
+    *)
+      echo "run-tools: unknown tool: $t" >&2
+      exit 2 ;;
   esac
   end=$(date +%s.%N)
   footprint "$marker" > "$out/footprint.txt"

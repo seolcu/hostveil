@@ -52,7 +52,7 @@ candidates)
   printf '%s' "$scan" | ENUMERATED_DIRS="$ENUMERATED_DIRS" python3 -c '
 import json, os, sys
 paths = set()
-for f in json.load(sys.stdin)["findings"]:
+for f in json.load(sys.stdin).get("findings") or []:
     for src in (f.get("metadata") or {}, f.get("evidence") or {}):
         for v in src.values():
             for part in str(v).replace("\x1f", ",").split(","):

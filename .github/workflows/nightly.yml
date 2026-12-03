@@ -8,7 +8,7 @@ name: Nightly
 # to open a pull request. For a tool whose entire job is telling operators
 # about vulnerabilities, that is the wrong way round.
 #
-# Fuzzing is the other half. Three targets exist and CI has only ever
+# Fuzzing is the other half. Five targets exist and CI has only ever
 # executed their committed seeds, which is the one thing a seed corpus
 # already guarantees. Time is the input fuzzing needs and a pull request
 # cannot afford to give it.
@@ -20,7 +20,12 @@ on:
     - cron: "17 4 * * *"
   workflow_dispatch:
 
-permissions: {}
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly
+  cancel-in-progress: false
 
 jobs:
   vulncheck:
@@ -94,7 +99,7 @@ jobs:
         run: |
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-            curl ca-certificates tar coreutils >/dev/null
+            curl ca-certificates tar coreutils jq >/dev/null
           # No sudo installed and no shim standing in for it.
           # This container is root, which is what the installer has to handle
           # on its own; Debian's default is root-only administration, and
@@ -108,7 +113,8 @@ jobs:
       - name: The installed binary runs
         run: |
           hostveil --version
-          HOSTVEIL_NO_SUDO=1 hostveil scan --json > /dev/null || true
+          scan_out=$(HOSTVEIL_NO_SUDO=1 hostveil scan --json) || true
+          printf '%s\n' "$scan_out" | jq -e '.score | type == "object"' >/dev/null
 
       - name: Re-running the installer is the upgrade path
         run: |

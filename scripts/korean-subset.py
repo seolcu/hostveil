@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import hashlib
 import pathlib
-import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -112,7 +112,7 @@ def site_hangul() -> list[str]:
 
 def fetch(url: str, want: str | None, dest: pathlib.Path) -> bytes:
     print(f"  fetching {url.rsplit('/', 1)[-1]}")
-    with urllib.request.urlopen(url) as r:  # noqa: S310 - pinned https URL
+    with urllib.request.urlopen(url, timeout=60) as r:  # noqa: S310 - pinned https URL
         blob = r.read()
     got = hashlib.sha256(blob).hexdigest()
     if want and got != want:
@@ -134,7 +134,7 @@ def run(*argv: str) -> None:
 
 def main() -> None:
     for tool in ("fonttools", "pyftsubset"):
-        if subprocess.run(["which", tool], capture_output=True).returncode != 0:
+        if shutil.which(tool) is None:
             sys.exit(f"{tool} not found; pip install fonttools brotli")
 
     chars = site_hangul()
@@ -143,7 +143,7 @@ def main() -> None:
     OUT.mkdir(parents=True, exist_ok=True)
     built: list[tuple[str, int]] = []
 
-    def subset(static: pathlib.Path, served_weight: int) -> None:
+    def subset(src: dict, static: pathlib.Path, served_weight: int) -> None:
         out = OUT / f"{src['stem']}-{served_weight}.woff2"
         run(
             "pyftsubset",
@@ -174,7 +174,7 @@ def main() -> None:
             for weight in src["weights"]:
                 static = tmpdir / f"{src['stem']}-{weight}.ttf"
                 run("fonttools", "varLib.instancer", "-q", "-o", str(static), str(vf), f"wght={weight}")
-                subset(static, weight)
+                subset(src, static, weight)
 
     manifest = OUT / "coverage.txt"
     body = [

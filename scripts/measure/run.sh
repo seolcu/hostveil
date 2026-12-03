@@ -66,6 +66,10 @@ if [ -z "$PROFILE" ]; then
 fi
 shift $((OPTIND - 1))
 OUT=${1:-/dev/stdout}
+if [ "$CHECK" = 1 ] && [ "$OUT" = /dev/stdout ]; then
+  echo "measure: -c needs an output file to read back" >&2
+  exit 2
+fi
 
 [ "$(id -u)" = 0 ] || { echo "measure: needs root; it reads /etc/shadow and edits system files" >&2; exit 1; }
 command -v hostveil >/dev/null || { echo "measure: hostveil is not on PATH" >&2; exit 1; }
@@ -129,7 +133,7 @@ try:
 except ValueError:
     raise SystemExit
 seen = set()
-for f in r["findings"]:
+for f in r.get("findings") or []:
     for src in (f.get("metadata") or {}, f.get("evidence") or {}):
         for v in src.values():
             v = str(v)
@@ -176,10 +180,6 @@ if [ "$CONTROL" = 1 ]; then
   say "wrote $OUT"
 
   if [ "$CHECK" = 1 ]; then
-    if [ "$OUT" = /dev/stdout ]; then
-      echo "measure: -c needs an output file to read back" >&2
-      exit 2
-    fi
     "$HERE/check.py" "$OUT"
   fi
   exit 0
@@ -267,9 +267,5 @@ measure_all restored
 say "wrote $OUT"
 
 if [ "$CHECK" = 1 ]; then
-  if [ "$OUT" = /dev/stdout ]; then
-    echo "measure: -c needs an output file to read back" >&2
-    exit 2
-  fi
   "$HERE/check.py" "$OUT"
 fi

@@ -3,12 +3,15 @@ project_name: hostveil
 
 before:
   hooks:
-    - go mod tidy
+    - go mod download
 
 builds:
   - id: hostveil
     main: ./cmd/hostveil/
     binary: hostveil
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    flags:
+      - -trimpath
     ldflags:
       - -s -w
       - -X main.version=v{{.Version}}
@@ -60,21 +63,33 @@ nfpms:
       Hostveil scans a host for the misconfigurations that get self-hosters
       breached, merges them into one 0-100 score, explains each in plain
       language, and applies fixes with preview, backup, and rollback.
-    license: GPL-3.0
+    license: GPL-3.0-or-later
     section: admin
     bindir: /usr/bin
+    mtime: "{{ .CommitDate }}"
     # Every one of these is optional and each unlocks a domain: no Docker means the container and CVE domains
     # report N/A and Hostveil still runs. Recommends, never Depends:
     # pulling Docker onto a host as a side effect of installing a scanner
     # would be indefensible.
-    recommends:
-      - docker.io
-      - iproute2
+    overrides:
+      deb:
+        recommends:
+          - docker.io
+          - iproute2
+      rpm:
+        recommends:
+          - iproute
     contents:
       - src: LICENSE
         dst: /usr/share/doc/hostveil/LICENSE
+        type: license
+        file_info:
+          mode: 0644
       - src: README.md
         dst: /usr/share/doc/hostveil/README.md
+        type: doc
+        file_info:
+          mode: 0644
 
 checksum:
   name_template: "{{ .ProjectName }}-checksums.txt"
