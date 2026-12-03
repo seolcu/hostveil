@@ -22,13 +22,14 @@ set -euo pipefail
 
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
 domain="$(basename "$here")_default"
-virsh() { LC_ALL=C command virsh -c qemu:///system "$@"; }
+virsh() { LC_ALL=C command virsh -c "${LIBVIRT_DEFAULT_URI:-qemu:///system}" "$@"; }
 key="$here/.vagrant/machines/default/libvirt/private_key"
 snapshot=clean
 sshconf="$HOME/.ssh/config.d/hostveil-homelab"
 
 say() { printf '\033[1;34m==>\033[0m %s\n' "$*" >&2; }
 die() { printf '\033[1;31m%s\033[0m\n' "$*" >&2; exit 1; }
+need_nc() { command -v nc >/dev/null 2>&1 || die "homelab needs nc (netcat) on this machine."; }
 
 state() { virsh domstate "$domain" 2>/dev/null || echo missing; }
 
@@ -83,9 +84,14 @@ ensure_networks() {
 # the VM's 8787 on every interface, where the dashboard does not listen, and
 # while it holds the port the tunnel `ssh homelab` sets up cannot bind it, so
 # the dashboard link went nowhere.
+#
+# Only forwarders using this checkout's key are stopped. A tunnel on 8787
+# that belongs to some other project or server is left alone.
 free_dashboard_port() {
   local pids
-  pids="$(pgrep -f -- '-L \*:8787:' || true)"
+  pids="$(ps -eo pid=,comm=,args= 2>/dev/null | awk -v key="IdentityFile=\"$key\"" '
+    $2 == "ssh" && index($0, key) && index($0, " -L *:8787:") { print $1 }
+  ')"
   [ -n "$pids" ] || return 0
   # shellcheck disable=SC2086 # one PID per word
   kill $pids 2>/dev/null || true
@@ -106,6 +112,7 @@ ensure_up() {
 
 cmd_proxy() {
   # ssh's ProxyCommand: bring the VM up if needed, then carry the connection.
+  need_nc
   local revived=1
   ensure_up && revived=0
   local ip
@@ -137,6 +144,7 @@ cmd_reset() {
   revert
   local ip
   for _ in $(seq 1 60); do ip="$(vm_ip)"; [ -n "$ip" ] && break; sleep 0.5; done
+  [ -n "$ip" ] || die "homelab has no address yet."
   wait_ssh "$ip"
   sync_clock "$ip"
   say "Done in $((SECONDS - t0))s. Reconnect with: ssh homelab"
@@ -150,6 +158,7 @@ cmd_off() {
 
 cmd_setup() {
   [ "$(state)" = missing ] && die "There is no demo VM. Build it once: cd $here && ./run.sh up"
+  need_nc
   free_dashboard_port
   ensure_networks
   if [ "$(state)" != running ]; then
@@ -200,7 +209,7 @@ exec $real "\$@"
 EOF
     sudo chmod 755 /usr/local/sbin/trivy'
 
-  # The warm-up scan is ours, not the visitor's: without this, the first
+  # The warm-up scan belongs to setup. Without this, the visitor's first
   # scan of the demo would report "resolved/new since last scan" against it.
   # The CVE report cache stays, which is what makes that first scan fast.
   "${g[@]}" 'sudo find /var/lib/hostveil -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +'
@@ -218,20 +227,29 @@ EOF
 Host homelab
   HostName homelab
   User vagrant
-  IdentityFile $key
+  IdentityFile "$key"
   IdentitiesOnly yes
   StrictHostKeyChecking no
   UserKnownHostsFile /dev/null
   # QUIET: a second session cannot bind 8787 again and would say so on
   # every connect; the first session's tunnel is the one the dashboard uses.
   LogLevel QUIET
-  ProxyCommand $here/homelab proxy
+  ProxyCommand "$here/homelab" proxy
   LocalForward 8787 127.0.0.1:8787
 EOF
   chmod 600 "$sshconf"
-  grep -qxF 'Include config.d/*' "$HOME/.ssh/config" 2>/dev/null ||
-    { printf 'Include config.d/*\n\n' | cat - "$HOME/.ssh/config" 2>/dev/null >"$HOME/.ssh/config.new" || true
-      mv "$HOME/.ssh/config.new" "$HOME/.ssh/config"; chmod 600 "$HOME/.ssh/config"; }
+  # Prepend the Include (ssh takes the first value it sees). A config that
+  # exists and cannot be read stops setup here; it is never overwritten.
+  if ! grep -qxF 'Include config.d/*' "$HOME/.ssh/config" 2>/dev/null; then
+    if [ -e "$HOME/.ssh/config" ]; then
+      [ -r "$HOME/.ssh/config" ] || die "Cannot read ~/.ssh/config; add 'Include config.d/*' at its top yourself."
+      { printf 'Include config.d/*\n\n'; cat "$HOME/.ssh/config"; } >"$HOME/.ssh/config.new"
+    else
+      printf 'Include config.d/*\n' >"$HOME/.ssh/config.new"
+    fi
+    chmod 600 "$HOME/.ssh/config.new"
+    mv "$HOME/.ssh/config.new" "$HOME/.ssh/config"
+  fi
 
   mkdir -p "$HOME/.local/bin"
   ln -sf "$here/homelab" "$HOME/.local/bin/homelab"

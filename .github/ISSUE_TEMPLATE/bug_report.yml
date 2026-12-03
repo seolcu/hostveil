@@ -38,7 +38,7 @@ body:
     attributes:
       label: hostveil version
       description: Output of `hostveil version`.
-      placeholder: v3.2.0
+      placeholder: v3.39.2
     validations:
       required: true
   - type: input
@@ -56,7 +56,8 @@ body:
         For a wrong or missing finding, the config that should (or should not)
         have triggered it is the single most useful thing you can include; the
         `sshd_config` snippet, the `docker-compose.yml` service, the `ss`/`ufw`
-        line. Paste `hostveil scan --json` output if it helps. Redact secrets.
+        line. Paste `hostveil scan --json` output if it helps, or attach the
+        report `hostveil diagnostics` writes. Redact secrets.
       render: text
   - type: checkboxes
     id: checks

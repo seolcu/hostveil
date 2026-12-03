@@ -2,7 +2,7 @@
 Title: conventional and with a scope from the allowlist, e.g. `fix(check): ...`,
 `feat(ui): ...`. The title becomes the squashed commit subject and drives the
 version bump and changelog, so put the component in the SCOPE, never the type.
-See AGENTS.md for the allowlist and the reasoning. CI enforces it.
+The allowlist is in .github/workflows/pr-title.yml. CI enforces it.
 -->
 
 ## What and why

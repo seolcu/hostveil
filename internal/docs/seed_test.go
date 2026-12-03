@@ -208,6 +208,16 @@ func TestSeededAgentConfigExercisesTheRegisteredFixes(t *testing.T) {
 	}
 }
 
+func TestDemoOpenClawConfigParses(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "demo", "seed", "openclaw.json"))
+	if err != nil {
+		t.Fatalf("read demo/seed/openclaw.json: %v", err)
+	}
+	if _, err := json5.Decode(raw); err != nil {
+		t.Fatalf("demo/seed/openclaw.json does not parse: %v", err)
+	}
+}
+
 // lookupDotted walks a dotted key path, the way internal/check/agent does.
 func lookupDotted(m map[string]any, dotted string) (any, bool) {
 	var cur any = m

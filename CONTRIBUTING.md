@@ -43,7 +43,7 @@ names each step that fails.
 commit subject, which drives the version bump and the changelog. It must be
 conventional (`fix(check): ...`, `feat(ui): ...`), and the scope comes from a
 closed allowlist enforced by CI. Put the component in the *scope*, never the
-type. `AGENTS.md` has the full list and the reasoning.
+type. The allowlist is in `.github/workflows/pr-title.yml`.
 
 ## What makes a change likely to be merged
 
@@ -51,11 +51,11 @@ Hostveil's main claim is that **its score is accurate**. Most of the
 project's rules exist to protect that, and they are documented as invariants in
 `AGENTS.md`. Read it before a first change. The two that come up most:
 
-- **"I couldn't look" must never score the same as "nothing there."** A checker
+- "I couldn't look" must never score the same as "nothing there." A checker
   that cannot examine its ground reports `Available() = false` (skipped, axis
   excluded) or returns a `check.PartialError` (degraded, axis flagged). It must
   never return no findings and let that be read as clean.
-- **A fix is Auto only if it is safe to apply unattended.** That means
+- A fix is Auto only if it is safe to apply unattended. That means
   reversible, recoverable even if wrong (nothing that can cut off the
   operator's own SSH access), and unambiguous. Anything else is Review, or
   Manual. The full standard is the doc comment on `fix.Default()` in
@@ -67,10 +67,10 @@ trigger it alongside the case that must.
 
 ## Reporting things
 
-- **A finding Hostveil misses, or reports wrongly**: open an issue. Include
+- A finding Hostveil misses, or reports wrongly: open an issue. Include
   the relevant config and what you expected. These are the most useful reports
   the project gets.
-- **A security vulnerability in Hostveil itself**: see `SECURITY.md`; report
+- A security vulnerability in Hostveil itself: see `SECURITY.md`; report
   it privately.
 
 ## License

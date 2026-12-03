@@ -10,8 +10,9 @@ import (
 // mutatingCalls are the ways a package could change the host. A checker that
 // used any of them would break the rule the whole design rests on.
 var mutatingCalls = map[string][]string{
-	"os":   {"WriteFile", "Remove", "RemoveAll", "Create", "Chmod", "Chown", "Mkdir", "MkdirAll", "Rename", "Truncate", "Symlink", "Link"},
-	"exec": {"Command", "CommandContext"},
+	"os":       {"WriteFile", "Remove", "RemoveAll", "Create", "OpenFile", "Chmod", "Chown", "Mkdir", "MkdirAll", "Rename", "Truncate", "Symlink", "Link"},
+	"exec":     {"Command", "CommandContext"},
+	"platform": {"WriteFileAtomic", "WriteFileAtomicBeneath", "ChmodNoFollow", "ChmodBeneath", "ChownNoFollow", "ChownNoFollowPath"},
 }
 
 // "Checkers are strictly read-only" is true today and nothing enforces it.

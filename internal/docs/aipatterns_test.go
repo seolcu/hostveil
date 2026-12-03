@@ -33,7 +33,7 @@ var aiPatternRules = []struct {
 }
 
 var aiPatternSkipDirs = map[string]bool{
-	"site": true, "testdata": true, "reports": true, "node_modules": true,
+	"testdata": true, "reports": true, "node_modules": true,
 }
 
 var aiPatternSkipFiles = map[string]bool{
@@ -65,9 +65,14 @@ func TestNoAIWritingPatterns(t *testing.T) {
 		rel = filepath.ToSlash(rel)
 		if d.IsDir() {
 			name := d.Name()
-			if path != root && (aiPatternSkipDirs[name] || (strings.HasPrefix(name, ".") && name != ".github")) {
+			if path != root && (aiPatternSkipDirs[name] || rel == "site/assets" || (strings.HasPrefix(name, ".") && name != ".github")) {
 				return filepath.SkipDir
 			}
+			return nil
+		}
+		// site/ HTML is generated from cmd/sitegen/content/ (checked at its
+		// source), while site/*.css and site/*.js are hand-maintained.
+		if strings.HasPrefix(rel, "site/") && filepath.Ext(rel) != ".css" && filepath.Ext(rel) != ".js" {
 			return nil
 		}
 		if aiPatternSkipFiles[rel] || !aiPatternWanted(d.Name()) {
@@ -104,10 +109,11 @@ func TestNoAIWritingPatterns(t *testing.T) {
 }
 
 func aiPatternWanted(name string) bool {
-	if name == "Vagrantfile" || name == "Dockerfile" {
+	if name == "Vagrantfile" || name == "Dockerfile" || name == "homelab" || strings.HasSuffix(name, ".Dockerfile") {
 		return true
 	}
-	return aiPatternExts[filepath.Ext(name)]
+	ext := filepath.Ext(name)
+	return aiPatternExts[ext] || ext == ".conf" || ext == ".env"
 }
 
 // emDashBetweenWords returns the byte offset of the first em dash (or
