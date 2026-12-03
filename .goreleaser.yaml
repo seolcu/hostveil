@@ -66,7 +66,7 @@ nfpms:
     license: GPL-3.0-or-later
     section: admin
     bindir: /usr/bin
-    mod_timestamp: "{{ .CommitTimestamp }}"
+    mtime: "{{ .CommitDate }}"
     # Every one of these is optional and each unlocks a domain: no Docker means the container and CVE domains
     # report N/A and Hostveil still runs. Recommends, never Depends:
     # pulling Docker onto a host as a side effect of installing a scanner
