@@ -1110,3 +1110,185 @@ func TestBatchRoutesCarryTheOutcomeMessage(t *testing.T) {
 		})
 	}
 }
+
+func TestJSONResponsesSetCacheControlNoStore(t *testing.T) {
+	s, _ := testServer(t)
+	for _, path := range []string{"/api/result", "/api/history", "/api/trend"} {
+		rec := httptest.NewRecorder()
+		req := authed(s, httptest.NewRequest(http.MethodGet, path, nil))
+		req.Host = "127.0.0.1:8787"
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s returned %d", path, rec.Code)
+		}
+		if got := rec.Header().Get("Cache-Control"); got != "no-store" {
+			t.Errorf("GET %s Cache-Control = %q, want no-store", path, got)
+		}
+	}
+}
+
+func TestLookupRequiresExactServiceMatch(t *testing.T) {
+	s, _ := testServer(t)
+	if _, ok := s.lookup("compose.ds018", "cache"); !ok {
+		t.Fatal("exact id and service should match")
+	}
+	if _, ok := s.lookup("compose.ds018", ""); ok {
+		t.Error("empty service matched a service-scoped finding")
+	}
+	if _, ok := s.lookup("compose.ds018", "other"); ok {
+		t.Error("different service matched a finding")
+	}
+}
+
+func TestSameOriginAndHostAllowedHardening(t *testing.T) {
+	if !hostAllowed("LOCALHOST:8787") || !hostAllowed("Localhost") {
+		t.Error("hostAllowed should accept uppercase localhost")
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/rescan", nil)
+	req.Host = ""
+	req.Header.Set("Origin", "null")
+	if sameOrigin(req) {
+		t.Error("sameOrigin accepted empty Host with Origin: null")
+	}
+
+	for _, origin := range []string{
+		"javascript://127.0.0.1:8787",
+		"file://127.0.0.1:8787",
+		"ftp://127.0.0.1:8787",
+	} {
+		req := httptest.NewRequest(http.MethodPost, "/api/rescan", nil)
+		req.Host = "127.0.0.1:8787"
+		req.Header.Set("Origin", origin)
+		if sameOrigin(req) {
+			t.Errorf("sameOrigin accepted non-HTTP origin %q", origin)
+		}
+	}
+
+	caseReq := httptest.NewRequest(http.MethodPost, "/api/rescan", nil)
+	caseReq.Host = "localhost:8787"
+	caseReq.Header.Set("Origin", "http://LOCALHOST:8787")
+	if !sameOrigin(caseReq) {
+		t.Error("sameOrigin rejected case-differing matching host")
+	}
+}
+
+func TestTightenedCSPHeader(t *testing.T) {
+	s, _ := testServer(t)
+	rec := httptest.NewRecorder()
+	req := authed(s, httptest.NewRequest(http.MethodGet, "/", nil))
+	req.Host = "127.0.0.1:8787"
+	s.Handler().ServeHTTP(rec, req)
+
+	csp := rec.Header().Get("Content-Security-Policy")
+	for _, want := range []string{
+		"default-src 'self'",
+		"style-src 'self'",
+		"style-src-attr 'unsafe-inline'",
+		"object-src 'none'",
+		"base-uri 'none'",
+		"form-action 'self'",
+		"frame-ancestors 'none'",
+	} {
+		if !strings.Contains(csp, want) {
+			t.Errorf("CSP %q is missing %q", csp, want)
+		}
+	}
+}
+
+func TestQueryTokenRejectedOnPOST(t *testing.T) {
+	s, _ := testServer(t)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/api/rescan?t="+s.token, nil)
+	req.Host = "127.0.0.1:8787"
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Errorf("POST with ?t= returned %d, want 401", rec.Code)
+	}
+
+	headRec := httptest.NewRecorder()
+	headReq := httptest.NewRequest(http.MethodHead, "/?t="+s.token, nil)
+	headReq.Host = "127.0.0.1:8787"
+	s.Handler().ServeHTTP(headRec, headReq)
+	if headRec.Code != http.StatusOK {
+		t.Errorf("HEAD with ?t= returned %d, want 200", headRec.Code)
+	}
+}
+
+func TestDirectoryListingsAreBlocked(t *testing.T) {
+	s, _ := testServer(t)
+
+	for _, path := range []string{"/i18n/", "/i18n"} {
+		rec := httptest.NewRecorder()
+		req := authed(s, httptest.NewRequest(http.MethodGet, path, nil))
+		req.Host = "127.0.0.1:8787"
+		s.Handler().ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s returned %d, want 404", path, rec.Code)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	req := authed(s, httptest.NewRequest(http.MethodGet, "/i18n/ko.json", nil))
+	req.Host = "127.0.0.1:8787"
+	s.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Errorf("GET /i18n/ko.json returned %d, want 200", rec.Code)
+	}
+}
+
+func TestDashboardAssetsHardeningAndA11yInvariants(t *testing.T) {
+	jsBytes, err := assets.ReadFile("assets/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(jsBytes)
+	if strings.Contains(js, "innerHTML") {
+		t.Error("app.js must not use innerHTML")
+	}
+	for _, want := range []string{
+		"detailSeq",
+		"aria-pressed",
+		`tabindex: "0"`,
+		"setTimeout(() => URL.revokeObjectURL",
+		"(findings || []).filter",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("app.js is missing %q", want)
+		}
+	}
+
+	cssBytes, err := assets.ReadFile("assets/app.css")
+	if err != nil {
+		t.Fatal(err)
+	}
+	css := string(cssBytes)
+	for _, want := range []string{
+		".axes:has(.scan-status)",
+		".modal-body .error",
+		".muted",
+		".checkfirst input:focus-visible",
+		".modal-fmt input:focus-visible",
+		"summary:focus-visible",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("app.css is missing %q", want)
+		}
+	}
+
+	htmlBytes, err := assets.ReadFile("assets/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	html := string(htmlBytes)
+	for _, want := range []string{
+		`aria-label="Domains"`,
+		`role="status"`,
+		`aria-live="polite"`,
+	} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html is missing %q", want)
+		}
+	}
+}

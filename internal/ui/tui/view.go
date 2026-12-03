@@ -282,7 +282,7 @@ func (m *appModel) View() tea.View {
 		content = m.compose(fullHeader(), nil, m.listHintFor(), m.listRows)
 
 	case modeDetail:
-		hint := "esc back   q list"
+		hint := "↑/↓ scroll   esc back   q list"
 		if m.aiOK {
 			hint = "e explain (AI)   " + hint
 		}
@@ -290,12 +290,12 @@ func (m *appModel) View() tea.View {
 			hint = "f apply fix   " + hint
 		}
 		content = m.compose(compactHeader(""), nil, hint,
-			func(n int) []string { return m.clipRows(m.detailRows(), n) })
+			func(n int) []string { return m.scrollRows(m.detailRows(), n) })
 
 	case modePreview:
 		content = m.compose(compactHeader("FIX PREVIEW"),
-			[]string{s.brand.Render(m.preview.Label)}, "y apply   n cancel",
-			func(n int) []string { return m.clipRows(m.previewRows(), n) })
+			[]string{s.brand.Render(m.preview.Label)}, "y apply   n cancel   ↑/↓ scroll",
+			func(n int) []string { return m.scrollRows(m.previewRows(), n) })
 
 	case modeApplying:
 		content = m.compose(compactHeader("APPLYING"),
@@ -318,13 +318,13 @@ func (m *appModel) View() tea.View {
 		if len(m.checkpoints) > 0 {
 			title = []string{s.brand.Render(m.checkpoints[m.cpCursor].Label)}
 		}
-		content = m.compose(compactHeader("ROLL BACK"), title, "y roll back   n cancel",
-			func(n int) []string { return m.clipRows(m.rollbackRows(), n) })
+		content = m.compose(compactHeader("ROLL BACK"), title, "y roll back   n cancel   ↑/↓ scroll",
+			func(n int) []string { return m.scrollRows(m.rollbackRows(), n) })
 
 	case modeForceConfirm:
 		content = m.compose(compactHeader("ROLLBACK DECLINED"), nil,
-			"y overwrite anyway   any other key cancel",
-			func(n int) []string { return m.clipRows(m.forceRows(), n) })
+			"y overwrite anyway   ↑/↓ scroll   any other key cancel",
+			func(n int) []string { return m.scrollRows(m.forceRows(), n) })
 
 	case modeTheme:
 		content = m.compose(compactHeader("THEME"),
@@ -341,7 +341,7 @@ func (m *appModel) View() tea.View {
 
 	case modeAdvice:
 		content = m.compose(compactHeader("ADVISE"), nil, adviceHint,
-			func(n int) []string { return m.clipRows(m.adviceRows(), n) })
+			func(n int) []string { return m.scrollRows(m.adviceRows(), n) })
 
 	case modeAIContext:
 		content = m.compose(compactHeader("HOST DESCRIPTION"), nil, aiContextHint,
@@ -383,12 +383,12 @@ func (m *appModel) deltaLine() string {
 const (
 	listHint = "↑/↓ move   enter details   f fix   space select   a fix marked\n" +
 		"s severity   d domain   x fixable   c clear   h history   t theme   e export   v advise   r rescan   q quit"
-	emptyListHint  = "c clear   t theme   e export   v advise   r rescan   q quit"
+	emptyListHint  = "c clear   h history   t theme   e export   v advise   r rescan   q quit"
 	historyHint    = "↑/↓ move   enter roll back   esc back   q list"
 	themeHint      = "↑/↓ preview   enter keep   esc cancel"
 	exportHint     = "↑/↓ choose   enter next   esc cancel"
 	exportPathHint = "enter export   esc back"
-	adviceHint     = "c edit host description   esc back"
+	adviceHint     = "↑/↓ scroll   c edit host description   esc back"
 	aiContextHint  = "enter save   esc cancel"
 )
 
@@ -656,18 +656,15 @@ func (m *appModel) paneRows(w, budget int) []string {
 }
 
 // paneActionRows is what the dashboard draws as buttons under the detail: the
-// keys that act on this finding, and only the ones that would do something.
+// keys that act on this finding from modeList. Explain with AI lives on e
+// inside modeDetail (in modeList, e opens Export), so it is not advertised here.
 func (m *appModel) paneActionRows(f model.Finding) []string {
 	s := m.sty()
 	var acts []string
 	if f.IsFixable() {
 		acts = append(acts, s.safe.Render("f  preview and apply the fix"))
 	}
-	if m.aiOK {
-		acts = append(acts, s.dim.Render("e  explain with AI")+s.dim.Render("     enter  open full screen"))
-	} else {
-		acts = append(acts, s.dim.Render("enter  open full screen"))
-	}
+	acts = append(acts, s.dim.Render("enter  open full screen"))
 	return acts
 }
 
@@ -1387,6 +1384,11 @@ func (m *appModel) previewRows() []string {
 			m.gl.Of(glyph.Warning)+"  ", a.Warning, m.proseWidth(bodyInset), bodyInset)...)
 		out = append(out, "")
 	}
+	if a.CheckFirst != "" {
+		out = append(out, indentRows([]string{s.accent.Render("BEFORE YOU APPLY")}, bodyInset)...)
+		out = append(out, m.wrapRows(s.bone, a.CheckFirst, m.proseWidth(bodyInset), bodyInset)...)
+		out = append(out, "")
+	}
 
 	switch a.Type {
 	case "edit", "mode":
@@ -1424,6 +1426,9 @@ func (m *appModel) previewRows() []string {
 		// Never leave the apply/cancel footer with an empty body above it.
 		out = append(out, indentRows([]string{
 			s.dim.Render("(no preview available for action type " + a.Type + ")")}, bodyInset)...)
+	}
+	if a.TakesEffectOn != "" {
+		out = append(out, m.wrapRows(s.dim, "Takes effect after "+a.TakesEffectOn+".", m.proseWidth(bodyInset), bodyInset)...)
 	}
 	return out
 }
@@ -1609,24 +1614,25 @@ func (m *appModel) exportPickerRows() []string {
 
 	formats := core.ExportFormats()
 	const nameW = 20
+	maxName := max(1, min(nameW, m.width-2*bodyInset-stepInset))
 	for i, f := range formats {
-		marker := "  "
+		marker := strings.Repeat(" ", stepInset)
 		if i == m.exportCursor {
 			marker = lipgloss.NewStyle().Foreground(s.cBone).Render(m.gl.Of(glyph.Cursor) + " ")
 		}
-		name := padRight(truncate(f.Label, max(1, min(nameW, m.width-2))), nameW)
+		name := padRight(truncate(f.Label, maxName), maxName)
 		row := marker
 		if i == m.exportCursor {
 			row += s.sel.Render(name)
 		} else {
 			row += s.bone.Render(name)
 		}
-		out = append(out, row)
+		out = append(out, indentRows([]string{row}, bodyInset)...)
 	}
 
 	out = append(out, "")
 	if m.exportCursor >= 0 && m.exportCursor < len(formats) {
-		out = append(out, styledRows(s.dim, wrap(exportFormatNote(formats[m.exportCursor].ID), min(m.width-2, 78)))...)
+		out = append(out, m.wrapRows(s.dim, exportFormatNote(formats[m.exportCursor].ID), m.proseWidth(bodyInset), bodyInset)...)
 	}
 	return out
 }
@@ -1636,22 +1642,12 @@ func (m *appModel) exportPickerRows() []string {
 // rows use for a selection marker, adapted to a caret position.
 func (m *appModel) exportPathRows() []string {
 	s := m.sty()
-	out := []string{"", s.dim.Render("Save to:")}
-
-	before := string(m.exportPath[:m.exportPathCursor])
-	at := " "
-	if m.exportPathCursor < len(m.exportPath) {
-		at = string(m.exportPath[m.exportPathCursor])
-	}
-	after := ""
-	if m.exportPathCursor < len(m.exportPath) {
-		after = string(m.exportPath[m.exportPathCursor+1:])
-	}
-	row := s.bone.Render(before) + s.sel.Render(at) + s.bone.Render(after)
-	out = append(out, "  "+row)
+	out := []string{""}
+	out = append(out, indentRows([]string{s.dim.Render("Save to:")}, bodyInset)...)
+	out = append(out, m.inputRow(m.exportPath, m.exportPathCursor))
 	out = append(out, "")
-	out = append(out, styledRows(s.dim, wrap("Every character is editable; this is only a starting point.",
-		min(m.width-2, 78)))...)
+	out = append(out, m.wrapRows(s.dim, "Every character is editable; this is only a starting point.",
+		m.proseWidth(bodyInset), bodyInset)...)
 	return out
 }
 
@@ -1666,26 +1662,26 @@ func (m *appModel) adviceRows() []string {
 
 	desc := m.aiContext
 	if desc == "" {
-		out = append(out, styledRows(s.dim, wrap("No host description saved; press c to add one so a "+
-			"verdict can be judged for this host specifically.", w))...)
+		out = append(out, m.wrapRows(s.dim, "No host description saved; press c to add one so a "+
+			"verdict can be judged for this host specifically.", w, bodyInset)...)
 	} else {
-		out = append(out, s.accent.Render("THIS HOST"))
-		out = append(out, styledRows(s.bone, wrap(desc, w))...)
+		out = append(out, indentRows([]string{s.accent.Render("THIS HOST")}, bodyInset)...)
+		out = append(out, m.wrapRows(s.bone, desc, w, bodyInset)...)
 	}
 	out = append(out, "")
 
-	out = append(out, s.accent.Render("FIXABLE FINDINGS"))
-	out = append(out, styledRows(s.bone, wrap(m.advice.Plain, w))...)
+	out = append(out, indentRows([]string{s.accent.Render("FIXABLE FINDINGS")}, bodyInset)...)
+	out = append(out, m.wrapRows(s.bone, m.advice.Plain, w, bodyInset)...)
 
 	if m.adviceBusy || m.advice.AI != "" || m.advice.AIError != "" {
-		out = append(out, "", s.accent.Render("AI VERDICT (ADVISORY)"))
+		out = append(out, "", indentRows([]string{s.accent.Render("AI VERDICT (ADVISORY)")}, bodyInset)[0])
 		switch {
 		case m.adviceBusy:
-			out = append(out, s.dim.Render("asking the local AI model…"))
+			out = append(out, indentRows([]string{s.dim.Render("asking the local AI model…")}, bodyInset)...)
 		case m.advice.AI != "":
-			out = append(out, styledRows(s.bone, wrap(m.advice.AI, w))...)
+			out = append(out, m.wrapRows(s.bone, m.advice.AI, w, bodyInset)...)
 		default:
-			out = append(out, styledRows(s.dim, wrap(m.advice.AIError, w))...)
+			out = append(out, m.wrapRows(s.dim, m.advice.AIError, w, bodyInset)...)
 		}
 	}
 	return out
@@ -1695,23 +1691,62 @@ func (m *appModel) adviceRows() []string {
 // cursor-rendering shape as exportPathRows, applied to a different field.
 func (m *appModel) aiContextRows() []string {
 	s := m.sty()
-	out := []string{"", s.dim.Render("Describe this host in one line; its purpose, and whether it favors staying current or staying stable:")}
+	out := []string{""}
+	out = append(out, m.wrapRows(s.dim,
+		"Describe this host in one line; its purpose, and whether it favors staying current or staying stable:",
+		m.proseWidth(bodyInset), bodyInset)...)
+	out = append(out, m.inputRow(m.aiContextText, m.aiContextCursor))
+	out = append(out, "")
+	out = append(out, m.wrapRows(s.dim, "Used by every AI explanation from here on, on every screen.",
+		m.proseWidth(bodyInset), bodyInset)...)
+	return out
+}
 
-	before := string(m.aiContextText[:m.aiContextCursor])
+// inputRow draws one editable line indented under its prompt, panning a
+// horizontal window around cursor so the caret always stays visible when the
+// text exceeds the terminal width.
+func (m *appModel) inputRow(buf []rune, cursor int) string {
+	s := m.sty()
+	cursor = clamp(cursor, 0, len(buf))
+	avail := max(4, m.width-2*bodyInset-stepInset)
+
 	at := " "
-	if m.aiContextCursor < len(m.aiContextText) {
-		at = string(m.aiContextText[m.aiContextCursor])
+	if cursor < len(buf) {
+		at = string(buf[cursor])
 	}
+	atW := lipgloss.Width(at)
+
+	// Keep the cursor inside [start, end) measured in display columns.
+	start := cursor
+	used := atW
+	for start > 0 {
+		w := lipgloss.Width(string(buf[start-1]))
+		if used+w > avail {
+			break
+		}
+		start--
+		used += w
+	}
+	end := cursor
+	if cursor < len(buf) {
+		end = cursor + 1
+	}
+	for end < len(buf) {
+		w := lipgloss.Width(string(buf[end]))
+		if used+w > avail {
+			break
+		}
+		used += w
+		end++
+	}
+
+	before := string(buf[start:cursor])
 	after := ""
-	if m.aiContextCursor < len(m.aiContextText) {
-		after = string(m.aiContextText[m.aiContextCursor+1:])
+	if cursor < end && cursor < len(buf) {
+		after = string(buf[cursor+1 : end])
 	}
 	row := s.bone.Render(before) + s.sel.Render(at) + s.bone.Render(after)
-	out = append(out, "  "+row)
-	out = append(out, "")
-	out = append(out, styledRows(s.dim, wrap("Used by every AI explanation from here on, on every screen.",
-		min(m.width-2, 78)))...)
-	return out
+	return indentRows([]string{row}, bodyInset+stepInset)[0]
 }
 
 // swatch previews the five colors that carry meaning, in that theme's own

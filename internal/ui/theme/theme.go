@@ -2,7 +2,7 @@
 //
 // Hostveil's design system is a near-monochrome console (bone text on ink,
 // all-monospace, dense) where the only things that carry color are risk
-// (severity), safety, and structure. A theme swaps the thirteen hexes that
+// (severity), safety, and structure. A theme swaps the fifteen hexes that
 // system is drawn from; it does not change what any of them mean.
 //
 // Structure is the newest of the three and the narrowest: which panel this
@@ -27,13 +27,14 @@ import (
 	"strings"
 )
 
-// Palette is the thirteen semantic roles the design system draws from.
+// Palette is the fifteen semantic roles the design system draws from.
 // Every value is a lowercase "#rrggbb" string.
 //
 // Ink/Ink2/Ink3 are the background and its two raised surfaces; Line and
 // Line2 are hairlines, with Line2 doubling as the selection ground; Bone and
-// Slate are primary and muted text. The remaining six are the only ones
-// that mean anything: four heats, safety, and structure. Only three of the
+// Slate are primary and muted text. Six of the remaining eight carry risk,
+// safety, or structure: four heats, safety, and structure. Manual and Unavail
+// sit alongside them as muted remediation roles. Only three of the
 // heats carry a severity (the fourth serves the score bands, which have four)
 // so do not read this list as one colour per level. severityColor in
 // internal/ui/tui is where that mapping lives.
@@ -117,12 +118,10 @@ var themes = []Theme{
 		ID:   "onedark",
 		Name: "One Dark",
 		Palette: Palette{
-			// Atom's One Dark. Eight of the thirteen roles map onto its
-			// published values unchanged; the other four needed a decision.
-			// (Three of the four are the contrast lifts below; the fourth is
-			// Bone, which is a judgement. This said
-			// "nine ... three" and then described four changes, which is the
-			// kind of arithmetic a comment gets to be wrong about forever.)
+			// Atom's One Dark. Nine of the fifteen roles map onto its
+			// published values unchanged; Manual and Unavail are Hostveil's
+			// muted additions, and four needed a decision (three contrast lifts
+			// below plus Bone).
 			//
 			// Line is #181a1f, which is DARKER than the page. That is the look
 			// and intended: One Dark seams its panels with a dark line, and swapping it for a lighter rule is

@@ -400,15 +400,18 @@ func TestTheBatchBarSaysWhatTheBatchKeyWouldDo(t *testing.T) {
 	}
 }
 
-// The dashboard closes its detail pane with Preview fix and Explain with AI.
-// The terminal closed it with nothing, so the two keys that act on the thing
-// the pane is showing lived only in the footer.
+// The detail pane closes with the keys that act on the finding from modeList.
+// In modeList, e opens Export, so the pane must not advertise e as AI explain
+// (AI explain lives on e inside modeDetail, reached via enter).
 func TestThePaneNamesTheKeysThatActOnWhatItShows(t *testing.T) {
 	m := summaryModel(140, 34)
 	m.aiOK = true
 	rows := plain(strings.Join(m.paneRows(48, 30), "\n"))
-	if !strings.Contains(rows, "explain with AI") {
-		t.Errorf("the pane does not offer the AI explanation:\n%s", rows)
+	if strings.Contains(rows, "e  explain with AI") {
+		t.Errorf("the list pane advertises e as AI explain while e opens Export in modeList:\n%s", rows)
+	}
+	if !strings.Contains(rows, "enter  open full screen") {
+		t.Errorf("the pane does not offer opening full screen:\n%s", rows)
 	}
 	// A fixable finding gets the fix line; a Manual one must not, because a
 	// key that does nothing is worse than an undocumented key.
