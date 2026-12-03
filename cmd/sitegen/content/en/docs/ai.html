@@ -9,7 +9,7 @@
               <pre><code>hostveil explain ssh.rootlogin --ai</code></pre>
             </div>
             <p>The built-in plain explanation always prints first; <code>--ai</code> appends an <em>AI explanation (advisory)</em> section. If the model is not reachable, Hostveil says so and continues. The command never fails because AI is unavailable.</p>
-            <p>The same explanation is one action away in the other interfaces: the dashboard's finding panel has an <em>Explain with AI</em> button, and the TUI's detail view answers <code>e</code>. Both degrade the same way the CLI does: no provider reachable means a one-line note, never an error.</p>
+            <p>The same explanation is one action away in the other interfaces: the dashboard's finding panel shows an <em>Explain with AI</em> button when a provider answers (and hides the button when none is reachable), while the TUI's detail view answers <code>e</code> and prints a one-line note if no provider is reachable. Neither raises an error when AI is unavailable.</p>
 
             <h2 id="context">Judging a fix for this host specifically</h2>
             <p>A fix's trade-off is generic. <code>cve.outdated-image</code>'s re-pull is attractive on a self-hosted box that wants CVE patches fast, and risky on one that is stable today, and Hostveil has no way to know which side of that this host is on unless it's told. <code>hostveil ai-context</code> saves one line describing the host, remembered until changed:</p>

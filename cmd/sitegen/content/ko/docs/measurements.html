@@ -194,14 +194,14 @@
 
             <p><code>scripts/measure/Vagrantfile</code>로 폐기 가능한 VM을 사용합니다. 스크립트는 실행 대상 호스트를 의도적으로 취약하게 만든 뒤 수정합니다. 정확한 환경은 위 실행 기록에 있습니다. 수정 실험과 대조군 실험은 각각 새 VM에서 시작해야 합니다.</p>
 
-            <div class="code-block"><pre><code># Inside the first disposable VM, using the recorded source commit:
+            <div class="code-block"><pre><code># 기록된 소스 커밋을 쓰는 첫 번째 일회용 VM 안에서:
 sudo scripts/measure/seed.sh
 sudo scripts/measure/run.sh -c -p cisc-w2026-seeded-v2 /tmp/fixes.json
 
-# Inside a separate, freshly provisioned disposable VM:
+# 새로 프로비저닝한 별도의 일회용 VM 안에서:
 sudo scripts/measure/seed.sh
 sudo scripts/measure/run.sh -c -C -p cisc-w2026-control-v2 /tmp/control.json</code></pre></div>
 
             <p>두 실행 모두 <code>check.py</code>를 통과했습니다. 이 검사는 되돌릴 수 없는 Review 조치가 있으면 잔여 변경을 허용하므로, 종료 코드 0이 파일 복원율 100%를 뜻하지는 않습니다. 웹사이트 수치는 공개 기준인 원본 실행과 대조하며, 대조군 수치는 별도로 지정한 원본 파일과 대조합니다.</p>
 
-            <div class="docs-pager"><a class="button secondary" href="scoring">← 점수 산정</a><a class="button primary" href="fixing">수정과 롤백 →</a></div>
+            <div class="docs-pager"><a class="button secondary" href="scoring">← 점수 산정</a><a class="button primary" href="fixing">수정 및 롤백 →</a></div>

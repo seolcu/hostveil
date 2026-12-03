@@ -1,4 +1,4 @@
-/* hostveil docs — layout + long-form prose.
+/* hostveil docs: layout + long-form prose.
    Loaded AFTER styles.css; inherits all :root custom properties. */
 
 :root {
@@ -159,6 +159,7 @@
 .docs-sidebar-toggle {
   display: none;
   width: 100%;
+  margin-top: 16px;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
@@ -236,10 +237,9 @@
   scroll-margin-top: 88px;
 }
 
-/* An h4 is a step inside an h3's argument, not a section of its own — same
-   face, no rule above it, and smaller. Without this it takes the browser
-   default, which is the body face at less than paragraph size: it reads as
-   fine print rather than as a heading. */
+/* An h4 marks a step inside an h3 section: same face, no rule above it,
+   and smaller. Without this rule the browser renders it smaller than body
+   text. */
 .docs-prose h4 {
   margin: 24px 0 8px;
   font-size: 1rem;
@@ -459,6 +459,7 @@
   margin: 22px 0 6px;
   font-family: var(--font-mono);
   font-size: 0.95rem;
+  scroll-margin-top: 88px;
 }
 
 .fix-actions dt:first-child {
@@ -512,22 +513,20 @@
   color: var(--orange);
 }
 
-/* Jumped to from the Fix column above: a moment of "you are here" rather
-   than landing silently partway down a long per-domain list. */
+/* Highlights the destination heading when jumping from the Fix column above
+   down into a long per-domain list. */
 .fix-actions dt:target {
-  scroll-margin-top: 20px;
+  scroll-margin-top: 88px;
   outline: 2px solid var(--accent);
   outline-offset: 6px;
 }
 
 /* ── roadmap: one line, run out of certainty ─────────────
    A shipped release is a fact, so it gets a solid rule and a filled
-   marker. Everything after the last one is progressively less certain —
-   "next" is real but unscheduled, "exploring" is a direction, not a
-   plan — so the line turns to dashes and the markers hollow out the
-   further down the page they sit. "Not planned" is not a fainter version
-   of the same line; it is not on it, which is why it renders as its own
-   boxed panel below rather than a fifth marker style. */
+   marker. Everything after the last one is less certain ("next" is
+   unscheduled; "exploring" is an open direction), so the line turns to
+   dashes and the markers hollow out further down the page. "Not planned"
+   sits off the timeline in its own boxed panel below. */
 
 .docs-prose .rm-track {
   position: relative;
@@ -643,6 +642,7 @@
   .docs-layout {
     grid-template-columns: 1fr;
     gap: 18px;
+    padding-top: 18px;
   }
 
   .docs-sidebar-toggle {
@@ -694,9 +694,8 @@
   vertical-align: middle;
 }
 
-/* An entry is several paragraphs, not a line, so the gap between two of them
-   has to be larger than the gap inside one — otherwise a release with six
-   entries reads as one wall with bullets in it. */
+/* Each entry spans several paragraphs, so the gap between entries is larger
+   than the gap between paragraphs inside one. */
 .docs-prose .changelog-entries > li {
   margin-bottom: 22px;
 }
@@ -709,8 +708,8 @@
   margin-bottom: 0;
 }
 
-/* The first paragraph of an entry opens with the scope in bold — "core:",
-   "check:" — and that is the line the eye scans for down a long page. */
+/* The first paragraph of an entry opens with the scope in bold ("core:",
+   "check:"), which is the line the eye scans for down a long page. */
 .docs-prose .changelog-entries > li > p:first-child strong:first-child {
   color: var(--text);
   font-family: var(--font-mono);

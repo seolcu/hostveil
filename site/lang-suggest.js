@@ -1,8 +1,9 @@
-/* hostveil — suggest the Korean version to Korean-locale visitors.
+/* hostveil: suggest the Korean version to Korean-locale visitors.
    Non-intrusive banner, no forced redirect. Loaded on English pages only. */
 (function () {
   "use strict";
 
+  var LANG_KEY = "hostveil.lang";
   var DISMISS_KEY = "hv-lang-suggest-dismissed";
 
   // Already on a /ko/ page? Nothing to suggest.
@@ -15,13 +16,17 @@
   });
   if (!prefersKo) return;
 
-  // Respect a prior dismissal.
+  // Respect a prior language choice or dismissal.
   try {
-    if (localStorage.getItem(DISMISS_KEY) === "1") return;
+    if (localStorage.getItem(LANG_KEY) || localStorage.getItem(DISMISS_KEY) === "1") return;
   } catch (e) { /* ignore */ }
 
   // Korean counterpart of the current page.
-  var koHref = "/ko" + location.pathname + location.search + location.hash;
+  var switcher = document.querySelector(".lang-switch");
+  var switchHref = switcher && switcher.getAttribute("href");
+  var koHref = switchHref
+    ? switchHref + location.search + location.hash
+    : "/ko" + location.pathname + location.search + location.hash;
 
   function dismiss() {
     try { localStorage.setItem(DISMISS_KEY, "1"); } catch (e) { /* ignore */ }
@@ -40,7 +45,10 @@
   link.href = koHref;
   link.textContent = "한국어로 보기 →";
   link.addEventListener("click", function () {
-    try { localStorage.setItem(DISMISS_KEY, "1"); } catch (e) { /* ignore */ }
+    try {
+      localStorage.setItem(LANG_KEY, "ko");
+      localStorage.setItem(DISMISS_KEY, "1");
+    } catch (e) { /* ignore */ }
   });
 
   var close = document.createElement("button");
@@ -53,5 +61,10 @@
   banner.appendChild(link);
   banner.appendChild(close);
 
-  document.body.insertBefore(banner, document.body.firstChild);
+  var skip = document.querySelector(".skip-link");
+  if (skip && skip.parentNode) {
+    skip.parentNode.insertBefore(banner, skip.nextSibling);
+  } else {
+    document.body.insertBefore(banner, document.body.firstChild);
+  }
 })();

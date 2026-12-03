@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Environment variables; Hostveil docs</title>
-    <meta name="description" content="Every environment variable Hostveil reads, honours from your shell, or sets for the commands it runs: its own settings, the sudo behaviour, colour and terminal detection, the LC_ALL pin, and the proxy variables that reach its one network request.">
+    <meta name="description" content="Every environment variable Hostveil reads, honours from your shell, or sets for the commands it runs: its own settings, the sudo behaviour, colour and terminal detection, the LC_ALL pin, and the proxy variables for outbound update checks and AI requests.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
     <meta property="og:title" content="Environment variables; Hostveil docs">
@@ -17,6 +17,8 @@
     <meta property="og:image:alt" content="The Hostveil mark and name above the line: Security hardening for self-hosted Linux servers.">
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:locale:alternate" content="ko_KR">
     <link rel="canonical" href="https://hostveil.seolcu.com/docs/environment">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/docs/environment">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/docs/environment">
@@ -40,13 +42,12 @@
       // (they do not run this): the hreflang links above are what they read.
       (function () {
         try {
-          if (document.documentElement.lang !== "en") return;
           if (localStorage.getItem("hostveil.lang")) return;
           var prefs = navigator.languages || [navigator.language || ""];
           for (var i = 0; i < prefs.length; i++) {
             var tag = String(prefs[i]).toLowerCase();
             if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/ko/docs/environment" + location.hash);
+              location.replace("/ko/docs/environment" + location.search + location.hash);
               return;
             }
             if (tag.indexOf("en") === 0) return; // English first: stay
@@ -86,17 +87,18 @@
                    placeholder="Search the docs…" aria-label="Search documentation"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="Search results" hidden></ul>
           </form>
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="Getting started">
             <p>Getting started</p>
             <ul>
               <li><a href="./">Introduction</a></li>
               <li><a href="installation">Installation</a></li>
               <li><a href="quickstart">Quick start</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="Guide">
             <p>Guide</p>
             <ul>
               <li><a href="checks">What it checks</a></li>
@@ -107,18 +109,18 @@
               <li><a href="ai">AI explanations</a></li>
               <li><a href="roadmap">Roadmap</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="Reference">
             <p>Reference</p>
             <ul>
               <li><a href="cli">CLI reference</a></li>
-              <li><a href="environment" class="active">Environment variables</a></li>
+              <li><a href="environment" class="active" aria-current="page">Environment variables</a></li>
               <li><a href="faq">FAQ</a></li>
               <li><a href="troubleshooting">Troubleshooting</a></li>
               <li><a href="contributing">Contributing</a></li>
               <li><a href="changelog" data-noindex>Changelog</a></li>
             </ul>
-          </div>
+          </nav>
         </aside>
 
         <main class="docs-content" id="main">
@@ -153,13 +155,13 @@
                 </tbody>
               </table>
             </div>
-            <p>The three flag-shaped ones (<code>HOSTVEIL_DEBUG</code>, <code>HOSTVEIL_NO_SUDO</code>, <code>HOSTVEIL_ELEVATED</code>) are tested for being <em>non-empty</em>; the value itself is never read. <code>HOSTVEIL_DEBUG=false</code> enables tracing and <code>HOSTVEIL_NO_SUDO=0</code> opts out of sudo. Everything writes them as <code>=1</code> because that is the only value that reads the way it behaves; to turn one off, unset it or set it to the empty string.</p>
+            <p>The five flag-shaped ones (<code>HOSTVEIL_DEBUG</code>, <code>HOSTVEIL_ASSUME_HOST</code>, <code>HOSTVEIL_NO_SUDO</code>, <code>HOSTVEIL_ELEVATED</code>, <code>HOSTVEIL_NO_UPDATE_CHECK</code>) are tested for being <em>non-empty</em>; the value itself is never read. <code>HOSTVEIL_DEBUG=false</code> enables tracing and <code>HOSTVEIL_NO_SUDO=0</code> opts out of sudo. Everything writes them as <code>=1</code> because that is the only value that reads the way it behaves; to turn one off, unset it or set it to the empty string.</p>
 
             <h3 id="sudo">What survives the re-exec under sudo</h3>
             <p>Running a root-benefiting command as a normal user re-executes Hostveil under <code>sudo</code>, and <code>sudo</code>'s <code>env_reset</code> (the default on every mainstream distribution) keeps only what <code>env_keep</code> names: <code>TERM</code>, <code>LANG</code>, <code>LC_*</code>, and a short list besides. Never an application's own variable. So Hostveil hands the settings you did set to <code>sudo</code> as assignments on its command line, which is how they arrive.</p>
-            <p>Carried: <code>HOSTVEIL_DEBUG</code>, <code>HOSTVEIL_THEME</code>, <code>HOSTVEIL_GLYPHS</code>, <code>HOSTVEIL_AI_PROVIDER</code>, <code>HOSTVEIL_OLLAMA_HOST</code>, <code>HOSTVEIL_OLLAMA_MODEL</code>, <code>ANTHROPIC_API_KEY</code>, <code>HOSTVEIL_ANTHROPIC_MODEL</code>, <code>HOSTVEIL_OPENAI_BASE_URL</code>, <code>HOSTVEIL_OPENAI_API_KEY</code>, <code>HOSTVEIL_OPENAI_MODEL</code>, and <code>NO_COLOR</code>, each only when it is set, so a host with none of them builds exactly the command it always did. <code>explain</code> elevates like every other root-benefiting command, so a credential that did not survive the re-exec would fail silently, the same way an unreachable provider does. Carrying it across prevents that. <code>HOSTVEIL_NO_SUDO</code> is not carried because reaching the re-exec at all means it was unset, and <code>HOSTVEIL_ELEVATED</code> is not carried for the reason below.</p>
+            <p>Carried: <code>HOSTVEIL_DEBUG</code>, <code>HOSTVEIL_THEME</code>, <code>HOSTVEIL_GLYPHS</code>, <code>HOSTVEIL_AI_PROVIDER</code>, <code>HOSTVEIL_OLLAMA_HOST</code>, <code>HOSTVEIL_OLLAMA_MODEL</code>, <code>ANTHROPIC_API_KEY</code>, <code>HOSTVEIL_ANTHROPIC_MODEL</code>, <code>HOSTVEIL_OPENAI_BASE_URL</code>, <code>HOSTVEIL_OPENAI_API_KEY</code>, <code>HOSTVEIL_OPENAI_MODEL</code>, <code>HOSTVEIL_NO_UPDATE_CHECK</code>, <code>SSH_CONNECTION</code>, and <code>NO_COLOR</code>, each only when it is set, so a host with none of them builds exactly the command it always did. <code>explain</code> elevates like every other root-benefiting command, so a credential that did not survive the re-exec would fail silently, the same way an unreachable provider does. Carrying it across prevents that. <code>HOSTVEIL_NO_SUDO</code> is not carried because reaching the re-exec at all means it was unset, and <code>HOSTVEIL_ELEVATED</code> is not carried for the reason below.</p>
             <div class="code-block"><pre><code>HOSTVEIL_DEBUG=1 hostveil scan
-  runs:  sudo HOSTVEIL_DEBUG=1 /usr/local/bin/hostveil scan</code></pre></div>
+  runs:  sudo HOSTVEIL_DEBUG=1 /usr/bin/hostveil scan</code></pre></div>
             <p>This had to be built, because for a long time none of them crossed. <code>HOSTVEIL_DEBUG=1 hostveil scan</code> is printed in <code>hostveil help</code>, in the README and on the troubleshooting page as <em>the</em> thing to attach to a bug report, and on an ordinary non-root host it produced a normal scan, no trace, and nothing to suggest the variable had been discarded; a theme or glyph set was ignored the same silent way. Continuous integration never saw it, because the end-to-end job runs as root with <code>HOSTVEIL_NO_SUDO=1</code>, which are both of the branches that skip the re-exec. Any variable <em>not</em> on the list above is still dropped by <code>env_reset</code>: use <code>sudo -E</code>, or add an <code>env_keep</code> entry for it.</p>
             <div class="callout warn">
               <span class="callout-label">Why Hostveil cannot mark its own child</span>
@@ -197,18 +199,18 @@
               <p>Hostveil's own check, which governs <code>hostveil scan</code>, tests only whether the variable is <em>present</em>: any value disables color, including <code>NO_COLOR=0</code> and an empty <code>NO_COLOR=</code>. The TUI's check comes from the terminal library and parses the value as a boolean: <code>NO_COLOR=0</code>, <code>NO_COLOR=</code> and <code>NO_COLOR=yes</code> all leave color on. So <code>NO_COLOR=0 hostveil scan</code> is monochrome while <code>NO_COLOR=0 hostveil tui</code> is colored. Set it to <code>1</code> and both agree. Note that treating an empty value as "disable" also departs from the <em>no-color.org</em> convention, which says it should not.</p>
             </div>
 
-            <h3 id="proxy">The proxy variables, on the advisory explainer's request</h3>
-            <p>Hostveil makes exactly one kind of network request of its own: the advisory explainer talking to whichever provider <code>HOSTVEIL_AI_PROVIDER</code> names. It uses Go's default HTTP transport, which honours the standard proxy variables.</p>
+            <h3 id="proxy">Proxy variables for outbound requests</h3>
+            <p>Hostveil makes two kinds of outbound HTTP requests: the daily update check against GitHub (disabled by <code>HOSTVEIL_NO_UPDATE_CHECK=1</code>, plus explicit <code>hostveil update</code> runs), and the advisory explainer talking to whichever provider <code>HOSTVEIL_AI_PROVIDER</code> names. Both use Go's default HTTP transport, which honours the standard proxy variables.</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Variable</th><th>Default</th><th>Values</th><th>What it does</th></tr></thead>
                 <tbody>
-                  <tr><td><code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code></td><td>unset</td><td>A proxy URL; the lowercase spellings work too</td><td>Routes the AI request through a proxy. The default provider (Ollama) talks to loopback, which is exempt, so this only takes effect if you have pointed Ollama's host elsewhere or switched to <code>anthropic</code> or <code>openai</code>, in which case your prompts, which contain your findings, go through that proxy.</td></tr>
+                  <tr><td><code>HTTP_PROXY</code>, <code>HTTPS_PROXY</code></td><td>unset</td><td>A proxy URL; the lowercase spellings work too</td><td>Routes outbound requests (update checks and AI prompts) through a proxy. The default AI provider (Ollama) talks to loopback, which is exempt, so AI prompts only traverse a proxy if you pointed Ollama's host elsewhere or switched to <code>anthropic</code> or <code>openai</code>.</td></tr>
                   <tr><td><code>NO_PROXY</code></td><td>unset</td><td>Comma-separated hosts, domains or CIDRs</td><td>Exempts a host from the above. Loopback is already exempt without it.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Nothing else in Hostveil opens a socket. The scan reads files and runs local commands; the dashboard binds to loopback and serves; the CVE scan is Trivy&rsquo;s own process with its own configuration.</p>
+            <p>Nothing else in Hostveil opens an outbound socket. The scan reads files and runs local commands; the dashboard binds to loopback and serves; the CVE scan is Trivy&rsquo;s own process with its own configuration.</p>
 
             <h3 id="paths">Where Hostveil keeps things, and what it can find</h3>
             <div class="docs-table-wrap">
@@ -269,7 +271,7 @@
             <p>The variable pinned is <code>LC_ALL</code>, because gettext honours <code>LANGUAGE</code> over <code>LANG</code>, so pinning <code>LANG</code> alone would leave a desktop's <code>LANGUAGE=de:en</code> in charge. <code>LANGUAGE</code> is ignored when the locale is <code>C</code>, which is why this one variable is enough.</p>
 
             <h3 id="locale">Locale and layout</h3>
-            <p>The width library Hostveil links reads these at startup and sets a global that Hostveil then does not use. Hostveil builds its own measurement with East Asian width switched off. The obvious assumption is the opposite one, so it is worth stating positively: none of these four changes how a screen is laid out.</p>
+            <p>The width library Hostveil links reads locale variables at startup and sets a global that Hostveil does not use: Hostveil builds its own measurement with East Asian width switched off unless requested explicitly. The first three variables below (<code>LANG</code>, <code>LC_CTYPE</code>, <code>LANGUAGE</code>) do not change how a screen is laid out; <code>RUNEWIDTH_EASTASIAN</code> is the explicit opt-in that does.</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Variable</th><th>Default</th><th>Values</th><th>What it does</th></tr></thead>

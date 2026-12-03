@@ -86,7 +86,7 @@ type Strings struct {
 	GroupGettingStarted, GroupGuide, GroupReference                  string
 	FooterTagline, FooterNavAria, FooterDocs, FooterReleases         string
 	FooterChangelog                                                  string
-	LightboxAria                                                     string
+	LightboxAria, LightboxClose                                      string
 	OGImageAlt                                                       string
 }
 
@@ -102,6 +102,7 @@ var chrome = map[string]Strings{
 		FooterDocs: "Docs", FooterReleases: "Releases",
 		FooterChangelog: "Changelog",
 		LightboxAria:    "Enlarged screenshot",
+		LightboxClose:   "Close image",
 		OGImageAlt:      "The Hostveil mark and name above the line: Security hardening for self-hosted Linux servers.",
 	},
 	"ko": {
@@ -115,6 +116,7 @@ var chrome = map[string]Strings{
 		FooterDocs: "문서", FooterReleases: "릴리스",
 		FooterChangelog: "변경 이력",
 		LightboxAria:    "확대된 스크린샷",
+		LightboxClose:   "이미지 닫기",
 		OGImageAlt:      "Hostveil 로고와 이름, 그리고 문구: 셀프호스팅 서버 보안 강화 도구.",
 	},
 }
@@ -219,9 +221,11 @@ func assetLinks(kind, lang string) string {
 
 func ogLocaleLine(lang string) string {
 	if lang == "ko" {
-		return "    <meta property=\"og:locale\" content=\"ko_KR\">\n"
+		return "    <meta property=\"og:locale\" content=\"ko_KR\">\n" +
+			"    <meta property=\"og:locale:alternate\" content=\"en_US\">\n"
 	}
-	return ""
+	return "    <meta property=\"og:locale\" content=\"en_US\">\n" +
+		"    <meta property=\"og:locale:alternate\" content=\"ko_KR\">\n"
 }
 
 func groupHeading(s Strings, key string) string {
@@ -256,7 +260,7 @@ func sidebar(m Manifest, lang, current string) []Group {
 			}
 			active := ""
 			if d.Slug == current {
-				active = ` class="active"`
+				active = ` class="active" aria-current="page"`
 			}
 			// The changelog stays out of the docs search index. The index is
 			// built in the browser by fetching every page in this sidebar and

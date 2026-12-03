@@ -18,6 +18,7 @@
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
     <meta property="og:locale" content="ko_KR">
+    <meta property="og:locale:alternate" content="en_US">
     <link rel="canonical" href="https://hostveil.seolcu.com/ko/docs/changelog">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/docs/changelog">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/docs/changelog">
@@ -27,34 +28,6 @@
     <link rel="stylesheet" href="../../docs.css">
     <link rel="stylesheet" href="../../korean.css">
     <script src="../../docs.js" defer></script>
-    <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
-      (function () {
-        try {
-          if (document.documentElement.lang !== "en") return;
-          if (localStorage.getItem("hostveil.lang")) return;
-          var prefs = navigator.languages || [navigator.language || ""];
-          for (var i = 0; i < prefs.length; i++) {
-            var tag = String(prefs[i]).toLowerCase();
-            if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/docs/changelog" + location.hash);
-              return;
-            }
-            if (tag.indexOf("en") === 0) return; // English first: stay
-          }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
-      })();
-    </script>
   </head>
   <body>
     <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -87,17 +60,18 @@
                    placeholder="문서 검색…" aria-label="문서 검색"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="검색 결과" hidden></ul>
           </form>
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="시작하기">
             <p>시작하기</p>
             <ul>
               <li><a href="./">소개</a></li>
               <li><a href="installation">설치</a></li>
               <li><a href="quickstart">빠른 시작</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="가이드">
             <p>가이드</p>
             <ul>
               <li><a href="checks">점검 항목</a></li>
@@ -108,8 +82,8 @@
               <li><a href="ai">AI 설명</a></li>
               <li><a href="roadmap">로드맵</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="레퍼런스">
             <p>레퍼런스</p>
             <ul>
               <li><a href="cli">CLI 레퍼런스</a></li>
@@ -117,9 +91,9 @@
               <li><a href="faq">자주 묻는 질문</a></li>
               <li><a href="troubleshooting">문제 해결</a></li>
               <li><a href="contributing">기여하기</a></li>
-              <li><a href="changelog" class="active" data-noindex>변경 이력</a></li>
+              <li><a href="changelog" class="active" aria-current="page" data-noindex>변경 이력</a></li>
             </ul>
-          </div>
+          </nav>
         </aside>
 
         <main class="docs-content" id="main">

@@ -17,6 +17,8 @@
     <meta property="og:image:alt" content="The Hostveil mark and name above the line: Security hardening for self-hosted Linux servers.">
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:locale:alternate" content="ko_KR">
     <link rel="canonical" href="https://hostveil.seolcu.com/docs/ai">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/docs/ai">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/docs/ai">
@@ -40,13 +42,12 @@
       // (they do not run this): the hreflang links above are what they read.
       (function () {
         try {
-          if (document.documentElement.lang !== "en") return;
           if (localStorage.getItem("hostveil.lang")) return;
           var prefs = navigator.languages || [navigator.language || ""];
           for (var i = 0; i < prefs.length; i++) {
             var tag = String(prefs[i]).toLowerCase();
             if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/ko/docs/ai" + location.hash);
+              location.replace("/ko/docs/ai" + location.search + location.hash);
               return;
             }
             if (tag.indexOf("en") === 0) return; // English first: stay
@@ -86,17 +87,18 @@
                    placeholder="Search the docs…" aria-label="Search documentation"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="Search results" hidden></ul>
           </form>
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="Getting started">
             <p>Getting started</p>
             <ul>
               <li><a href="./">Introduction</a></li>
               <li><a href="installation">Installation</a></li>
               <li><a href="quickstart">Quick start</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="Guide">
             <p>Guide</p>
             <ul>
               <li><a href="checks">What it checks</a></li>
@@ -104,11 +106,11 @@
               <li><a href="measurements">Measured results</a></li>
               <li><a href="fixing">Fixing &amp; rollback</a></li>
               <li><a href="interfaces">Interfaces</a></li>
-              <li><a href="ai" class="active">AI explanations</a></li>
+              <li><a href="ai" class="active" aria-current="page">AI explanations</a></li>
               <li><a href="roadmap">Roadmap</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="Reference">
             <p>Reference</p>
             <ul>
               <li><a href="cli">CLI reference</a></li>
@@ -118,7 +120,7 @@
               <li><a href="contributing">Contributing</a></li>
               <li><a href="changelog" data-noindex>Changelog</a></li>
             </ul>
-          </div>
+          </nav>
         </aside>
 
         <main class="docs-content" id="main">
@@ -134,7 +136,7 @@
               <pre><code>hostveil explain ssh.rootlogin --ai</code></pre>
             </div>
             <p>The built-in plain explanation always prints first; <code>--ai</code> appends an <em>AI explanation (advisory)</em> section. If the model is not reachable, Hostveil says so and continues. The command never fails because AI is unavailable.</p>
-            <p>The same explanation is one action away in the other interfaces: the dashboard's finding panel has an <em>Explain with AI</em> button, and the TUI's detail view answers <code>e</code>. Both degrade the same way the CLI does: no provider reachable means a one-line note, never an error.</p>
+            <p>The same explanation is one action away in the other interfaces: the dashboard's finding panel shows an <em>Explain with AI</em> button when a provider answers (and hides the button when none is reachable), while the TUI's detail view answers <code>e</code> and prints a one-line note if no provider is reachable. Neither raises an error when AI is unavailable.</p>
 
             <h2 id="context">Judging a fix for this host specifically</h2>
             <p>A fix's trade-off is generic. <code>cve.outdated-image</code>'s re-pull is attractive on a self-hosted box that wants CVE patches fast, and risky on one that is stable today, and Hostveil has no way to know which side of that this host is on unless it's told. <code>hostveil ai-context</code> saves one line describing the host, remembered until changed:</p>

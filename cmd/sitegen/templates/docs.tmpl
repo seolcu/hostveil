@@ -31,17 +31,18 @@
                    placeholder="{{.SearchPlaceholder}}" aria-label="{{.SearchAria}}"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="{{.SearchResultsAria}}" hidden></ul>
           </form>
 {{- range .Groups}}
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="{{.Heading}}">
             <p>{{.Heading}}</p>
             <ul>
 {{- range .Items}}
               <li><a href="{{.Href}}"{{.ActiveAttr}}{{.ExtraAttrs}}>{{.Label}}</a></li>
 {{- end}}
             </ul>
-          </div>
+          </nav>
 {{- end}}
         </aside>
 

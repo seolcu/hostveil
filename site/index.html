@@ -17,6 +17,8 @@
     <meta property="og:image:alt" content="The Hostveil mark and name above the line: Security hardening for self-hosted Linux servers.">
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:locale:alternate" content="ko_KR">
     <link rel="canonical" href="https://hostveil.seolcu.com/">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/">
@@ -39,13 +41,12 @@
       // (they do not run this): the hreflang links above are what they read.
       (function () {
         try {
-          if (document.documentElement.lang !== "en") return;
           if (localStorage.getItem("hostveil.lang")) return;
           var prefs = navigator.languages || [navigator.language || ""];
           for (var i = 0; i < prefs.length; i++) {
             var tag = String(prefs[i]).toLowerCase();
             if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/ko/" + location.hash);
+              location.replace("/ko/" + location.search + location.hash);
               return;
             }
             if (tag.indexOf("en") === 0) return; // English first: stay
@@ -92,12 +93,12 @@
             <div class="score-card">
               <span>Security score</span>
               <strong>68/100</strong>
-              <small>Every fix raises the score immediately</small>
+              <small>The score updates once each fix takes effect</small>
             </div>
             <div class="finding-list" aria-label="Example findings">
-              <div class="finding high"><span>High</span><strong>Database exposed to the internet</strong><small>compose.ds018</small></div>
-              <div class="finding high"><span>High</span><strong>SSH permits root login</strong><small>ssh.rootlogin</small></div>
-              <div class="finding medium"><span>Medium</span><strong>Automatic updates are off</strong><small>updates.disabled</small></div>
+              <div class="finding high"><span>HIGH</span><strong>Database exposed to the internet</strong><small>compose.ds018</small></div>
+              <div class="finding high"><span>HIGH</span><strong>SSH permits root login</strong><small>ssh.rootlogin</small></div>
+              <div class="finding medium"><span>MEDIUM</span><strong>Automatic updates are off</strong><small>updates.disabled</small></div>
             </div>
           </div>
         </div>
@@ -127,7 +128,7 @@
             <article class="feature-card">
               <span class="card-kicker">Plain language</span>
               <h3>Risk explained in plain language</h3>
-              <p>Each finding says who could do what if it stays, and how to fix it. Every checked area adds up to one 0–100 score.</p>
+              <p>Each finding says who could do what if it stays, and how to fix it. Every checked area combines into one 0–100 weighted geometric mean.</p>
             </article>
             <article class="feature-card">
               <span class="card-kicker">Reversible fixes</span>
@@ -262,13 +263,13 @@
           <div class="section-heading">
             <p class="eyebrow">Roadmap</p>
             <h2>Planned coverage</h2>
-            <p>Four detection domains have shipped as named releases so far. More are next, and a few things are ruled out.</p>
+            <p>Eight detection domains have shipped as named releases so far, from AI agent runtimes in 3.1.0 through forensic readiness in 3.36.0. More are next, and a few things are ruled out.</p>
           </div>
           <ol class="rt-track">
-            <li><span class="rt-version">3.1.0</span><span class="rt-label">AI agent runtimes</span></li>
-            <li><span class="rt-version">3.6.0</span><span class="rt-label">Kernel hardening</span></li>
-            <li><span class="rt-version">3.8.0</span><span class="rt-label">Docker daemon</span></li>
-            <li><span class="rt-version">3.9.0</span><span class="rt-label">Service hardening</span></li>
+            <li><span class="rt-version">3.22.0</span><span class="rt-label">Reverse proxy</span></li>
+            <li><span class="rt-version">3.30.0</span><span class="rt-label">Proxmox VE host</span></li>
+            <li><span class="rt-version">3.31.0</span><span class="rt-label">Single-node Kubernetes</span></li>
+            <li><span class="rt-version">3.36.0</span><span class="rt-label">Forensic readiness &amp; triage</span></li>
             <li class="rt-more"><span class="rt-version">Next</span><span class="rt-label">More agent runtimes, more proxies, wider distro coverage</span></li>
           </ol>
           <div class="button-row">
@@ -286,8 +287,8 @@
           <ol class="flow-list">
             <li><div class="flow-step-head"><span>01</span><strong>Scan locally</strong></div><p>Run <code>hostveil</code> on your Linux server. Areas that need Docker or Trivy are skipped when those are absent.</p></li>
             <li><div class="flow-step-head"><span>02</span><strong>Understand</strong></div><p>Findings are prioritized by severity with a plain-language explanation of what and why. A host with nothing to report is marked Clean.</p></li>
-            <li><div class="flow-step-head"><span>03</span><strong>Apply fixes</strong></div><p>Auto for the clearly-safe fix, Review when there are real alternatives, Manual when the change is yours to make, with the steps written out.</p></li>
-            <li><div class="flow-step-head"><span>04</span><strong>Roll back anytime</strong></div><p>Every applied fix is backed up first and reversible<br>through <code>hostveil rollback</code>.</p></li>
+            <li><div class="flow-step-head"><span>03</span><strong>Apply fixes</strong></div><p>Auto for the safe unattended fix, Review when you choose an alternative or confirm a warning, Manual when the change is yours to make, with the steps written out.</p></li>
+            <li><div class="flow-step-head"><span>04</span><strong>Roll back anytime</strong></div><p>Every applied fix is backed up first and reversible through <code>hostveil rollback</code>.</p></li>
           </ol>
         </div>
       </section>
@@ -329,19 +330,19 @@ hostveil fix --all</code></pre>
           <div class="faq-grid">
             <article>
               <h3>Does it upload my data?</h3>
-              <p>No. Hostveil runs locally. Even the optional AI<br>explanations default to a model on your own machine.</p>
+              <p>No. Hostveil runs locally. Even the optional AI explanations default to a model on your own machine.</p>
             </article>
             <article>
               <h3>Will a fix break my server?</h3>
-              <p>You see the exact change before it applies, the original is<br>backed up first, and <code>hostveil rollback</code> undoes it.</p>
+              <p>You see the exact change before it applies, the original is backed up first, and <code>hostveil rollback</code> undoes it.</p>
             </article>
             <article>
               <h3>What if a fix has tradeoffs?</h3>
-              <p>It becomes a Review fix. Hostveil shows the independent<br>alternatives and you choose one.</p>
+              <p>It becomes a Review fix. Hostveil shows the alternatives or a warning naming what can break, and applies it only after you confirm.</p>
             </article>
             <article>
               <h3>Do I need Docker or Trivy?</h3>
-              <p>No. SSH, firewall, and update checks run natively. Docker<br>and Trivy checks are used when present and skipped if not.</p>
+              <p>No. SSH, firewall, and update checks run natively. Docker and Trivy checks are used when present and skipped if not.</p>
             </article>
           </div>
         </div>
@@ -350,6 +351,7 @@ hostveil fix --all</code></pre>
 
     <div class="lightbox-overlay" id="lightbox" role="dialog" aria-label="Enlarged screenshot" aria-hidden="true">
       <div class="lightbox-content">
+        <button type="button" class="lightbox-close" aria-label="Close image">×</button>
         <img alt="" id="lightbox-img">
         <div class="lightbox-caption" id="lightbox-caption"></div>
       </div>

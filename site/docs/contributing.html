@@ -17,6 +17,8 @@
     <meta property="og:image:alt" content="The Hostveil mark and name above the line: Security hardening for self-hosted Linux servers.">
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:locale:alternate" content="ko_KR">
     <link rel="canonical" href="https://hostveil.seolcu.com/docs/contributing">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/docs/contributing">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/docs/contributing">
@@ -40,13 +42,12 @@
       // (they do not run this): the hreflang links above are what they read.
       (function () {
         try {
-          if (document.documentElement.lang !== "en") return;
           if (localStorage.getItem("hostveil.lang")) return;
           var prefs = navigator.languages || [navigator.language || ""];
           for (var i = 0; i < prefs.length; i++) {
             var tag = String(prefs[i]).toLowerCase();
             if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/ko/docs/contributing" + location.hash);
+              location.replace("/ko/docs/contributing" + location.search + location.hash);
               return;
             }
             if (tag.indexOf("en") === 0) return; // English first: stay
@@ -86,17 +87,18 @@
                    placeholder="Search the docs…" aria-label="Search documentation"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="Search results" hidden></ul>
           </form>
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="Getting started">
             <p>Getting started</p>
             <ul>
               <li><a href="./">Introduction</a></li>
               <li><a href="installation">Installation</a></li>
               <li><a href="quickstart">Quick start</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="Guide">
             <p>Guide</p>
             <ul>
               <li><a href="checks">What it checks</a></li>
@@ -107,18 +109,18 @@
               <li><a href="ai">AI explanations</a></li>
               <li><a href="roadmap">Roadmap</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="Reference">
             <p>Reference</p>
             <ul>
               <li><a href="cli">CLI reference</a></li>
               <li><a href="environment">Environment variables</a></li>
               <li><a href="faq">FAQ</a></li>
               <li><a href="troubleshooting">Troubleshooting</a></li>
-              <li><a href="contributing" class="active">Contributing</a></li>
+              <li><a href="contributing" class="active" aria-current="page">Contributing</a></li>
               <li><a href="changelog" data-noindex>Changelog</a></li>
             </ul>
-          </div>
+          </nav>
         </aside>
 
         <main class="docs-content" id="main">
@@ -132,7 +134,7 @@
 cd hostveil
 go build ./cmd/hostveil     # produces ./hostveil
 go test ./...</code></pre></div>
-            <p>Before opening a PR, run the full suite CI runs: <code>go build ./...</code>, <code>go vet</code>, <code>gofmt -l .</code>, <code>go mod tidy</code>, and <code>go test -race ./...</code>. The exact commands and the pinned Go version are in <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>.</p>
+            <p>Before opening a PR, run <code>scripts/gate.sh</code> (the full CI gate, step by step: formatting, build, vet, lint, tidy, tests with <code>-race</code>, and cross-compile; pass <code>-fast</code> to skip race and cross-compile while iterating). The pinned Go version and developer setup are in <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>.</p>
             <div class="callout">
               <span class="callout-label">Linux tool, portable tests</span>
               <p>Hostveil <strong>builds and its tests pass on any OS</strong>, but running the binary meaningfully needs Linux with the relevant tools present. Use the demo VM, and keep it off your own machine.</p>
@@ -171,7 +173,7 @@ go test ./...</code></pre></div>
 
             <div class="docs-pager">
               <a class="button secondary" href="troubleshooting">← Troubleshooting</a>
-              <a class="button primary" href="https://github.com/seolcu/hostveil">GitHub repository →</a>
+              <a class="button primary" href="changelog">Changelog →</a>
             </div>
           </article>
         </main>

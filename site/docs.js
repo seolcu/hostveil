@@ -1,5 +1,5 @@
-/* hostveil docs — copy-to-clipboard, mobile sidebar, active link.
-   Standalone (does NOT touch the landing-page lightbox). */
+/* hostveil docs: copy-to-clipboard, mobile sidebar, active link.
+   Standalone (does not touch the landing-page lightbox). */
 (function () {
   "use strict";
 
@@ -9,6 +9,9 @@
     copied: KO ? "복사됨" : "Copied",
     noMatches: KO ? "검색 결과 없음" : "No matches",
     inSection: KO ? "이 섹션" : "In this section",
+    resultsCount: function (n) {
+      return KO ? "검색 결과 " + n + "건" : n + (n === 1 ? " result" : " results");
+    },
   };
 
   /* ── copy-to-clipboard ────────────────────────────────── */
@@ -25,7 +28,7 @@
         btn.textContent = T.copy;
         btn.classList.remove("copied");
       }, 1500);
-    });
+    }).catch(function () {});
   });
 
   /* ── mobile sidebar toggle ────────────────────────────── */
@@ -58,9 +61,9 @@
   }
 
   /* ── active link highlight ────────────────────────────── */
-  /* Mark the sidebar link matching the current page. Robust to both
+  /* Mark the sidebar link matching the current page. Handles both
      extensionless (/docs/installation) and .html (/docs/installation.html)
-     forms, and to the directory index (/docs/ or /docs/index). */
+     forms, and the directory index (/docs/ or /docs/index). */
 
   function pageKey(path) {
     return path
@@ -88,11 +91,19 @@
 
   var sInput = document.getElementById("docs-search-input");
   var sResults = document.getElementById("docs-search-results");
+  var sStatus = document.getElementById("docs-search-status");
 
   if (sInput && sResults) {
+    var CACHE_KEY = "hv-docs-index-" + (KO ? "ko" : "en");
     var INDEX = null;
     var building = null;
     var active = -1;
+
+    if (sInput.form) {
+      sInput.form.addEventListener("submit", function (e) {
+        e.preventDefault();
+      });
+    }
 
     function pages() {
       var seen = {};
@@ -135,24 +146,43 @@
       if (INDEX) return Promise.resolve(INDEX);
       if (building) return building;
       try {
-        var cached = sessionStorage.getItem("hv-docs-index");
+        var cached = sessionStorage.getItem(CACHE_KEY);
         if (cached) {
-          INDEX = JSON.parse(cached);
-          return Promise.resolve(INDEX);
+          var parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length) {
+            INDEX = parsed;
+            return Promise.resolve(INDEX);
+          }
         }
       } catch (e) { /* ignore */ }
+      var failed = false;
       building = Promise.all(pages().map(function (p) {
         if (p.current) return Promise.resolve(records(document, p));
         return fetch(p.url)
-          .then(function (r) { return r.ok ? r.text() : ""; })
+          .then(function (r) {
+            if (!r.ok) {
+              failed = true;
+              return "";
+            }
+            return r.text();
+          })
           .then(function (html) {
             return html ? records(new DOMParser().parseFromString(html, "text/html"), p) : [];
           })
-          .catch(function () { return []; });
+          .catch(function () {
+            failed = true;
+            return [];
+          });
       })).then(function (all) {
-        INDEX = all.reduce(function (a, b) { return a.concat(b); }, []);
-        try { sessionStorage.setItem("hv-docs-index", JSON.stringify(INDEX)); } catch (e) { /* ignore */ }
-        return INDEX;
+        var built = all.reduce(function (a, b) { return a.concat(b); }, []);
+        building = null;
+        if (built.length) {
+          INDEX = built;
+          if (!failed) {
+            try { sessionStorage.setItem(CACHE_KEY, JSON.stringify(INDEX)); } catch (e) { /* ignore */ }
+          }
+        }
+        return built;
       });
       return building;
     }
@@ -189,6 +219,7 @@
       sResults.innerHTML = "";
       sInput.setAttribute("aria-expanded", "false");
       sInput.removeAttribute("aria-activedescendant");
+      if (sStatus) sStatus.textContent = "";
       active = -1;
     }
 
@@ -196,15 +227,17 @@
       active = -1;
       if (!sInput.value.trim()) { close(); return; }
       if (!items.length) {
-        sResults.innerHTML = '<li class="docs-search-empty">' + T.noMatches + "</li>";
+        sResults.innerHTML = '<li class="docs-search-empty" role="presentation">' + T.noMatches + "</li>";
+        if (sStatus) sStatus.textContent = T.noMatches;
       } else {
         sResults.innerHTML = items.map(function (r, i) {
           var href = r.url + (r.anchor ? "#" + r.anchor : "");
           var sub = r.heading && r.heading !== r.title ? r.title : T.inSection;
-          return '<li role="option" id="ds-opt-' + i + '">' +
+          return '<li role="option" id="ds-opt-' + i + '" aria-selected="false">' +
             '<a href="' + esc(href) + '"><strong>' + esc(r.heading) + "</strong>" +
             "<span>" + esc(sub) + "</span></a></li>";
         }).join("");
+        if (sStatus) sStatus.textContent = T.resultsCount(items.length);
       }
       sResults.hidden = false;
       sInput.setAttribute("aria-expanded", "true");
@@ -213,10 +246,14 @@
     function move(delta) {
       var opts = sResults.querySelectorAll('li[role="option"]');
       if (!opts.length) return;
-      Array.prototype.forEach.call(opts, function (o) { o.classList.remove("active"); });
+      Array.prototype.forEach.call(opts, function (o) {
+        o.classList.remove("active");
+        o.setAttribute("aria-selected", "false");
+      });
       active = (active + delta + opts.length) % opts.length;
       var el = opts[active];
       el.classList.add("active");
+      el.setAttribute("aria-selected", "true");
       sInput.setAttribute("aria-activedescendant", el.id);
       el.scrollIntoView({ block: "nearest" });
     }
@@ -254,11 +291,7 @@
   var ledgerBars = document.querySelectorAll(".ledger-bar");
   if (ledgerBars.length) {
     var reduceMotionBars = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (reduceMotionBars || !("IntersectionObserver" in window)) {
-      ledgerBars.forEach(function (bar) {
-        bar.classList.add("in-view");
-      });
-    } else {
+    if (!reduceMotionBars && "IntersectionObserver" in window) {
       var barObserver = new IntersectionObserver(
         function (entries) {
           entries.forEach(function (entry) {
@@ -271,6 +304,7 @@
         { threshold: 0.4 }
       );
       ledgerBars.forEach(function (bar) {
+        bar.classList.add("will-animate");
         barObserver.observe(bar);
       });
     }

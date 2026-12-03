@@ -4,11 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Hostveil 문서; 셀프호스팅 리눅스를 위한 보안 강화</title>
-    <meta name="description" content="Hostveil 공식 문서: 설치하고, 스캔을 실행하고, 발견 항목을 이해하고, 미리보기·백업·한 번의 명령 롤백으로 안전하게 고치세요.">
+    <meta name="description" content="Hostveil 공식 문서: 설치하고, 스캔을 실행하고, 발견 항목을 이해하고, 미리보기·백업·한 번의 명령 롤백으로 안전하게 고칩니다.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
     <meta property="og:title" content="Hostveil 문서">
-    <meta property="og:description" content="셀프호스팅 리눅스 서버의 잘못된 보안 설정을 설치·스캔·이해하고 안전하게 고치세요.">
+    <meta property="og:description" content="셀프호스팅 리눅스 서버의 잘못된 보안 설정을 설치·스캔·이해하고 안전하게 고칩니다.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://hostveil.seolcu.com/ko/docs/">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -18,6 +18,7 @@
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
     <meta property="og:locale" content="ko_KR">
+    <meta property="og:locale:alternate" content="en_US">
     <link rel="canonical" href="https://hostveil.seolcu.com/ko/docs/">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/docs/">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/docs/">
@@ -27,34 +28,6 @@
     <link rel="stylesheet" href="../../docs.css">
     <link rel="stylesheet" href="../../korean.css">
     <script src="../../docs.js" defer></script>
-    <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
-      (function () {
-        try {
-          if (document.documentElement.lang !== "en") return;
-          if (localStorage.getItem("hostveil.lang")) return;
-          var prefs = navigator.languages || [navigator.language || ""];
-          for (var i = 0; i < prefs.length; i++) {
-            var tag = String(prefs[i]).toLowerCase();
-            if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/docs/" + location.hash);
-              return;
-            }
-            if (tag.indexOf("en") === 0) return; // English first: stay
-          }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
-      })();
-    </script>
   </head>
   <body>
     <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -87,17 +60,18 @@
                    placeholder="문서 검색…" aria-label="문서 검색"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="검색 결과" hidden></ul>
           </form>
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="시작하기">
             <p>시작하기</p>
             <ul>
-              <li><a href="./" class="active">소개</a></li>
+              <li><a href="./" class="active" aria-current="page">소개</a></li>
               <li><a href="installation">설치</a></li>
               <li><a href="quickstart">빠른 시작</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="가이드">
             <p>가이드</p>
             <ul>
               <li><a href="checks">점검 항목</a></li>
@@ -108,8 +82,8 @@
               <li><a href="ai">AI 설명</a></li>
               <li><a href="roadmap">로드맵</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="레퍼런스">
             <p>레퍼런스</p>
             <ul>
               <li><a href="cli">CLI 레퍼런스</a></li>
@@ -119,7 +93,7 @@
               <li><a href="contributing">기여하기</a></li>
               <li><a href="changelog" data-noindex>변경 이력</a></li>
             </ul>
-          </div>
+          </nav>
         </aside>
 
         <main class="docs-content" id="main">
@@ -128,7 +102,7 @@
             <h1>Hostveil 문서</h1>
             <p class="lead">Hostveil은 셀프호스팅 리눅스 서버의 보안 실수를 찾아, 쉬운 말로 설명하고, 미리보기·백업·한 번의 명령 롤백과 함께 안전하게 고쳐 줍니다. 바이너리 하나, 설정 파일 없음, 클라우드 계정 없음.</p>
 
-            <p>셀프호스팅이 빠르게 늘고 있습니다. Jellyfin·Nextcloud부터 게임 서버, 로컬 LLM, OpenClaw나 Hermes Agent 같은 셀프호스팅 AI 에이전트까지요. 이런 홈 서버는 잘못된 설정 하나가 심각한 침해로 이어지곤 합니다. Hostveil은 바로 그런 서버를 위한 <strong>가이드형 보안 강화 도구</strong>입니다. 리눅스 서버를 가리키면 영향이 가장 큰 영역을 스캔해 하나의 0–100 점수로 합치고, 각 발견 항목을 전문 용어 없이 설명합니다. 정확한 변경 내용을 먼저 보여 주고 원본을 백업한 뒤 적용하며, 어떤 수정이든 명령 한 줄로 되돌릴 수 있습니다.</p>
+            <p>셀프호스팅이 빠르게 늘고 있습니다. Jellyfin·Nextcloud부터 게임 서버, 로컬 LLM, OpenClaw나 Hermes Agent 같은 셀프호스팅 AI 에이전트까지 다양합니다. 이런 홈 서버는 잘못된 설정 하나가 심각한 침해로 이어지곤 합니다. Hostveil은 바로 그런 서버를 위한 <strong>가이드형 보안 강화 도구</strong>입니다. 리눅스 서버를 가리키면 영향이 가장 큰 영역을 스캔해 하나의 0–100 점수로 합치고, 각 발견 항목을 전문 용어 없이 설명합니다. 정확한 변경 내용을 먼저 보여 주고 원본을 백업한 뒤 적용하며, 어떤 수정이든 명령 한 줄로 되돌릴 수 있습니다.</p>
 
             <div class="callout">
               <span class="callout-label">안전 모델</span>
@@ -139,7 +113,7 @@
               <span class="callout-label">판단 기준은 어디에</span>
               <p>Hostveil이 내리는 판단은 전부 확인할 수 있는 자리에 적혀 있습니다.</p>
               <p><a href="fixing#auto-standard">Auto, Review, Manual</a>: 조치가 통과해야 하는 세 가지 시험과, 어느 종류로 보일지 정하는 네 단계.<br>
-              <a href="checks#severity">high, medium, low</a>: 세 단계의 정의와 도메인별 몫.<br>
+              <a href="checks#severity">HIGH, MEDIUM, LOW</a>: 세 단계의 정의와 도메인별 몫.<br>
               <a href="scoring">점수</a>: 산식 전체, 실제 스캔으로 만든 예시, 그리고 <a href="scoring#bands">그 점수를 뭐라고 부르는지</a>.<br>
               <a href="cli#scan"><code>--json</code>과 SARIF의 값</a>: 기계가 읽는 모든 값.</p>
             </div>
@@ -201,25 +175,43 @@
               <li>
                 <a href="cli">
                   <strong>CLI 레퍼런스 →</strong>
-                  <span>모든 하위 명령과 플래그: scan, fix, rollback, history, explain, serve.</span>
+                  <span>모든 하위 명령과 플래그: scan, fix, rollback, history, triage, diagnostics, explain, export, serve, tui, update, uninstall.</span>
                 </a>
               </li>
               <li>
                 <a href="ai">
                   <strong>AI 설명 →</strong>
-                  <span><code>explain --ai</code>로 얻는 선택적·조언 전용·로컬 우선의 second opinion.</span>
-                </a>
-              </li>
-              <li>
-                <a href="contributing">
-                  <strong>기여하기 →</strong>
-                  <span>소스에서 빌드하기, 점검 실행, 저장소 구조, 새 점검 항목 추가하는 법.</span>
+                  <span><code>explain --ai</code>로 얻는 선택적·조언 전용·로컬 우선 참고 의견.</span>
                 </a>
               </li>
               <li>
                 <a href="roadmap">
                   <strong>로드맵 →</strong>
                   <span>점검 범위가 늘어온 과정, 다음 단계, 탐색 중인 것, 하지 않기로 정한 것.</span>
+                </a>
+              </li>
+              <li>
+                <a href="faq">
+                  <strong>자주 묻는 질문 →</strong>
+                  <span>프라이버시, 안전성, 절충안, sudo, 선택 도구, 그리고 Lynis·CIS와의 차이.</span>
+                </a>
+              </li>
+              <li>
+                <a href="troubleshooting">
+                  <strong>문제 해결 →</strong>
+                  <span><code>HOSTVEIL_DEBUG</code> 명령 추적, Degraded 도메인, 반영 대기 수정, 거부된 롤백, 종료 코드 3.</span>
+                </a>
+              </li>
+              <li>
+                <a href="contributing">
+                  <strong>기여하기 →</strong>
+                  <span>소스에서 빌드하기, <code>scripts/gate.sh</code> 실행, 저장소 구조, 새 점검 항목 추가하는 법.</span>
+                </a>
+              </li>
+              <li>
+                <a href="changelog">
+                  <strong>변경 이력 →</strong>
+                  <span>Hostveil의 모든 릴리스와 변경 사항을 저장소 변경 이력에서 그대로 생성해 정리합니다.</span>
                 </a>
               </li>
             </ul>

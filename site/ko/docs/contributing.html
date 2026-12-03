@@ -18,6 +18,7 @@
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
     <meta property="og:locale" content="ko_KR">
+    <meta property="og:locale:alternate" content="en_US">
     <link rel="canonical" href="https://hostveil.seolcu.com/ko/docs/contributing">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/docs/contributing">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/docs/contributing">
@@ -27,34 +28,6 @@
     <link rel="stylesheet" href="../../docs.css">
     <link rel="stylesheet" href="../../korean.css">
     <script src="../../docs.js" defer></script>
-    <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
-      (function () {
-        try {
-          if (document.documentElement.lang !== "en") return;
-          if (localStorage.getItem("hostveil.lang")) return;
-          var prefs = navigator.languages || [navigator.language || ""];
-          for (var i = 0; i < prefs.length; i++) {
-            var tag = String(prefs[i]).toLowerCase();
-            if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/docs/contributing" + location.hash);
-              return;
-            }
-            if (tag.indexOf("en") === 0) return; // English first: stay
-          }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
-      })();
-    </script>
   </head>
   <body>
     <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -87,17 +60,18 @@
                    placeholder="문서 검색…" aria-label="문서 검색"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="검색 결과" hidden></ul>
           </form>
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="시작하기">
             <p>시작하기</p>
             <ul>
               <li><a href="./">소개</a></li>
               <li><a href="installation">설치</a></li>
               <li><a href="quickstart">빠른 시작</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="가이드">
             <p>가이드</p>
             <ul>
               <li><a href="checks">점검 항목</a></li>
@@ -108,18 +82,18 @@
               <li><a href="ai">AI 설명</a></li>
               <li><a href="roadmap">로드맵</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="레퍼런스">
             <p>레퍼런스</p>
             <ul>
               <li><a href="cli">CLI 레퍼런스</a></li>
               <li><a href="environment">환경 변수</a></li>
               <li><a href="faq">자주 묻는 질문</a></li>
               <li><a href="troubleshooting">문제 해결</a></li>
-              <li><a href="contributing" class="active">기여하기</a></li>
+              <li><a href="contributing" class="active" aria-current="page">기여하기</a></li>
               <li><a href="changelog" data-noindex>변경 이력</a></li>
             </ul>
-          </div>
+          </nav>
         </aside>
 
         <main class="docs-content" id="main">
@@ -133,10 +107,10 @@
 cd hostveil
 go build ./cmd/hostveil     # produces ./hostveil
 go test ./...</code></pre></div>
-            <p>PR를 열기 전에 CI가 실행하는 전체 점검을 돌리세요. <code>go build ./...</code>, <code>go vet</code>, <code>gofmt -l .</code>, <code>go mod tidy</code>, 그리고 <code>go test -race ./...</code>입니다. 정확한 명령과 고정된 Go 버전은 <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>에 있습니다.</p>
+            <p>PR을 열기 전에 <code>scripts/gate.sh</code>를 실행합니다. CI가 수행하는 전체 게이트(포맷, 빌드, vet, lint, tidy, <code>-race</code> 테스트, 크로스 컴파일)를 단계별로 실행하며, 작업 중에는 <code>-fast</code>로 race와 크로스 컴파일을 건너뛸 수 있습니다. 고정된 Go 버전과 개발 환경은 <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>에 있습니다.</p>
             <div class="callout">
               <span class="callout-label">리눅스 도구, 이식 가능한 테스트</span>
-              <p>Hostveil은 <strong>어떤 OS에서도 빌드되고 테스트가 통과</strong>하지만, 바이너리를 의미 있게 실행하려면 관련 도구가 설치된 리눅스가 필요합니다. 본인의 머신에서 돌리지 말고 데모 VM을 사용하세요.</p>
+              <p>Hostveil은 <strong>어떤 OS에서도 빌드되고 테스트가 통과</strong>하지만, 바이너리를 의미 있게 실행하려면 관련 도구가 설치된 리눅스가 필요합니다. 본인의 머신에서 돌리지 말고 데모 VM을 사용합니다.</p>
             </div>
 
             <h2>구조</h2>
@@ -151,7 +125,7 @@ go test ./...</code></pre></div>
                 <tbody>
                   <tr><td><strong>기존 도메인의 규칙 하나</strong></td><td>발견 항목을 돌려주는 함수 하나, 그 도메인 규칙 표의 행 하나, <code>internal/check/checktest</code>로 만든 테스트, 그리고 <em>양</em> 언어 점검 항목 표의 행 하나. 작습니다.</td></tr>
                   <tr><td><strong>기존 발견 항목의 수정</strong></td><td>빌더 하나, 등록 하나, 그리고 판단 하나: 등록하지 않는다면 <code>fix.Default()</code> 주석의 명부에 이유와 함께 이름을 올리고, 사용자가 보게 될 한 문장짜리 거부 사유를 달아야 합니다. 테스트가 이 셋을 함께 묶어 둡니다. 작습니다.</td></tr>
-                  <tr><td><strong>탐지 도메인 전체</strong></td><td>진짜 변경입니다. 아래를 보세요.</td></tr>
+                  <tr><td><strong>탐지 도메인 전체</strong></td><td>큰 변경입니다. 아래를 참고합니다.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -168,11 +142,11 @@ go test ./...</code></pre></div>
             <p>각 단계를 마칠 때까지 테스트 열한 개쯤이 실패하며, 그중 대부분은 문서 가드입니다. 그게 의도된 경험입니다. 테스트가 곧 체크리스트이고, 문서가 실제로 존재하는 도구를 설명하는 이유가 바로 그것입니다.</p>
 
             <h2>실제로 실행해 보기: 데모 VM</h2>
-            <p><code>demo/</code>는 코드로 정의된, 의도적으로 취약하게 만든 Ubuntu 서버입니다. Hostveil은 VM <em>내부</em>에서 여러분의 작업 트리로부터 빌드되므로 항상 현재 코드를 반영합니다. <code>./run.sh up</code>으로 띄우고 <code>./run.sh scan</code>으로 스캔하세요. 플랫폼별 프로바이더 설정, 5분 데모 스크립트, 초기화 절차, 문제 해결은 모두 <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>에 있습니다.</p>
+            <p><code>demo/</code>는 코드로 정의된 취약한 Ubuntu 서버입니다. Hostveil은 VM <em>내부</em>에서 여러분의 작업 트리로부터 빌드되므로 항상 현재 코드를 반영합니다. <code>./run.sh up</code>으로 띄우고 <code>./run.sh scan</code>으로 스캔합니다. 플랫폼별 프로바이더 설정, 5분 데모 스크립트, 초기화 절차, 문제 해결은 모두 <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>에 있습니다.</p>
 
             <div class="docs-pager">
               <a class="button secondary" href="troubleshooting">← 문제 해결</a>
-              <a class="button primary" href="https://github.com/seolcu/hostveil">GitHub 저장소 →</a>
+              <a class="button primary" href="changelog">변경 이력 →</a>
             </div>
           </article>
         </main>

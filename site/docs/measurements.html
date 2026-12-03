@@ -17,6 +17,8 @@
     <meta property="og:image:alt" content="The Hostveil mark and name above the line: Security hardening for self-hosted Linux servers.">
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
+    <meta property="og:locale" content="en_US">
+    <meta property="og:locale:alternate" content="ko_KR">
     <link rel="canonical" href="https://hostveil.seolcu.com/docs/measurements">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/docs/measurements">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/docs/measurements">
@@ -40,13 +42,12 @@
       // (they do not run this): the hreflang links above are what they read.
       (function () {
         try {
-          if (document.documentElement.lang !== "en") return;
           if (localStorage.getItem("hostveil.lang")) return;
           var prefs = navigator.languages || [navigator.language || ""];
           for (var i = 0; i < prefs.length; i++) {
             var tag = String(prefs[i]).toLowerCase();
             if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/ko/docs/measurements" + location.hash);
+              location.replace("/ko/docs/measurements" + location.search + location.hash);
               return;
             }
             if (tag.indexOf("en") === 0) return; // English first: stay
@@ -86,29 +87,30 @@
                    placeholder="Search the docs…" aria-label="Search documentation"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="Search results" hidden></ul>
           </form>
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="Getting started">
             <p>Getting started</p>
             <ul>
               <li><a href="./">Introduction</a></li>
               <li><a href="installation">Installation</a></li>
               <li><a href="quickstart">Quick start</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="Guide">
             <p>Guide</p>
             <ul>
               <li><a href="checks">What it checks</a></li>
               <li><a href="scoring">Scoring</a></li>
-              <li><a href="measurements" class="active">Measured results</a></li>
+              <li><a href="measurements" class="active" aria-current="page">Measured results</a></li>
               <li><a href="fixing">Fixing &amp; rollback</a></li>
               <li><a href="interfaces">Interfaces</a></li>
               <li><a href="ai">AI explanations</a></li>
               <li><a href="roadmap">Roadmap</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="Reference">
             <p>Reference</p>
             <ul>
               <li><a href="cli">CLI reference</a></li>
@@ -118,7 +120,7 @@
               <li><a href="contributing">Contributing</a></li>
               <li><a href="changelog" data-noindex>Changelog</a></li>
             </ul>
-          </div>
+          </nav>
         </aside>
 
         <main class="docs-content" id="main">
