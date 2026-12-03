@@ -54,7 +54,7 @@ func cmdDiagnostics(_ context.Context, args []string) int {
 	}
 
 	fmt.Print(bundle)
-	fmt.Printf("\nAttach this to a new issue at https://github.com/%s/issues/new if you're filing a bug report.\n", selfupdate.Repo)
+	fmt.Fprintf(os.Stderr, "\nAttach this to a new issue at https://github.com/%s/issues/new if you're filing a bug report.\n", selfupdate.Repo)
 	return 0
 }
 

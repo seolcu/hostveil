@@ -614,3 +614,54 @@ func TestRollbackIsRecordedAndNotRepeated(t *testing.T) {
 		t.Error("a forced second rollback was not refused")
 	}
 }
+
+func TestInvalidCheckpointIDsAndBlobsAreRejected(t *testing.T) {
+	dir := t.TempDir()
+	store := NewStore(dir)
+
+	// Place a sibling scans file and a decoy meta.json in the parent directory
+	// so traversal attempts would hit real files if allowed.
+	scansDir := filepath.Join(dir, "scans")
+	if err := os.MkdirAll(scansDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	sentinel := filepath.Join(scansDir, "keep.json")
+	if err := os.WriteFile(sentinel, []byte(`{"ok":true}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"id":".."}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, bad := range []string{"", ".", "..", "../scans", "a/b", `a\b`} {
+		if _, err := store.Get(bad); err == nil {
+			t.Errorf("Get(%q) succeeded, want error", bad)
+		}
+		if err := store.Discard(bad); err == nil {
+			t.Errorf("Discard(%q) succeeded, want error", bad)
+		}
+		if _, err := store.Save(Checkpoint{ID: bad, FindingID: "ssh.rootlogin"}, nil); err == nil {
+			t.Errorf("Save(%q) succeeded, want error", bad)
+		}
+		if _, err := store.SaveModes(Checkpoint{ID: bad, FindingID: "ssh.rootlogin"}, nil); err == nil {
+			t.Errorf("SaveModes(%q) succeeded, want error", bad)
+		}
+	}
+
+	if _, err := os.Stat(sentinel); err != nil {
+		t.Fatalf("Discard removed files outside checkpointsDir: %v", err)
+	}
+
+	for _, badBlob := range []string{".", "..", "../meta.json", "sub/blob", `sub\blob`} {
+		cp := Checkpoint{
+			ID: "20260101-000000.000-aaaaaaaa-12345678",
+			Files: []BackedFile{{
+				Path: "/etc/ssh/sshd_config",
+				Blob: badBlob,
+			}},
+		}
+		if err := validateCheckpoint(cp.ID, cp); err == nil {
+			t.Errorf("validateCheckpoint accepted blob %q", badBlob)
+		}
+	}
+}

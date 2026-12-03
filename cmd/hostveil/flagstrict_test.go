@@ -77,6 +77,7 @@ func TestFixAllRejectsSingleFindingFlags(t *testing.T) {
 		{"with a finding id", []string{"compose.ds018", "--all"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("HOSTVEIL_NO_SUDO", "1")
 			var code int
 			msg := captureStderr(t, func() {
 				code = cmdFix(context.Background(), tc.args)

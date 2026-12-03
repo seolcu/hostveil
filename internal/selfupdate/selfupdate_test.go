@@ -36,6 +36,24 @@ func TestTheOriginDecidesWhichToolActs(t *testing.T) {
 			want: OriginDeb,
 		},
 		{
+			name: "dpkg multi-arch owns it",
+			run:  checktest.New().Also("dpkg").Script("hostveil:amd64: /usr/bin/hostveil\n", "dpkg", "-S", "/usr/bin/hostveil"),
+			path: "/usr/bin/hostveil",
+			want: OriginDeb,
+		},
+		{
+			name: "another dpkg package owns a path containing hostveil",
+			run:  checktest.New().Also("dpkg").Script("otherpkg: /opt/hostveil/bin/hostveil\n", "dpkg", "-S", "/opt/hostveil/bin/hostveil"),
+			path: "/opt/hostveil/bin/hostveil",
+			want: OriginUnknown,
+		},
+		{
+			name: "dpkg package with hostveil prefix does not match",
+			run:  checktest.New().Also("dpkg").Script("hostveil-helper: /opt/bin/hostveil\n", "dpkg", "-S", "/opt/bin/hostveil"),
+			path: "/opt/bin/hostveil",
+			want: OriginUnknown,
+		},
+		{
 			name: "rpm owns it",
 			run:  checktest.New().Also("rpm").Script("hostveil-3.17.0-1.x86_64\n", "rpm", "-qf", "/usr/bin/hostveil"),
 			path: "/usr/bin/hostveil",

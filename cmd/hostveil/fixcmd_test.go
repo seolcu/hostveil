@@ -30,6 +30,7 @@ const exposedRedis = "services:\n  cache:\n    image: redis\n    ports:\n      -
 // directory for the duration of one test, and returns the compose path.
 func fixtureHost(t *testing.T) string {
 	t.Helper()
+	t.Setenv("HOSTVEIL_NO_SUDO", "1")
 	path := filepath.Join(t.TempDir(), "docker-compose.yml")
 	if err := os.WriteFile(path, []byte(exposedRedis), 0o600); err != nil {
 		t.Fatal(err)
@@ -67,6 +68,7 @@ func withStdin(t *testing.T, input string) {
 
 func runCmd(t *testing.T, fn func() int) (int, string) {
 	t.Helper()
+	t.Setenv("HOSTVEIL_NO_SUDO", "1")
 	var code int
 	out := captureStdout(t, func() { code = fn() })
 	return code, out

@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -113,5 +114,25 @@ func TestPathStillWinsOverTheAdminDirs(t *testing.T) {
 	}
 	if got != preferred {
 		t.Errorf("LookPath(%q) = %q, want the one on PATH at %q", name, got, preferred)
+	}
+}
+
+func TestRunExecutesAToolThatOnlyLivesInAnAdminDir(t *testing.T) {
+	const name = "hostveil-test-run-admin"
+	dir := t.TempDir()
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte("#!/bin/sh\nprintf 'from-admin'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	saved := adminDirs
+	adminDirs = []string{dir}
+	t.Cleanup(func() { adminDirs = saved })
+
+	out, err := DefaultRunner{}.Run(context.Background(), name)
+	if err != nil {
+		t.Fatalf("Run(%q) failed: %v", name, err)
+	}
+	if string(out) != "from-admin" {
+		t.Errorf("Run(%q) = %q, want %q", name, out, "from-admin")
 	}
 }

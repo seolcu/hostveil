@@ -111,9 +111,34 @@ func TestABatchReportsABrokenFixAsFailedNotSkipped(t *testing.T) {
 	if len(out.Skipped) != 0 {
 		t.Errorf("a fix that failed to build was reported as skipped: %v", out.Skipped)
 	}
-	if msg, ok := out.Failed[f.ID]; !ok {
-		t.Errorf("Failed does not mention %s: %+v", f.ID, out)
+	wantKey := f.ID + " (" + f.Service + ")"
+	if msg, ok := out.Failed[wantKey]; !ok {
+		t.Errorf("Failed does not mention %s: %+v", wantKey, out)
 	} else if !strings.Contains(msg, "port") {
 		t.Errorf("the failure does not carry the builder's reason: %q", msg)
+	}
+}
+
+func TestBatchFailedKeysDoNotCollideAcrossServices(t *testing.T) {
+	broken := fix.NewRegistry()
+	broken.Register("compose.ds018", func(f model.Finding) (fix.Fix, error) {
+		return fix.Fix{}, errors.New("broken for " + f.Service)
+	})
+	e := New(Config{Fixes: broken, Store: history.NewStore(t.TempDir())})
+
+	f1 := model.NewFinding("compose.ds018", "exposed", model.SeverityHigh, model.SourceCompose,
+		model.RemediationAuto, model.WithService("web"))
+	f2 := model.NewFinding("compose.ds018", "exposed", model.SeverityHigh, model.SourceCompose,
+		model.RemediationAuto, model.WithService("worker"))
+	out := e.ApplyBatch(context.Background(), []model.Finding{f1, f2})
+
+	if len(out.Failed) != 2 {
+		t.Fatalf("len(out.Failed) = %d, want 2: %+v", len(out.Failed), out.Failed)
+	}
+	if !strings.Contains(out.Failed["compose.ds018 (web)"], "web") {
+		t.Errorf("missing web failure: %+v", out.Failed)
+	}
+	if !strings.Contains(out.Failed["compose.ds018 (worker)"], "worker") {
+		t.Errorf("missing worker failure: %+v", out.Failed)
 	}
 }

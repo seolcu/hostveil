@@ -4,11 +4,24 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"strings"
 
 	"github.com/seolcu/hostveil/internal/ui/web"
 )
+
+func isLoopbackAddr(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
 
 func cmdServe(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
@@ -40,7 +53,7 @@ func cmdServe(ctx context.Context, args []string) int {
 	// hostname is refused. And it is not necessarily useless, because a
 	// port-forward still works: the browser says localhost either way, which
 	// is exactly how the Vagrant demo reaches it.
-	if !strings.HasPrefix(addr, "127.0.0.1") && !strings.HasPrefix(addr, "localhost") {
+	if !isLoopbackAddr(addr) {
 		fmt.Fprintf(os.Stderr,
 			"hostveil: bound to %s, but the dashboard still answers only requests addressed to localhost.\n"+
 				"That works through a port-forward (the browser sends localhost either way) and refuses\n"+

@@ -154,10 +154,17 @@ func DefaultDir() string {
 
 func (s *Store) checkpointsDir() string { return filepath.Join(s.dir, "checkpoints") }
 
+func validSegment(s string) bool {
+	return s != "" && s != "." && s != ".." && filepath.Base(s) == s && !strings.ContainsAny(s, `/\`)
+}
+
 // Save writes a checkpoint: the backup blobs plus a meta.json. backups
 // maps each original file path to its original bytes. The stored
 // Checkpoint (with resolved blob names) is returned.
 func (s *Store) Save(cp Checkpoint, backups map[string][]byte) (Checkpoint, error) {
+	if !validSegment(cp.ID) {
+		return Checkpoint{}, fmt.Errorf("invalid checkpoint id %q", cp.ID)
+	}
 	dir := filepath.Join(s.checkpointsDir(), cp.ID)
 	if err := os.MkdirAll(filepath.Join(dir, "files"), 0o700); err != nil {
 		return Checkpoint{}, err
@@ -206,8 +213,8 @@ func (s *Store) Save(cp Checkpoint, backups map[string][]byte) (Checkpoint, erro
 // The caller must be sure the host is unchanged. Nothing here can check that,
 // which is why this is not exported as anything more general than its one use.
 func (s *Store) Discard(id string) error {
-	if id == "" {
-		return errors.New("refusing to discard an empty checkpoint id")
+	if !validSegment(id) {
+		return fmt.Errorf("invalid checkpoint id %q", id)
 	}
 	return os.RemoveAll(filepath.Join(s.checkpointsDir(), id))
 }
@@ -227,7 +234,7 @@ func (s *Store) Discard(id string) error {
 //     call could not reach here with one today; the cost of being wrong about
 //     that is the entire recovery history.
 func discardUnfinished(dir, id string) {
-	if id == "" {
+	if !validSegment(id) {
 		return
 	}
 	if _, err := os.Stat(filepath.Join(dir, "meta.json")); err == nil {
@@ -428,6 +435,9 @@ func (s *Store) SaveCreations(cp Checkpoint, paths []string) (Checkpoint, error)
 // it as damaged later. Two copies of that is two chances for
 // the next edit to land in one of them.
 func (s *Store) saveBlobless(cp Checkpoint, files []BackedFile) (Checkpoint, error) {
+	if !validSegment(cp.ID) {
+		return Checkpoint{}, fmt.Errorf("invalid checkpoint id %q", cp.ID)
+	}
 	dir := filepath.Join(s.checkpointsDir(), cp.ID)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Checkpoint{}, err
@@ -530,7 +540,7 @@ func IsDamaged(err error) bool {
 
 // Get loads one checkpoint by ID.
 func (s *Store) Get(id string) (Checkpoint, error) {
-	if id == "" || id == "." || filepath.Base(id) != id || strings.ContainsAny(id, `/\\`) {
+	if !validSegment(id) {
 		return Checkpoint{}, fmt.Errorf("invalid checkpoint id %q", id)
 	}
 	// G304: the variable is a checkpoint ID, joined under the store's own
@@ -562,7 +572,7 @@ func validateCheckpoint(id string, cp Checkpoint) error {
 			return fmt.Errorf("checkpoint %s contains an invalid or duplicate path %q", id, bf.Path)
 		}
 		seen[bf.Path] = true
-		if bf.Blob != "" && (filepath.Base(bf.Blob) != bf.Blob || strings.ContainsAny(bf.Blob, `/\\`)) {
+		if bf.Blob != "" && !validSegment(bf.Blob) {
 			return fmt.Errorf("checkpoint %s contains an invalid blob name %q", id, bf.Blob)
 		}
 		if bf.Root != "" {

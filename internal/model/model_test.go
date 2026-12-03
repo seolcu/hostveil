@@ -82,6 +82,11 @@ func TestIncompleteDomains(t *testing.T) {
 			{Source: SourceCVE, State: ScanDegraded},
 			{Source: SourcePorts, State: ScanError},
 		}, 3},
+		"absent presence-gated domains excluded": {[]DomainResult{
+			{Source: SourceSSH, State: ScanDone},
+			{Source: SourceProxmox, State: ScanSkipped},
+			{Source: SourceKube, State: ScanSkipped},
+		}, 0},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if got := (Report{Domains: tc.domains}).IncompleteDomains(); got != tc.want {

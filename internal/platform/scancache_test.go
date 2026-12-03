@@ -202,3 +202,97 @@ func TestWaiterHonoursItsOwnCancellation(t *testing.T) {
 	}
 	close(r.release)
 }
+
+func TestScanCacheDistinguishesZeroArgsFromEmptyArg(t *testing.T) {
+	var seen []int
+	inner := funcRunner{run: func(_ context.Context, _ string, args ...string) ([]byte, error) {
+		seen = append(seen, len(args))
+		if len(args) == 0 {
+			return []byte("no-args"), nil
+		}
+		return []byte("empty-arg"), nil
+	}}
+	c := NewScanCache(inner)
+
+	a, err := c.Run(context.Background(), "cmd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := c.Run(context.Background(), "cmd", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(a) != "no-args" || string(b) != "empty-arg" || len(seen) != 2 {
+		t.Errorf("got (%q, %q) runs=%v, want distinct cached entries", a, b, seen)
+	}
+}
+
+func TestScanCacheDoesNotCacheCancelledCall(t *testing.T) {
+	var runs atomic.Int64
+	inner := funcRunner{run: func(ctx context.Context, _ string, _ ...string) ([]byte, error) {
+		if runs.Add(1) == 1 {
+			return nil, ctx.Err()
+		}
+		return []byte("ok"), nil
+	}}
+	c := NewScanCache(inner)
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := c.Run(cancelled, "docker", "ps"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("first call err = %v, want context.Canceled", err)
+	}
+	out, err := c.Run(context.Background(), "docker", "ps")
+	if err != nil || string(out) != "ok" {
+		t.Fatalf("second call = (%q, %v), want (\"ok\", nil)", out, err)
+	}
+	if runs.Load() != 2 {
+		t.Errorf("runs = %d, want 2", runs.Load())
+	}
+}
+
+func TestScanCacheUnblocksWaitersOnPanic(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	inner := funcRunner{run: func(_ context.Context, _ string, _ ...string) ([]byte, error) {
+		close(entered)
+		<-release
+		panic("boom")
+	}}
+	c := NewScanCache(inner)
+
+	panicked := make(chan any, 1)
+	go func() {
+		defer func() { panicked <- recover() }()
+		_, _ = c.Run(context.Background(), "docker", "ps")
+	}()
+	<-entered
+
+	waiterDone := make(chan struct{})
+	go func() {
+		_, _ = c.Run(context.Background(), "docker", "ps")
+		close(waiterDone)
+	}()
+	// Give the waiter a moment to join the in-flight call.
+	time.Sleep(10 * time.Millisecond)
+	close(release)
+
+	if r := <-panicked; r != "boom" {
+		t.Fatalf("expected panic boom, got %v", r)
+	}
+	select {
+	case <-waiterDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("waiter deadlocked after in-flight call panicked")
+	}
+}
+
+type funcRunner struct {
+	run func(ctx context.Context, name string, args ...string) ([]byte, error)
+}
+
+func (f funcRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	return f.run(ctx, name, args...)
+}
+
+func (f funcRunner) LookPath(name string) (string, error) { return "/usr/bin/" + name, nil }

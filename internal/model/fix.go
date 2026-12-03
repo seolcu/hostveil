@@ -132,7 +132,11 @@ func (o BatchOutcome) Summary() string {
 	if n := len(o.Failed); n > 0 {
 		fmt.Fprintf(&b, " · failed %d", n)
 	}
-	fmt.Fprintf(&b, ". New score: %d/100.", o.NewScore.Overall)
+	if o.NewScore.Applicable {
+		fmt.Fprintf(&b, ". New score: %d/100.", o.NewScore.Overall)
+	} else {
+		b.WriteString(". New score: N/A.")
+	}
 	// Said after the score, because it is the explanation for it. A batch of
 	// compose fixes leaves the number where it found it, and "applied 14, new
 	// score 61/100" with 61 unchanged reads as a tool that did nothing unless

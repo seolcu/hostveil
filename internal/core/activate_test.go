@@ -2,10 +2,12 @@ package core
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
 	"slices"
 	"testing"
 
+	"github.com/seolcu/hostveil/internal/check/checktest"
 	"github.com/seolcu/hostveil/internal/fix"
 	"github.com/seolcu/hostveil/internal/history"
 	"github.com/seolcu/hostveil/internal/model"
@@ -99,5 +101,58 @@ func TestMergeKeepsOtherCommandsAsTheyAre(t *testing.T) {
 		[]string{"k1", "k2"})
 	if len(merged) != 2 || len(byCmd) != 2 || !slices.Equal(svcs, []string{"a/web"}) {
 		t.Fatalf("merged %v byCmd %v services %v", merged, byCmd, svcs)
+	}
+}
+
+func TestActivateRequiresAllCommandsOfAFindingToSucceed(t *testing.T) {
+	dir := t.TempDir()
+	reg := fix.NewRegistry()
+	reg.Register("compose.two", func(model.Finding) (fix.Fix, error) {
+		return fix.Fix{Label: "edit", Kind: model.RemediationAuto, Actions: []fix.Action{{
+			Label: "edit", Benefit: "b", Kind: fix.ActionEdit, CreateIfMissing: true,
+			Path:          filepath.Join(dir, "cfg"),
+			Transform:     func([]byte) ([]byte, error) { return []byte("x\n"), nil },
+			TakesEffectOn: "recreate",
+			Activate: [][]string{
+				{"cmd-ok", "arg"},
+				{"cmd-fail", "arg"},
+			},
+		}}}, nil
+	})
+	runner := checktest.New().
+		Script("ok", "cmd-ok", "arg").
+		Fail(errors.New("boom"), "cmd-fail", "arg")
+	e := New(Config{Fixes: reg, Store: history.NewStore(t.TempDir()), Runner: runner})
+	f := model.NewFinding("compose.two", "t", model.SeverityMedium, model.SourceCompose, model.RemediationAuto, model.WithService("app"))
+	e.state.replace(model.Report{Findings: []model.Finding{f}}, model.Delta{})
+
+	out := e.ApplyBatch(context.Background(), []model.Finding{f})
+	if len(out.Pending) != 1 {
+		t.Fatalf("expected 1 pending fix, got %+v", out)
+	}
+	res := e.Activate(context.Background())
+	if res.InForce != 0 {
+		t.Errorf("InForce = %d, want 0 when second activation command failed", res.InForce)
+	}
+	cur, _ := e.Current()
+	if !cur.Findings[0].Pending {
+		t.Error("finding must remain pending when any of its activation commands fails")
+	}
+}
+
+func TestProjectOfHandlesEdgePaths(t *testing.T) {
+	for _, tc := range []struct {
+		path string
+		want string
+	}{
+		{"/srv/web/docker-compose.yml", "web"},
+		{"/srv/web//docker-compose.yml", "web"},
+		{"docker-compose.yml", "compose"},
+		{"/docker-compose.yml", "compose"},
+	} {
+		got := projectOf([]string{"docker", "compose", "-f", tc.path, "up", "-d"})
+		if got != tc.want {
+			t.Errorf("projectOf(%q) = %q, want %q", tc.path, got, tc.want)
+		}
 	}
 }

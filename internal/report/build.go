@@ -57,10 +57,9 @@ func scoreSection(score model.ScoreBreakdown) Section {
 	}
 	if _, ok := score.Headroom(); ok {
 		sec.Paragraphs = append(sec.Paragraphs,
-			"\"After fixes\" is the score once every fix Hostveil currently offers - "+
-				"both the ones it can apply unattended and the ones it can only preview "+
-				"- has been applied. It is shown only where it would move the "+
-				"number.")
+			"\"After fixes\" is the score once every Auto fix Hostveil can apply "+
+				"unattended has been applied and is in force. It is shown only where "+
+				"it would move the number.")
 	}
 	return sec
 }

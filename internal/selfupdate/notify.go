@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,35 +82,63 @@ func (c Cache) Due(now time.Time) bool {
 // binary already is, or the binary is a development build whose version is not
 // a release at all and would compare unequal to everything forever.
 func (c Cache) Notice(current string) string {
-	if c.Latest == "" || SameVersion(current, c.Latest) || !looksLikeRelease(current) {
+	if !IsNewer(c.Latest, current) {
 		return ""
 	}
 	return fmt.Sprintf("Hostveil %s is available (this is %s). Run `hostveil update`.", c.Latest, current)
 }
 
-// looksLikeRelease keeps anything that is not a published version quiet.
-//
-// The default stamp is `v3-dev`, and telling its user that 3.17.0 is available
-// on every scan is noise about a state they chose. A distribution's own
-// `3.17.0-1` is rejected by the same rule and for a better reason: that binary
-// belongs to a packager, and its version is not one this project ever
-// published to compare against.
-//
-// The shape is checked, because anything unequal to
-// the latest release reads as out of date, and a version string this program
-// cannot recognise should not be the basis for telling somebody to run an
-// update.
-func looksLikeRelease(v string) bool {
-	v = strings.TrimPrefix(v, "v")
-	if v == "" || !strings.Contains(v, ".") {
+// IsNewer reports whether candidate is a strictly higher numeric version than
+// current. Unparseable versions (such as v3-dev or distro-suffixed builds)
+// return false so neither a notice nor an update recommends a downgrade or
+// guesses at a custom build stamp.
+func IsNewer(candidate, current string) bool {
+	cand, okC := parseSemver(candidate)
+	curr, okCur := parseSemver(current)
+	if !okC || !okCur {
 		return false
 	}
-	for _, r := range v {
-		if (r < '0' || r > '9') && r != '.' {
-			return false
+	for i := 0; i < len(cand) || i < len(curr); i++ {
+		var a, b int
+		if i < len(cand) {
+			a = cand[i]
+		}
+		if i < len(curr) {
+			b = curr[i]
+		}
+		if a != b {
+			return a > b
 		}
 	}
-	return true
+	return false
+}
+
+// parseSemver reads a dot-separated numeric version (with an optional leading
+// "v"), rejecting development stamps like "v3-dev" and packager builds like
+// "3.17.0-1".
+func parseSemver(v string) ([]int, bool) {
+	v = strings.TrimPrefix(v, "v")
+	if v == "" || !strings.Contains(v, ".") {
+		return nil, false
+	}
+	parts := strings.Split(v, ".")
+	nums := make([]int, len(parts))
+	for i, p := range parts {
+		if p == "" {
+			return nil, false
+		}
+		for _, r := range p {
+			if r < '0' || r > '9' {
+				return nil, false
+			}
+		}
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, false
+		}
+		nums[i] = n
+	}
+	return nums, true
 }
 
 // CheckInBackground refreshes the cache without making anything wait for it.

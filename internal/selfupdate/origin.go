@@ -42,14 +42,30 @@ func DetectOrigin(ctx context.Context, r platform.CommandRunner, path string) Or
 	return OriginUnknown
 }
 
-// ownedByDpkg asks dpkg whether it put the file there. Exit status alone is
-// the answer: `dpkg -S` exits non-zero for a path no package owns.
+// ownedByDpkg asks dpkg whether it put the file there. It matches the package
+// name before ": " so another package owning a path containing "hostveil" does
+// not match.
 func ownedByDpkg(ctx context.Context, r platform.CommandRunner, path string) bool {
 	if !platform.Has(r, "dpkg") {
 		return false
 	}
 	out, err := r.Run(ctx, "dpkg", "-S", path)
-	return err == nil && strings.Contains(string(out), "hostveil")
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		pkgs, _, ok := strings.Cut(line, ": ")
+		if !ok {
+			continue
+		}
+		for _, pkg := range strings.Split(pkgs, ",") {
+			pkg = strings.TrimSpace(pkg)
+			if pkg == "hostveil" || strings.HasPrefix(pkg, "hostveil:") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // ownedByRPM is the same question for rpm. `rpm -qf` prints "file ... is not

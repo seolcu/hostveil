@@ -81,3 +81,13 @@ func TestOversizedEntryIsAMiss(t *testing.T) {
 		t.Fatal("an entry over maxBytes must not be read back")
 	}
 }
+
+func TestPruneNegativeKeepDoesNotPanic(t *testing.T) {
+	dir := t.TempDir()
+	d := New(dir, -1, 1<<20)
+	d.Put(key(0), []byte("{}"))
+	d.Prune()
+	if _, ok := d.Get(key(0)); !ok {
+		t.Error("negative keep should not prune or panic")
+	}
+}

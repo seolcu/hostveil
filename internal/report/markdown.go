@@ -64,10 +64,18 @@ func writeMDTable(b *strings.Builder, t Table) {
 	b.WriteString("\n")
 }
 
+var mdCellReplacer = strings.NewReplacer(
+	"|", "\\|",
+	"\r\n", " ",
+	"\r", " ",
+	"\n", " ",
+	"\x1f", ", ",
+)
+
 func mdEscapeRow(row []string) []string {
 	out := make([]string, len(row))
 	for i, c := range row {
-		out[i] = strings.ReplaceAll(c, "|", "\\|")
+		out[i] = mdCellReplacer.Replace(c)
 	}
 	return out
 }
@@ -84,10 +92,10 @@ func writeMDFinding(b *strings.Builder, f FindingBlock) {
 	if f.Description != "" {
 		fmt.Fprintf(b, "**What this means.** %s\n\n", f.Description)
 	}
-	switch {
-	case f.HowToFix != "":
+	if f.HowToFix != "" {
 		fmt.Fprintf(b, "**How to fix it.** %s\n\n", f.HowToFix)
-	case f.WhyNoFix != "":
+	}
+	if f.WhyNoFix != "" {
 		fmt.Fprintf(b, "**Why Hostveil won't do this for you.** %s\n\n", f.WhyNoFix)
 	}
 	if f.FixBenefit != "" {

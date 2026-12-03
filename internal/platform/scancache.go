@@ -2,6 +2,7 @@ package platform
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -61,7 +62,7 @@ func NewScanCache(r CommandRunner) *ScanCache {
 // written to) and copying a multi-megabyte `docker inspect` result per
 // caller would give back the memory the sharing just saved.
 func (c *ScanCache) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	key := name + "\x00" + strings.Join(args, "\x00")
+	key := strconv.Itoa(len(args)) + "\x00" + name + "\x00" + strings.Join(args, "\x00")
 
 	c.mu.Lock()
 	if call, ok := c.calls[key]; ok {
@@ -82,8 +83,20 @@ func (c *ScanCache) Run(ctx context.Context, name string, args ...string) ([]byt
 	c.calls[key] = call
 	c.mu.Unlock()
 
+	completed := false
+	defer func() {
+		if !completed || ctx.Err() != nil {
+			c.mu.Lock()
+			if c.calls[key] == call {
+				delete(c.calls, key)
+			}
+			c.mu.Unlock()
+		}
+		close(call.done)
+	}()
+
 	call.out, call.err = c.inner.Run(ctx, name, args...)
-	close(call.done)
+	completed = true
 	return call.out, call.err
 }
 
@@ -105,8 +118,20 @@ func (c *ScanCache) LookPath(name string) (string, error) {
 	c.calls[key] = call
 	c.mu.Unlock()
 
+	completed := false
+	defer func() {
+		if !completed {
+			c.mu.Lock()
+			if c.calls[key] == call {
+				delete(c.calls, key)
+			}
+			c.mu.Unlock()
+		}
+		close(call.done)
+	}()
+
 	path, err := c.inner.LookPath(name)
 	call.out, call.err = []byte(path), err
-	close(call.done)
+	completed = true
 	return path, err
 }

@@ -6,8 +6,10 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/url"
 	"os"
@@ -18,16 +20,31 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/seolcu/hostveil/internal/platform"
 )
+
+// maxGzipDecompress bounds the uncompressed bytes read from a single .gz
+// artifact so a crafted compressed log cannot exhaust memory.
+const maxGzipDecompress = 64 << 20
 
 // bundle is a collected directory opened for analysis.
 type bundle struct {
-	dir string
-	m   Manifest
+	dir     string
+	realDir string
+	m       Manifest
 }
 
 func openBundle(dir string) (*bundle, error) {
-	b, err := os.ReadFile(filepath.Join(dir, "manifest.json")) //nolint:gosec // the bundle the operator named
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return nil, err
+	}
+	realDir, err := filepath.EvalSymlinks(absDir)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(filepath.Join(absDir, "manifest.json")) //nolint:gosec // the bundle the operator named
 	if err != nil {
 		return nil, err
 	}
@@ -35,7 +52,65 @@ func openBundle(dir string) (*bundle, error) {
 	if err := json.Unmarshal(b, &m); err != nil {
 		return nil, fmt.Errorf("manifest.json: %w", err)
 	}
-	return &bundle{dir: dir, m: m}, nil
+	bun := &bundle{dir: absDir, realDir: realDir, m: m}
+	for _, a := range m.Artifacts {
+		if _, err := bun.artifactPath(a.Path); err != nil {
+			return nil, fmt.Errorf("manifest.json: %w", err)
+		}
+	}
+	return bun, nil
+}
+
+func (b *bundle) artifactPath(rel string) (string, error) {
+	return validateArtifactPath(b.dir, b.realDir, rel)
+}
+
+func validateArtifactPath(absDir, realDir, rel string) (string, error) {
+	if rel == "" || filepath.IsAbs(rel) || strings.HasPrefix(rel, "/") || strings.Contains(rel, "\\") {
+		return "", fmt.Errorf("invalid artifact path %q", rel)
+	}
+	for _, seg := range strings.Split(rel, "/") {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("invalid artifact path %q", rel)
+		}
+	}
+	clean := filepath.Clean(rel)
+	if clean == "." || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("invalid artifact path %q", rel)
+	}
+	full := filepath.Join(absDir, clean)
+	r, err := filepath.Rel(absDir, full)
+	if err != nil || r == "." || r == ".." || strings.HasPrefix(r, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("artifact path %q escapes bundle directory", rel)
+	}
+	cur := full
+	for {
+		_, lerr := os.Lstat(cur)
+		if lerr == nil {
+			eval, err := filepath.EvalSymlinks(cur)
+			if err != nil {
+				return "", fmt.Errorf("artifact path %q cannot be resolved: %w", rel, err)
+			}
+			er, err := filepath.Rel(realDir, eval)
+			escaped := err != nil || er == ".." || strings.HasPrefix(er, ".."+string(filepath.Separator))
+			if cur == full && er == "." {
+				escaped = true
+			}
+			if escaped {
+				return "", fmt.Errorf("artifact path %q resolves outside bundle directory", rel)
+			}
+			break
+		}
+		if !errors.Is(lerr, fs.ErrNotExist) {
+			return "", fmt.Errorf("artifact path %q: %w", rel, lerr)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur || parent == absDir {
+			break
+		}
+		cur = parent
+	}
+	return full, nil
 }
 
 // all returns every artifact with this logical name, oldest log first when
@@ -51,7 +126,12 @@ func (b *bundle) all(name string) []Artifact {
 			out = append(out, a)
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool { return rotation(out[i].Source) > rotation(out[j].Source) })
+	sort.SliceStable(out, func(i, j int) bool {
+		if rotation(out[i].Source) != rotation(out[j].Source) {
+			return rotation(out[i].Source) > rotation(out[j].Source)
+		}
+		return out[i].Path < out[j].Path
+	})
 	return out
 }
 
@@ -75,7 +155,11 @@ func (b *bundle) one(name string) (Artifact, string, bool) {
 
 // text reads an artifact, decompressing a rotated .gz log.
 func (b *bundle) text(a Artifact) string {
-	data, err := os.ReadFile(filepath.Join(b.dir, a.Path))
+	full, err := b.artifactPath(a.Path)
+	if err != nil {
+		return ""
+	}
+	data, err := platform.ReadFileNoFollow(full, maxFileCopy)
 	if err != nil {
 		return ""
 	}
@@ -84,7 +168,8 @@ func (b *bundle) text(a Artifact) string {
 		if err != nil {
 			return ""
 		}
-		out, _ := io.ReadAll(io.LimitReader(zr, 4*maxFileCopy))
+		defer func() { _ = zr.Close() }()
+		out, _ := io.ReadAll(io.LimitReader(zr, maxGzipDecompress))
 		return string(out)
 	}
 	return string(data)
@@ -120,9 +205,23 @@ func Analyze(dir string) (*Result, *Manifest, error) {
 	an.gaps()
 
 	sort.SliceStable(an.res.Indicators, func(i, j int) bool {
-		return an.res.Indicators[i].Verdict.rank() < an.res.Indicators[j].Verdict.rank()
+		if an.res.Indicators[i].Verdict.rank() != an.res.Indicators[j].Verdict.rank() {
+			return an.res.Indicators[i].Verdict.rank() < an.res.Indicators[j].Verdict.rank()
+		}
+		if an.res.Indicators[i].ID != an.res.Indicators[j].ID {
+			return an.res.Indicators[i].ID < an.res.Indicators[j].ID
+		}
+		return an.res.Indicators[i].Detail < an.res.Indicators[j].Detail
 	})
-	sort.SliceStable(an.res.Timeline, func(i, j int) bool { return an.res.Timeline[i].Time.Before(an.res.Timeline[j].Time) })
+	sort.SliceStable(an.res.Timeline, func(i, j int) bool {
+		if !an.res.Timeline[i].Time.Equal(an.res.Timeline[j].Time) {
+			return an.res.Timeline[i].Time.Before(an.res.Timeline[j].Time)
+		}
+		if an.res.Timeline[i].Source != an.res.Timeline[j].Source {
+			return an.res.Timeline[i].Source < an.res.Timeline[j].Source
+		}
+		return an.res.Timeline[i].What < an.res.Timeline[j].What
+	})
 	return &an.res, &b.m, nil
 }
 
@@ -191,7 +290,7 @@ func loginShells(passwd string) map[string]bool {
 	out := map[string]bool{}
 	for _, l := range lines(passwd) {
 		f := strings.Split(l, ":")
-		if len(f) >= 7 && !strings.HasSuffix(f[6], "nologin") && !strings.HasSuffix(f[6], "false") {
+		if len(f) >= 7 && !platform.IsNonLoginShell(f[6]) {
 			out[f[0]] = true
 		}
 	}
@@ -286,6 +385,7 @@ func (an *analysis) ssh() {
 	}
 	failed := map[string]*source{}
 	total := 0
+	afterGuessing := 0
 	var firstFail, lastFail time.Time
 	keys := an.authorizedFingerprints()
 
@@ -318,6 +418,7 @@ func (an *analysis) ssh() {
 		an.event(l.t, "ssh", fmt.Sprintf("login accepted: %s by %s from %s", user, method, ip), l.art.Path)
 		ev := Evidence{Artifact: l.art.Path, Line: l.line, Text: l.text}
 		if s := failed[ip]; s != nil && s.fails >= 5 {
+			afterGuessing++
 			an.add(Indicator{ID: "login.after-guessing", Verdict: Compromise,
 				Title:  "A login succeeded from an address that had been guessing passwords",
 				Detail: fmt.Sprintf("%s logged in as %s from %s after %d failed attempts from the same address. That is what a successful brute force looks like.", method, user, ip, s.fails),
@@ -343,16 +444,26 @@ func (an *analysis) ssh() {
 		for ip := range failed {
 			top = append(top, ip)
 		}
-		sort.Slice(top, func(i, j int) bool { return failed[top[i]].fails > failed[top[j]].fails })
+		sort.Slice(top, func(i, j int) bool {
+			if failed[top[i]].fails != failed[top[j]].fails {
+				return failed[top[i]].fails > failed[top[j]].fails
+			}
+			return top[i] < top[j]
+		})
 		var ev []Evidence
 		for _, ip := range top[:min(3, len(top))] {
 			ev = append(ev, failed[ip].ev[0])
 		}
+		detail := fmt.Sprintf("%d failed SSH logins from %d addresses, none followed by a success from the same address. "+
+			"Every server reachable from the internet receives these; on its own it shows only that someone tried.", total, len(failed))
+		if afterGuessing > 0 {
+			detail = fmt.Sprintf("%d failed SSH logins from %d addresses; %d login(s) later succeeded from a guessing address (see login.after-guessing above).",
+				total, len(failed), afterGuessing)
+		}
 		an.add(Indicator{ID: "login.guessing", Verdict: Attempt,
-			Title: "SSH password guessing",
-			Detail: fmt.Sprintf("%d failed SSH logins from %d addresses, none followed by a success from the same address. "+
-				"Every server reachable from the internet receives these; on its own it shows only that someone tried.", total, len(failed)),
-			Count: total, First: firstFail, Last: lastFail, Evidence: ev})
+			Title:  "SSH password guessing",
+			Detail: detail,
+			Count:  total, First: firstFail, Last: lastFail, Evidence: ev})
 
 		// Nearly every failure from one address on the operator's own network
 		// means the guesses arrive through a proxy or a port forward. sshd
@@ -416,12 +527,16 @@ func (an *analysis) fail2ban() {
 			if m == nil {
 				continue
 			}
+			t := fail2banTime(line)
+			if !t.IsZero() && t.Before(an.since) {
+				continue
+			}
 			j := jails[m[1]]
 			if j == nil {
 				j = &jail{}
 				jails[m[1]] = j
 			}
-			if t := fail2banTime(line); !t.IsZero() {
+			if !t.IsZero() {
 				if first.IsZero() || t.Before(first) {
 					first = t
 				}
@@ -543,15 +658,23 @@ func (an *analysis) web() {
 	}
 
 	scanners, probes := 0, 0
-	var ev []Evidence
+	var scannerIPs []string
 	for ip, n := range errs {
 		if n >= 20 {
 			scanners++
 			probes += n
-			if len(ev) < 3 {
-				ev = append(ev, Evidence{Text: fmt.Sprintf("%s: %d client errors", ip, n)})
-			}
+			scannerIPs = append(scannerIPs, ip)
 		}
+	}
+	sort.Slice(scannerIPs, func(i, j int) bool {
+		if errs[scannerIPs[i]] != errs[scannerIPs[j]] {
+			return errs[scannerIPs[i]] > errs[scannerIPs[j]]
+		}
+		return scannerIPs[i] < scannerIPs[j]
+	})
+	var ev []Evidence
+	for _, ip := range scannerIPs[:min(3, len(scannerIPs))] {
+		ev = append(ev, Evidence{Text: fmt.Sprintf("%s: %d client errors", ip, errs[ip])})
 	}
 	if scanners > 0 {
 		an.add(Indicator{ID: "web.scanning", Verdict: Attempt,
@@ -584,7 +707,13 @@ func (an *analysis) web() {
 				"Applications do not keep code there; an uploaded webshell does.", len(uploads)),
 			Count: len(uploads), First: uploads[0].t, Last: uploads[len(uploads)-1].t, Evidence: ev})
 	}
-	for ip, hs := range exports {
+	exportIPs := make([]string, 0, len(exports))
+	for ip := range exports {
+		exportIPs = append(exportIPs, ip)
+	}
+	sort.Strings(exportIPs)
+	for _, ip := range exportIPs {
+		hs := exports[ip]
 		if len(hs) < 20 {
 			continue
 		}
@@ -648,7 +777,7 @@ func (an *analysis) processes() {
 // --- audit ---------------------------------------------------------------
 
 var (
-	auditSyscall = regexp.MustCompile(`type=SYSCALL msg=audit\((\d+)\.\d+:\d+\).* syscall=(?:59|execve|11) .*?\bsuccess=(\S+).*?\beuid=(\d+).*?\bcomm="([^"]*)" exe="([^"]*)".*?\bkey=(\S+)`)
+	auditSyscall = regexp.MustCompile(`type=SYSCALL msg=audit\((\d+)\.\d+:\d+\).* syscall=(?:59|221|execve|11) .*?\bsuccess=(\S+).*?\beuid=(\d+).*?\bcomm="([^"]*)" exe="([^"]*)".*?\bkey=(\S+)`)
 )
 
 func (an *analysis) audit() {

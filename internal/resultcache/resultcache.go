@@ -74,7 +74,7 @@ func (d *Dir) Put(key string, data []byte) {
 
 // Prune keeps the most recently used entries and removes the rest.
 func (d *Dir) Prune() {
-	if d == nil {
+	if d == nil || d.keep < 0 {
 		return
 	}
 	entries, err := os.ReadDir(d.path)

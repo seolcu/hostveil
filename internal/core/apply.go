@@ -182,7 +182,7 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 
 	// Before the backup, and long before the write: a fix that would produce
 	// a file the service refuses must not touch the host at all.
-	if err := e.runEditValidator(ctx, a, orig, next); err != nil {
+	if err := e.runEditValidator(ctx, a, orig, next, creating); err != nil {
 		return model.FixOutcome{}, err
 	}
 
@@ -230,7 +230,19 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 	}
 
 	mode := os.FileMode(0o644)
-	if fi, err := os.Stat(a.Path); err == nil {
+	var (
+		fi      os.FileInfo
+		statErr error
+	)
+	switch {
+	case a.SafeRoot != "":
+		fi, statErr = platform.StatBeneath(a.SafeRoot, a.Path)
+	case a.NoFollow:
+		fi, statErr = os.Lstat(a.Path)
+	default:
+		fi, statErr = os.Stat(a.Path)
+	}
+	if statErr == nil {
 		mode = fi.Mode().Perm()
 	}
 	// A file that may not exist may not have a directory either, and the two
@@ -255,6 +267,10 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		// is also in the finding, the preview and the checkpoint.
 		//nolint:gosec // G301: a config directory under /etc, readable
 		if err := os.MkdirAll(filepath.Dir(a.Path), 0o755); err != nil {
+			if rmErr := e.store.Discard(saved.ID); rmErr != nil {
+				return model.FixOutcome{}, fmt.Errorf("creating the directory for %s: %w, and the backup at %s could not be discarded: %v",
+					a.Path, err, saved.ID, rmErr)
+			}
 			return model.FixOutcome{}, fmt.Errorf("creating the directory for %s: %w", a.Path, err)
 		}
 	}
@@ -402,7 +418,7 @@ func (e *Engine) undoAfterFailedFollowUp(ctx context.Context, a fix.Action, id s
 //
 // Checking before the write means there is nothing to undo
 // when it fails: the live file was never touched.
-func (e *Engine) runEditValidator(ctx context.Context, a fix.Action, orig, next []byte) error {
+func (e *Engine) runEditValidator(ctx context.Context, a fix.Action, orig, next []byte, creating bool) error {
 	if len(a.VerifyCmd) == 0 {
 		return nil
 	}
@@ -432,7 +448,11 @@ func (e *Engine) runEditValidator(ctx context.Context, a fix.Action, orig, next 
 		return err
 	}
 
-	if err := run("before", orig); err != nil {
+	before := orig
+	if creating && len(before) == 0 && strings.EqualFold(filepath.Ext(a.Path), ".json") {
+		before = []byte("{}")
+	}
+	if err := run("before", before); err != nil {
 		// The validator rejects the file that is already in service, so it is
 		// not telling us anything about our edit.
 		return nil
@@ -490,27 +510,47 @@ func (e *Engine) applyMode(f model.Finding, fx fix.Fix, a fix.Action) (model.Fix
 		return model.FixOutcome{}, fmt.Errorf("backup failed, so the fix was not applied: %w", err)
 	}
 
-	for i, c := range changes {
+	changedCount := 0
+	for _, c := range changes {
 		// Through the descriptor: planModes vetted the type,
 		// but the file can be swapped for a symlink between the plan and this
 		// line, and os.Chmod would follow it.
-		var chmodErr error
-		if a.SafeRoot != "" {
-			chmodErr = platform.ChmodBeneath(a.SafeRoot, c.path, c.to)
-		} else {
-			chmodErr = platform.ChmodNoFollow(c.path, c.to)
+		var opErr error
+		changedThis := false
+		if c.from != c.to {
+			if a.SafeRoot != "" {
+				opErr = platform.ChmodBeneath(a.SafeRoot, c.path, c.to)
+			} else {
+				opErr = platform.ChmodNoFollow(c.path, c.to)
+			}
+			if opErr == nil {
+				changedThis = true
+			}
 		}
-		if chmodErr == nil && c.owner {
-			chmodErr = platform.ChownNoFollowPath(c.path, c.toUID, -1)
+		if opErr == nil && c.owner {
+			opErr = platform.ChownNoFollowPath(c.path, c.toUID, -1)
+			if opErr == nil {
+				changedThis = true
+			}
 		}
-		if chmodErr != nil {
+		if changedThis {
+			changedCount++
+		}
+		if opErr != nil {
+			if changedCount == 0 {
+				if rmErr := e.store.Discard(saved.ID); rmErr != nil {
+					return model.FixOutcome{}, fmt.Errorf("%w, and the backup at %s could not be discarded: %v",
+						opErr, saved.ID, rmErr)
+				}
+				return model.FixOutcome{}, opErr
+			}
 			// The checkpoint is already on disk and covers every path in the
 			// plan, so the ones that did change can still be rolled back.
 			// Naming how far it got is the part that was missing: the outcome
 			// said only "failed", while some files really had been tightened.
 			return model.FixOutcome{}, fmt.Errorf(
 				"%w; %d of %d paths were already changed; undo them with `hostveil rollback %s`",
-				chmodErr, i, len(changes), saved.ID)
+				opErr, changedCount, len(changes), saved.ID)
 		}
 	}
 	return model.FixOutcome{Diff: summary, CheckpointID: saved.ID}, nil

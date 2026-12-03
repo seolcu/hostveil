@@ -156,3 +156,41 @@ func TestEvidenceListDeltaIsNotCVESpecific(t *testing.T) {
 		t.Errorf("added = %v, want [backup]", added)
 	}
 }
+
+func TestComputeDeltaExcludesDomainsThatDidNotRun(t *testing.T) {
+	f := NewFinding("ssh.rootlogin", "root", SeverityHigh, SourceSSH, RemediationReview)
+	prev := Report{
+		Findings: []Finding{f},
+		Domains:  []DomainResult{{Source: SourceSSH, State: ScanDone}},
+	}
+	curr := Report{
+		Findings: nil,
+		Domains:  []DomainResult{{Source: SourceSSH, State: ScanError}},
+	}
+	d := ComputeDelta(prev, curr)
+	if len(d.Resolved) != 0 {
+		t.Errorf("errored domain falsely reported %d resolved findings", len(d.Resolved))
+	}
+}
+
+func TestPointsLeftPendingResolvesConsequences(t *testing.T) {
+	root := NewFinding("compose.ds018", "exposed", SeverityHigh, SourceCompose, RemediationAuto, WithService("db"))
+	root.Fixed = true
+	root.Pending = true
+	consequence := NewFinding("ports.exposed-service", "port", SeverityHigh, SourcePorts, RemediationManual, WithService("db"))
+	consequence.ResolvedBy = []string{root.Key()}
+
+	states := map[Source]ScanState{
+		SourceCompose: ScanDone,
+		SourcePorts:   ScanDone,
+	}
+	score := ScoreReport([]Finding{root, consequence}, states)
+	if score.Left.Pending == 0 {
+		t.Fatalf("Left.Pending = 0, want > 0")
+	}
+	// Once root takes effect, consequence resolves too, so the score reaches 100.
+	if int(score.Overall)+int(score.Left.Pending) != 100 {
+		t.Errorf("Overall (%d) + Left.Pending (%d) = %d, want 100",
+			score.Overall, score.Left.Pending, int(score.Overall)+int(score.Left.Pending))
+	}
+}
