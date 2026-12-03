@@ -2,10 +2,9 @@
    docs.css so the overrides below land at equal specificity.
  *
  * Two jobs. It supplies one Hangul face, so Korean reads the same on every
- * machine rather than in whichever Korean font the reader's system happens to
- * fall back to. And it retunes the handful of measurements that were set for
- * Latin and do not transfer: tracking, leading, and where a line is allowed
- * to break.
+ * machine regardless of the system Korean fallback. And it retunes the
+ * handful of measurements that were set for Latin and do not transfer:
+ * tracking, leading, and where a line is allowed to break.
  *
  * The faces are subsets built by scripts/korean-subset.py and carry the site's
  * own syllables and nothing else; internal/docs/koreanfont_test.go fails the
@@ -14,7 +13,7 @@
 /* unicode-range is what keeps this off the English pages' bill and out of the
    Latin's way: a browser fetches a @font-face only when it has to draw a
    codepoint inside the range, so the system face still sets every Latin
-   letter, digit, dash and arrow on the page — including the ones inside a
+   letter, digit, dash and arrow on the page, including the ones inside a
    Korean sentence. The English pages do not link this file at all, which is a
    separate guard for the same thing: they contain three Hangul syllables (the
    한국어 switcher) and should not pull a font to draw them. */
@@ -38,13 +37,12 @@
 }
 
 :root {
-  /* One value for every tracked micro-label on the Korean pages, rather than a
-     Korean counterpart for each of the seven the Latin design uses. Those seven
-     are a distinction between widths of uppercase Latin; Hangul is square and
-     already carries its own sidebearings, so what it needs is a single small
-     opening — and a constant cannot go stale against a number it was never
-     derived from. TestKoreanTypographyRetracksEveryWideLabel is what keeps the
-     selector list below in step with styles.css and docs.css. */
+  /* One value for every tracked micro-label on the Korean pages. The seven
+     Latin values distinguish widths of uppercase Latin; Hangul is square and
+     already carries its own sidebearings, so it uses a single small opening
+     that stays independent of Latin adjustments.
+     TestKoreanTypographyRetracksEveryWideLabel keeps the selector list below
+     in step with styles.css and docs.css. */
   --track-ko-label: 0.02em;
   /* The Korean face first, ahead of the system one. On a Mac the system face
      would otherwise answer for Hangul itself, through its own cascade, and
@@ -54,17 +52,16 @@
 }
 
 body {
-  /* Korean prose wants more air between lines than Latin does, and it
-     wants to break between 어절 rather than mid-word: keep-all is the whole
-     reason a Korean page reads as typeset rather than as reflowed. It turns a
-     space-free run into one unbreakable word, so overflow-wrap is what stops a
-     long command or URL from pushing the layout sideways. */
+  /* Korean prose needs more air between lines than Latin does, and breaks
+     between 어절 with keep-all so words stay intact. Because keep-all treats
+     a space-free run as one unbreakable word, overflow-wrap stops a long
+     command or URL from pushing the layout sideways. */
   line-height: 1.72;
   word-break: keep-all;
   overflow-wrap: break-word;
 }
 
-/* Negative tracking is a Latin display trick — it closes the gaps that
+/* Negative tracking is a Latin display device: it closes the gaps that
    capitals leave. Hangul has no such gaps, and at -0.04em a 3rem headline sets
    its syllables touching. Enough is kept to hold the Latin in a mixed
    headline together. */
@@ -107,8 +104,8 @@ figcaption strong,
 }
 
 /* Uppercase is a Latin device and Hangul has no case, so on a Korean label
-   it only ever reaches the Latin inside it — "Hostveil이 다른 점" came out as
-   HOSTVEIL이 다른 점, the product name shouting in the middle of a quiet
+   it only ever reaches the Latin inside it: "Hostveil이 다른 점" came out as
+   HOSTVEIL이 다른 점, with the product name capitalized in the middle of a
    sentence. */
 .eyebrow,
 .card-kicker,

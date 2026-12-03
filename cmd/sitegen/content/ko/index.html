@@ -14,12 +14,12 @@
             <div class="score-card">
               <span>보안 점수</span>
               <strong>68/100</strong>
-              <small>수정할 때마다 점수가 즉시 오릅니다</small>
+              <small>수정이 반영되면 점수가 올라갑니다</small>
             </div>
             <div class="finding-list" aria-label="예시 발견 항목">
-              <div class="finding high"><span>High</span><strong>데이터베이스가 인터넷에 노출됨</strong><small>compose.ds018</small></div>
-              <div class="finding high"><span>High</span><strong>SSH가 root 로그인을 허용함</strong><small>ssh.rootlogin</small></div>
-              <div class="finding medium"><span>Medium</span><strong>자동 업데이트가 꺼져 있음</strong><small>updates.disabled</small></div>
+              <div class="finding high"><span>HIGH</span><strong>데이터베이스가 인터넷에 노출됨</strong><small>compose.ds018</small></div>
+              <div class="finding high"><span>HIGH</span><strong>SSH가 root 로그인을 허용함</strong><small>ssh.rootlogin</small></div>
+              <div class="finding medium"><span>MEDIUM</span><strong>자동 업데이트가 꺼져 있음</strong><small>updates.disabled</small></div>
             </div>
           </div>
         </div>
@@ -49,7 +49,7 @@
             <article class="feature-card">
               <span class="card-kicker">쉬운 설명</span>
               <h3>쉬운 말로 쓴 위험 설명</h3>
-              <p>발견 항목마다 그대로 두면 누가 무엇을 할 수 있는지와 고치는 방법을 설명합니다. 점검한 영역은 0–100 점수 하나로 합산합니다.</p>
+              <p>발견 항목마다 그대로 두면 누가 무엇을 할 수 있는지와 고치는 방법을 설명합니다. 점검한 영역은 가중 기하평균으로 0–100 점수 하나로 합칩니다.</p>
             </article>
             <article class="feature-card">
               <span class="card-kicker">안전한 수정</span>
@@ -108,7 +108,7 @@
             </figure>
             <figure class="screenshot-card" data-lightbox="web" role="button" tabindex="0" aria-label="웹 UI 스크린샷 확대">
               <img src="../assets/web.png" alt="Hostveil 웹 대시보드: 점수, 점검 범위 안내, 필터 칩, 스캔 개요" width="1500" height="760" loading="lazy">
-              <figcaption><strong>웹 UI</strong><span>Localhost 대시보드: 점수, 필터 가능한 발견 항목, 다중 선택 일괄 수정, 미리보기, 롤백.</span></figcaption>
+              <figcaption><strong>웹 UI</strong><span>localhost 대시보드: 점수와 영역별 축, 지난 스캔 이후의 변화, 필터 칩, 그리고 스캔을 읽어 주는 개요.</span></figcaption>
             </figure>
           </div>
         </div>
@@ -184,13 +184,13 @@
           <div class="section-heading">
             <p class="eyebrow">로드맵</p>
             <h2>점검 범위 확장 계획</h2>
-            <p>지금까지 점검 영역 네 개가 이름 붙은 릴리스로 나왔습니다. 다음 단계도 있고, 하지 않기로 정한 것도 있습니다.</p>
+            <p>3.1.0의 AI 에이전트 런타임부터 3.36.0의 포렌식 준비도까지 여덟 개 점검 영역이 이름 붙은 릴리스로 나왔습니다. 다음 단계도 있고, 하지 않기로 정한 것도 있습니다.</p>
           </div>
           <ol class="rt-track">
-            <li><span class="rt-version">3.1.0</span><span class="rt-label">AI 에이전트 런타임</span></li>
-            <li><span class="rt-version">3.6.0</span><span class="rt-label">커널 강화</span></li>
-            <li><span class="rt-version">3.8.0</span><span class="rt-label">Docker 데몬</span></li>
-            <li><span class="rt-version">3.9.0</span><span class="rt-label">서비스 강화</span></li>
+            <li><span class="rt-version">3.22.0</span><span class="rt-label">리버스 프록시</span></li>
+            <li><span class="rt-version">3.30.0</span><span class="rt-label">Proxmox VE 호스트</span></li>
+            <li><span class="rt-version">3.31.0</span><span class="rt-label">단일 노드 쿠버네티스</span></li>
+            <li><span class="rt-version">3.36.0</span><span class="rt-label">포렌식 준비도·triage</span></li>
             <li class="rt-more"><span class="rt-version">다음</span><span class="rt-label">에이전트 런타임과 리버스 프록시 확대, 배포판 커버리지 확대</span></li>
           </ol>
           <div class="button-row">
@@ -206,10 +206,10 @@
             <h2>스캔에서 롤백까지 네 단계</h2>
           </div>
           <ol class="flow-list">
-            <li><div class="flow-step-head"><span>01</span><strong>로컬에서 스캔</strong></div><p>리눅스 서버에서 <code>hostveil</code>을 실행하세요. Docker나 Trivy가 없으면 해당 영역을 건너뜁니다.</p></li>
+            <li><div class="flow-step-head"><span>01</span><strong>로컬에서 스캔</strong></div><p>리눅스 서버에서 <code>hostveil</code>을 실행합니다. Docker나 Trivy가 없으면 해당 영역을 건너뜁니다.</p></li>
             <li><div class="flow-step-head"><span>02</span><strong>이해하기</strong></div><p>발견 항목은 심각도순으로 정렬되며 무엇이·왜 문제인지 쉬운 말로 설명됩니다. 발견된 것이 없는 호스트는 ‘깨끗함’으로 표시됩니다.</p></li>
-            <li><div class="flow-step-head"><span>03</span><strong>수정 적용</strong></div><p>명백히 안전한 수정은 Auto로, 대안 중에서 골라야 할 때는 Review로 적용합니다. 직접 바꾸기보다 안내가 맞는 경우는 Manual로 남겨 둡니다.</p></li>
-            <li><div class="flow-step-head"><span>04</span><strong>언제든 롤백</strong></div><p>적용된 모든 수정은 먼저 백업되며 <code>hostveil rollback</code>으로<br>되돌릴 수 있습니다.</p></li>
+            <li><div class="flow-step-head"><span>03</span><strong>수정 적용</strong></div><p>무인 적용이 안전한 수정은 Auto로, 대안을 고르거나 경고를 확인해야 할 때는 Review로 적용합니다. 직접 바꾸어야 하는 경우는 안내와 함께 Manual로 남깁니다.</p></li>
+            <li><div class="flow-step-head"><span>04</span><strong>언제든 롤백</strong></div><p>적용된 모든 수정은 먼저 백업되며 <code>hostveil rollback</code>으로 되돌릴 수 있습니다.</p></li>
           </ol>
         </div>
       </section>
@@ -250,20 +250,20 @@ hostveil fix --all</code></pre>
           </div>
           <div class="faq-grid">
             <article>
-              <h3>데이터가 외부로 전송되나요?</h3>
-              <p>아니요. Hostveil은 로컬에서 실행됩니다. 선택적 AI<br>설명도 기본값은 로컬 컴퓨터에 있는 모델입니다.</p>
+              <h3>데이터가 외부로 전송됩니까?</h3>
+              <p>아닙니다. Hostveil은 로컬에서 실행됩니다. 선택적 AI 설명도 기본값은 로컬 컴퓨터에 있는 모델입니다.</p>
             </article>
             <article>
-              <h3>수정이 서버를 망가뜨리진 않나요?</h3>
-              <p>적용 전에 정확한 변경 내용을 확인하고, 원본은 먼저<br>백업되며, <code>hostveil rollback</code>으로 되돌립니다.</p>
+              <h3>수정이 서버를 망가뜨릴 수 있습니까?</h3>
+              <p>적용 전에 정확한 변경 내용을 확인하고, 원본은 먼저 백업되며, <code>hostveil rollback</code>으로 되돌립니다.</p>
             </article>
             <article>
-              <h3>수정에 절충점이 있으면 어떻게 되나요?</h3>
-              <p>그런 수정은 Review로 분류됩니다. Hostveil이<br>독립적인 대안을 보여 주고, 그중 하나를 직접 고르게 합니다.</p>
+              <h3>수정에 절충점이 있으면 어떻게 됩니까?</h3>
+              <p>그런 수정은 Review로 분류됩니다. Hostveil이 대안이나 깨질 수 있는 항목에 대한 경고를 보여 주고, 확인한 뒤에만 적용합니다.</p>
             </article>
             <article>
-              <h3>Docker나 Trivy가 필요한가요?</h3>
-              <p>아니요. SSH·방화벽·업데이트 점검은 네이티브로 실행됩니다. Docker와<br>Trivy 점검은 있으면 사용하고 없으면 건너뜁니다.</p>
+              <h3>Docker나 Trivy가 필요합니까?</h3>
+              <p>아닙니다. SSH·방화벽·업데이트 점검은 네이티브로 실행됩니다. Docker와 Trivy 점검은 있으면 사용하고 없으면 건너뜁니다.</p>
             </article>
           </div>
         </div>

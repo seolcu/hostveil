@@ -3,9 +3,8 @@
    Graphite neutrals with no hue of their own and one green. Green means one
    thing here, as it does in the product: the part that has been made safe.
    The dark values are the dashboard's default palette ("hostveil" in
-   internal/ui/theme), so the site and the product a reader installs from it
-   are one look rather than two; the light values are the same system turned
-   over for a page read in daylight.
+   internal/ui/theme), so the site and the product share one visual system;
+   the light values are the same system turned over for a page read in daylight.
 
    --accent is a fill (buttons, bars, the mark); --accent-ink is the same
    green darkened where it is set as small text, because a fill only has to
@@ -28,22 +27,22 @@
   --accent-fg: #ffffff;
   --accent-soft: rgba(31, 143, 78, 0.1);
   --signal: #157a43;
-  --danger: #d70015;
-  --orange: #c4560b;
-  --warning: #a86200;
+  --danger: #be0012;
+  --orange: #a84606;
+  --warning: #8f5200;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.06);
   --overlay: rgba(251, 251, 253, 0.86);
   --mark: url(assets/mark-light.svg);
   --radius: 18px;
   --max: 1080px;
-  /* Latin is the reader's own system face — San Francisco on an Apple
-     device, Segoe UI on Windows, whatever the desktop sets on Linux — which
-     is the plainest way to look native everywhere and costs no download.
+  /* Latin uses the reader's system face (San Francisco on Apple devices,
+     Segoe UI on Windows, the desktop default on Linux), which looks native
+     everywhere and costs no download.
 
      Hangul comes from the Korean faces further down, which site/korean.css
      claims with @font-face on the Korean pages only and restricts by
      unicode-range to the Hangul blocks, so Latin never reaches them. The
-     names are the ones an OS actually registers: "Noto Sans KR" is the Google
+     names match what each OS registers: "Noto Sans KR" is the Google
      Fonts name, and what a Linux distribution installs is "Noto Sans CJK KR".
 
      The monospace stack is for code and finding IDs only. It used to set the
@@ -146,6 +145,18 @@ pre,
   transform: translateY(0);
 }
 
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 /* ── header ─────────────────────────────────────────── */
 
 .site-header {
@@ -175,13 +186,13 @@ pre,
   font-size: 1.05rem;
 }
 
-/* The product's mark, not a second one drawn here in CSS.
+/* Uses the product mark directly.
    assets/mark.svg is byte-identical to the dashboard's, and a test holds
    them equal. The light scheme swaps in assets/mark-light.svg, which a
-   second test holds to the same geometry — a Bone sheet on a white page
-   would not be there at all.
-   url() resolves against the stylesheet rather than the page, so one
-   relative path works from the landing page and from /docs alike. */
+   second test holds to the same geometry: a Bone sheet on a white page
+   would not be visible at all.
+   url() resolves against the stylesheet, so one relative path works from
+   both the landing page and /docs. */
 .brand-mark {
   width: 1.4em;
   height: 1.4em;
@@ -311,8 +322,8 @@ h3 {
 
 .button.primary {
   color: var(--accent-fg);
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-ink);
+  border-color: var(--accent-ink);
 }
 
 .button.primary:hover,
@@ -393,7 +404,7 @@ pre {
   text-transform: uppercase;
 }
 
-/* One rule per severity the model declares — cmd/sitegen's
+/* One rule per severity the model declares: cmd/sitegen's
    TestTheLandingPageMockupNamesRealLevels pins these against it. The set
    used to be the four-level scale, so after the levels were renamed the
    hero's example findings rendered with no colour at all for a release. */
@@ -551,11 +562,10 @@ figcaption span {
   background: var(--bg-alt);
 }
 
-/* Ledger bar: a plain HTML/CSS comparison bar, not a canvas or SVG chart —
-   every number stays real text so it keeps matching the data-measured and
-   data-counted pinning tests. --pct is hand-set per bar against whichever
-   max the surrounding content states; it is never computed from another
-   value, so a chart's scale is always a deliberate choice, not a guess. */
+/* Ledger bar: a plain HTML/CSS comparison bar so every number stays real
+   text and keeps matching the data-measured and data-counted pinning tests.
+   --pct is hand-set per bar against whichever max the surrounding content
+   states and is never computed from another value. */
 .ledger-chart-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -595,7 +605,7 @@ figcaption span {
 }
 
 .ledger-bar-fill {
-  width: 0%;
+  width: var(--pct, 0%);
   height: 100%;
   border-radius: inherit;
   background: var(--accent);
@@ -617,7 +627,11 @@ figcaption span {
   background: var(--line-strong);
 }
 
-.ledger-bar.in-view .ledger-bar-fill {
+.ledger-bar.will-animate .ledger-bar-fill {
+  width: 0%;
+}
+
+.ledger-bar.will-animate.in-view .ledger-bar-fill {
   width: var(--pct, 0%);
 }
 
@@ -808,10 +822,9 @@ figcaption strong {
 }
 
 /* ── roadmap teaser: the homepage's compact cut of the docs/roadmap
-   timeline. Same idea, one axis instead of two — a line of shipped
-   releases ending in a hollow "more ahead" marker, because the full
-   next/exploring/not-planned breakdown belongs on its own page, not
-   competing with the pitch. ─────────────────────────────────────── */
+   timeline. Same idea on a single axis: a line of shipped releases ending
+   in a hollow "more ahead" marker, while the full next/exploring/not-planned
+   breakdown lives on its own page. ─────────────────────────────────── */
 
 .rt-track {
   position: relative;
@@ -889,6 +902,10 @@ figcaption strong {
   .stats-grid div:nth-child(3) {
     border-left: 0;
   }
+
+  .stats-grid div:nth-child(n+3) {
+    border-top: 1px solid var(--line);
+  }
 }
 
 @media (max-width: 760px) {
@@ -932,12 +949,17 @@ figcaption strong {
   .stats-grid div,
   .stats-grid div + div {
     border-left: 0;
+    border-top: 0;
     border-bottom: 1px solid var(--line);
     padding-inline: 0;
   }
 
   .stats-grid div:last-child {
     border-bottom: 0;
+  }
+
+  .rt-track::before {
+    display: none;
   }
 
   .rt-track li {
@@ -1036,6 +1058,30 @@ figcaption strong {
   display: flex;
   flex-direction: column;
   align-items: center;
+  cursor: default;
+}
+
+.lightbox-close {
+  align-self: flex-end;
+  margin-bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--panel);
+  color: var(--text);
+  font: 500 1.25rem/1 var(--font-body);
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.lightbox-close:hover,
+.lightbox-close:focus-visible {
+  background: var(--panel-strong);
+  border-color: var(--text);
 }
 
 .lightbox-content img {

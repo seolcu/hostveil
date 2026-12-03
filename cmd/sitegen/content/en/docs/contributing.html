@@ -7,7 +7,7 @@
 cd hostveil
 go build ./cmd/hostveil     # produces ./hostveil
 go test ./...</code></pre></div>
-            <p>Before opening a PR, run the full suite CI runs: <code>go build ./...</code>, <code>go vet</code>, <code>gofmt -l .</code>, <code>go mod tidy</code>, and <code>go test -race ./...</code>. The exact commands and the pinned Go version are in <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>.</p>
+            <p>Before opening a PR, run <code>scripts/gate.sh</code> (the full CI gate, step by step: formatting, build, vet, lint, tidy, tests with <code>-race</code>, and cross-compile; pass <code>-fast</code> to skip race and cross-compile while iterating). The pinned Go version and developer setup are in <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>.</p>
             <div class="callout">
               <span class="callout-label">Linux tool, portable tests</span>
               <p>Hostveil <strong>builds and its tests pass on any OS</strong>, but running the binary meaningfully needs Linux with the relevant tools present. Use the demo VM, and keep it off your own machine.</p>
@@ -46,5 +46,5 @@ go test ./...</code></pre></div>
 
             <div class="docs-pager">
               <a class="button secondary" href="troubleshooting">← Troubleshooting</a>
-              <a class="button primary" href="https://github.com/seolcu/hostveil">GitHub repository →</a>
+              <a class="button primary" href="changelog">Changelog →</a>
             </div>

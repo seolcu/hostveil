@@ -1,20 +1,20 @@
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">문서</a> / AI 설명</p>
             <h1>AI 설명</h1>
-            <p class="lead">Hostveil의 AI는 선택 사항이며, 조언 전용이고, 기본은 로컬입니다. 쉬운 말로 second opinion을 더해 줄 수 있지만, 절대 변경을 적용하지 않으며, AI 없이도 모든 기능이 그대로 동작합니다.</p>
+            <p class="lead">Hostveil의 AI는 선택 사항이며, 조언 전용이고, 기본은 로컬입니다. 쉬운 말로 참고 의견을 더해 줄 수 있지만, 절대 변경을 적용하지 않으며, AI 없이도 모든 기능이 그대로 동작합니다.</p>
 
             <h2>사용 방법</h2>
-            <p>발견 항목에 대한 조언성 설명을 얻으려면 <code>explain</code>에 <code>--ai</code>를 추가하세요:</p>
+            <p>발견 항목에 대한 조언성 설명을 얻으려면 <code>explain</code>에 <code>--ai</code>를 추가합니다.</p>
             <div class="command-box">
-              <button class="copy-btn" type="button" data-copy="hostveil explain ssh.rootlogin --ai">Copy</button>
+              <button class="copy-btn" type="button" data-copy="hostveil explain ssh.rootlogin --ai">복사</button>
               <pre><code>hostveil explain ssh.rootlogin --ai</code></pre>
             </div>
             <p>내장된 쉬운 말 설명은 항상 먼저 출력되며, <code>--ai</code>는 <em>AI 설명(조언)</em> 섹션을 뒤에 덧붙입니다. 모델에 연결할 수 없으면 Hostveil은 그 사실을 알리고 계속 진행합니다. AI를 사용할 수 없다고 해서 명령이 실패하는 일은 없습니다.</p>
-            <p>다른 인터페이스에서도 같은 설명을 한 번의 동작으로 볼 수 있습니다. 대시보드의 발견 항목 패널에는 <em>Explain with AI</em> 버튼이 있고, TUI의 상세 화면에서는 <code>e</code> 키가 응답합니다. 둘 다 CLI와 같은 방식으로 우아하게 동작이 줄어듭니다. 닿는 프로바이더가 없으면 한 줄 안내가 나옵니다.</p>
+            <p>다른 인터페이스에서도 같은 설명을 한 번의 동작으로 볼 수 있습니다. 대시보드의 발견 항목 패널은 프로바이더가 응답할 때 <em>AI로 설명</em> 버튼을 표시하며 응답하는 프로바이더가 없으면 버튼을 숨깁니다. TUI의 상세 화면에서는 <code>e</code> 키가 응답하며, 닿는 프로바이더가 없으면 오류 대신 한 줄 안내가 나옵니다.</p>
 
             <h2 id="context">이 호스트에 맞춰 Fix를 판단하기</h2>
             <p>Fix의 득실은 일반론입니다. <code>cve.outdated-image</code>의 재수신은 CVE 패치를 빨리 받고 싶은 셀프호스팅 서버에는 매력적이지만, 지금 안정적으로 돌아가는 서버에는 위험할 수 있습니다. 어느 쪽인지 Hostveil에게 알려주지 않으면 판단할 방법이 없습니다. <code>hostveil ai-context</code>는 이 호스트를 한 줄로 설명한 문구를 저장해 두고, 바꾸기 전까지 계속 씁니다.</p>
             <div class="command-box">
-              <button class="copy-btn" type="button" data-copy="hostveil ai-context &quot;개인 미디어 서버, 안정성보다 최신 보안 패치가 중요함&quot;">Copy</button>
+              <button class="copy-btn" type="button" data-copy="hostveil ai-context &quot;개인 미디어 서버, 안정성보다 최신 보안 패치가 중요함&quot;">복사</button>
               <pre><code>hostveil ai-context "개인 미디어 서버, 안정성보다 최신 보안 패치가 중요함"</code></pre>
             </div>
             <p>한 번 저장해 두면 <code>--ai</code>를 쓰는 모든 답변(<code>explain</code>, 대시보드 버튼, TUI의 <code>e</code>)이 이 문구를 자동으로 읽어, 그런 호스트를 염두에 둔 판단 문장으로 답을 마무리합니다. 인자 없이 <code>hostveil ai-context</code>를 실행하면 저장된 내용을 보여주고, <code>--clear</code>는 지웁니다.</p>
@@ -34,7 +34,7 @@
             </div>
 
             <h3>로컬에서 돌리는 Ollama</h3>
-            <p><a href="https://ollama.com">Ollama</a>를 설치하고 모델을 한 번 내려받으세요:</p>
+            <p><a href="https://ollama.com">Ollama</a>를 설치하고 모델을 한 번 내려받습니다.</p>
             <div class="code-block"><pre><code>ollama pull llama3.2
 hostveil explain ssh.rootlogin --ai</code></pre></div>
             <p>다른 로컬 모델을 사용하려면:</p>
@@ -56,7 +56,7 @@ hostveil explain ssh.rootlogin --ai</code></pre></div>
   HOSTVEIL_OPENAI_API_KEY=... \
   HOSTVEIL_OPENAI_MODEL=... \
   hostveil explain ssh.rootlogin --ai</code></pre></div>
-            <p>셸 프로필이나 systemd 유닛에 넣어 두면 그 호스트에서는 선택이 고정됩니다. 어느 프로바이더든 호스트를 벗어나면 인증 정보와 프롬프트도 함께 나갑니다. 그 프롬프트에 정확히 무엇이 담기는지는 아래 개인정보 항목을 보세요.</p>
+            <p>셸 프로필이나 systemd 유닛에 넣어 두면 그 호스트에서는 선택이 고정됩니다. 어느 프로바이더든 호스트를 벗어나면 인증 정보와 프롬프트도 함께 나갑니다. 그 프롬프트에 정확히 무엇이 담기는지는 아래 개인정보 항목을 참고합니다.</p>
 
             <h2>조언 전용이며, 설계상 비공개</h2>
             <div class="callout">
@@ -65,7 +65,7 @@ hostveil explain ssh.rootlogin --ai</code></pre></div>
             </div>
             <div class="callout warn">
               <span class="callout-label">개인정보 보호</span>
-              <p>모델에는 사람이 읽을 수 있는 필드만 전송됩니다. 발견 항목의 제목, 서비스, 설명, 수정 방법 텍스트, 그리고 그 Fix의 효능/부작용 요약입니다. 비밀 값, 포트, 파일 경로 같은 원본 증거 값은 <strong>절대</strong> 프롬프트에 포함되지 않으므로, 외부 프로바이더를 선택하더라도 민감한 세부 정보가 호스트 밖으로 나가지 않습니다. 호스트 설명을 저장해 두었다면(<code>hostveil ai-context</code>) 그 문구도 함께 전송됩니다. 애초에 그러라고 저장한 것이니, 문구를 쓸 때 이 점을 염두에 두세요. <code>anthropic</code>이나 <code>openai</code>를 쓰면 호스트를 벗어나는 것은 그렇게 줄인 프롬프트 자체이며, 설정한 API로 전송됩니다. 기본값인 <code>ollama</code>에서는 애초에 아무것도 나가지 않습니다.</p>
+              <p>모델에는 사람이 읽을 수 있는 필드만 전송됩니다. 발견 항목의 제목, 서비스, 설명, 수정 방법 텍스트, 그리고 그 Fix의 효능/부작용 요약입니다. 비밀 값, 포트, 파일 경로 같은 원본 증거 값은 <strong>절대</strong> 프롬프트에 포함되지 않으므로, 외부 프로바이더를 선택하더라도 민감한 세부 정보가 호스트 밖으로 나가지 않습니다. 호스트 설명을 저장해 두었다면(<code>hostveil ai-context</code>) 그 문구도 함께 전송됩니다. 애초에 그러라고 저장한 것이므로 문구를 쓸 때 이 점을 염두에 둡니다. <code>anthropic</code>이나 <code>openai</code>를 쓰면 호스트를 벗어나는 것은 그렇게 줄인 프롬프트 자체이며, 설정한 API로 전송됩니다. 기본값인 <code>ollama</code>에서는 애초에 아무것도 나가지 않습니다.</p>
             </div>
 
             <div class="docs-pager">

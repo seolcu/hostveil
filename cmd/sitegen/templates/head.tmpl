@@ -13,8 +13,10 @@
     <meta property="og:type" content="{{.OGType}}">
     <meta property="og:url" content="{{.Canonical}}">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
+{{- if and .OGImageW .OGImageH}}
     <meta property="og:image:width" content="{{.OGImageW}}">
     <meta property="og:image:height" content="{{.OGImageH}}">
+{{- end}}
     <meta property="og:image:alt" content="{{.OGImageAlt}}">
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
@@ -22,7 +24,7 @@
     <link rel="alternate" hreflang="en" href="{{.HrefEn}}">
     <link rel="alternate" hreflang="ko" href="{{.HrefKo}}">
     <link rel="alternate" hreflang="x-default" href="{{.HrefEn}}">
-{{.AssetLinks}}    <script>
+{{.AssetLinks}}{{if eq .Lang "en"}}    <script>
       // Send a Korean-speaking reader to the Korean page, once.
       //
       // GitHub Pages serves files with no content negotiation, so the only place
@@ -36,13 +38,12 @@
       // (they do not run this): the hreflang links above are what they read.
       (function () {
         try {
-          if (document.documentElement.lang !== "en") return;
           if (localStorage.getItem("hostveil.lang")) return;
           var prefs = navigator.languages || [navigator.language || ""];
           for (var i = 0; i < prefs.length; i++) {
             var tag = String(prefs[i]).toLowerCase();
             if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("{{.LangHref}}" + location.hash);
+              location.replace("{{.LangHref}}" + location.search + location.hash);
               return;
             }
             if (tag.indexOf("en") === 0) return; // English first: stay
@@ -50,5 +51,5 @@
         } catch (e) { /* private mode, no storage: the English page is fine */ }
       })();
     </script>
-  </head>
+{{end}}  </head>
 {{- end}}

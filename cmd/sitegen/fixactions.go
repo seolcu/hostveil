@@ -226,9 +226,9 @@ func renderAction(a fix.Action, labelSuffix string) (string, error) {
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "              <p lang=\"en\">%s%s</p>\n", inline(a.Label), labelSuffix)
-	fmt.Fprintf(&b, "              <p class=\"fix-benefit\" lang=\"en\">✓ %s</p>\n", inline(a.Benefit))
+	fmt.Fprintf(&b, "              <p class=\"fix-benefit\" lang=\"en\"><span aria-hidden=\"true\">✓</span> %s</p>\n", inline(a.Benefit))
 	if a.Warning != "" {
-		fmt.Fprintf(&b, "              <p class=\"fix-warning\" lang=\"en\">⚠ %s</p>\n", inline(a.Warning))
+		fmt.Fprintf(&b, "              <p class=\"fix-warning\" lang=\"en\"><span aria-hidden=\"true\">⚠</span> %s</p>\n", inline(a.Warning))
 	}
 	return b.String(), nil
 }

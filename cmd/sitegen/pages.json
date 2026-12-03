@@ -28,9 +28,9 @@
       },
       "ko": {
         "title": "Hostveil 문서; 셀프호스팅 리눅스를 위한 보안 강화",
-        "description": "Hostveil 공식 문서: 설치하고, 스캔을 실행하고, 발견 항목을 이해하고, 미리보기·백업·한 번의 명령 롤백으로 안전하게 고치세요.",
+        "description": "Hostveil 공식 문서: 설치하고, 스캔을 실행하고, 발견 항목을 이해하고, 미리보기·백업·한 번의 명령 롤백으로 안전하게 고칩니다.",
         "ogTitle": "Hostveil 문서",
-        "ogDescription": "셀프호스팅 리눅스 서버의 잘못된 보안 설정을 설치·스캔·이해하고 안전하게 고치세요.",
+        "ogDescription": "셀프호스팅 리눅스 서버의 잘못된 보안 설정을 설치·스캔·이해하고 안전하게 고칩니다.",
         "nav": "소개"
       }
     },
@@ -47,9 +47,9 @@
       },
       "ko": {
         "title": "설치; Hostveil 문서",
-        "description": "명령 한 줄, .deb·.rpm, 또는 go install로 Hostveil을 설치하고, 내려받은 것을 릴리스의 체크섬과 서명된 빌드 프로버넌스로 확인하세요.",
+        "description": "명령 한 줄, .deb·.rpm, 또는 go install로 Hostveil을 설치하고, 내려받은 파일을 릴리스 체크섬과 서명된 빌드 프로버넌스로 확인합니다.",
         "ogTitle": "설치; Hostveil 문서",
-        "ogDescription": "한 줄 명령으로 Hostveil을 설치하거나 소스에서 빌드하세요. 선택적인 Docker, Trivy, Ollama 연동.",
+        "ogDescription": "한 줄 명령으로 Hostveil을 설치하거나 소스에서 빌드합니다. 선택적인 Docker, Trivy, Ollama 연동을 지원합니다.",
         "nav": "설치"
       }
     },
@@ -66,7 +66,7 @@
       },
       "ko": {
         "title": "빠른 시작; Hostveil 문서",
-        "description": "서버를 스캔하고, 발견 항목을 이해하고, 미리보기와 백업으로 수정을 적용한 뒤 되돌리세요. Hostveil의 전체 흐름을 몇 분 만에 익힙니다.",
+        "description": "서버를 스캔하고, 발견 항목을 이해하고, 미리보기와 백업으로 수정을 적용한 뒤 되돌립니다. Hostveil의 전체 흐름을 몇 분 만에 익힙니다.",
         "ogTitle": "빠른 시작; Hostveil 문서",
         "ogDescription": "스캔, 이해, 적용, 롤백. Hostveil의 전체 흐름을 몇 분 만에 익힙니다.",
         "nav": "빠른 시작"
@@ -78,16 +78,16 @@
       "ogType": "article",
       "en": {
         "title": "What it checks; Hostveil docs",
-        "description": "Hostveil's coverage: Docker/Compose, SSH, firewall, auto-updates, exposed services, accounts, file permissions, and optional image CVEs, with the finding IDs, severities, and how the 0–100 score is built.",
+        "description": "All 16 domains Hostveil audits (Docker/Compose, SSH, firewall, auto-updates, ports, accounts, file permissions, AI agents, sysctl, Docker daemon, systemd, reverse proxy, Proxmox VE, Kubernetes, forensic readiness, and CVEs), with finding IDs, severities, and the 0–100 score.",
         "ogTitle": "What it checks; Hostveil docs",
-        "ogDescription": "Docker/Compose, SSH, firewall, auto-updates, exposed services, accounts, file permissions, and optional image CVEs, with finding IDs, severities, and the score model.",
+        "ogDescription": "All 16 domains Hostveil audits, with every finding ID, severity, fix kind, and the 0–100 score model.",
         "nav": "What it checks"
       },
       "ko": {
         "title": "점검 항목; Hostveil 문서",
-        "description": "Hostveil의 점검 범위: Docker/Compose, SSH, 방화벽, 자동 업데이트, 노출된 서비스, 계정, 파일 권한, 선택적 이미지 CVE. 발견 항목 ID, 심각도, 0–100 점수가 만들어지는 방식까지 다룹니다.",
+        "description": "Hostveil이 점검하는 16개 영역(Docker/Compose, SSH, 방화벽, 자동 업데이트, 노출된 서비스, 계정, 파일 권한, AI 에이전트, 커널, Docker 데몬, 서비스, 리버스 프록시, Proxmox VE, 쿠버네티스, 포렌식 준비도, CVE)과 발견 항목 ID, 심각도, 0–100 점수 모델을 정리합니다.",
         "ogTitle": "점검 항목; Hostveil 문서",
-        "ogDescription": "Docker/Compose, SSH, 방화벽, 자동 업데이트, 노출된 서비스, 계정, 파일 권한, 선택적 이미지 CVE와 발견 항목 ID, 심각도, 점수 모델.",
+        "ogDescription": "Hostveil이 점검하는 16개 영역과 발견 항목 ID, 심각도, 수정 종류, 0–100 점수 모델.",
         "nav": "점검 항목"
       }
     },
@@ -182,7 +182,7 @@
         "title": "AI 설명; Hostveil 문서",
         "description": "Hostveil의 선택적·조언 전용 AI: 기본값은 로컬 Ollama이며, 절대 변경을 적용하지 않고, 사람이 읽을 수 있는 필드만 전송합니다. 원본 비밀 값이나 경로는 절대 보내지 않습니다.",
         "ogTitle": "AI 설명; Hostveil 문서",
-        "ogDescription": "explain --ai로 얻는 선택적·조언 전용·로컬 우선 AI second opinion.",
+        "ogDescription": "explain --ai로 얻는 선택적·조언 전용·로컬 우선 AI 참고 의견.",
         "nav": "AI 설명"
       }
     },
@@ -211,16 +211,16 @@
       "ogType": "article",
       "en": {
         "title": "CLI reference; Hostveil docs",
-        "description": "Complete Hostveil command-line reference: scan, fix, rollback, history, explain, serve, and tui, with every flag, default, and exit code.",
+        "description": "Complete Hostveil command-line reference: scan, fix, rollback, history, triage, diagnostics, explain, export, ai-context, serve, tui, update, and uninstall, with every flag, default, and exit code.",
         "ogTitle": "CLI reference; Hostveil docs",
-        "ogDescription": "Every Hostveil subcommand and flag: scan, fix, rollback, history, explain, serve, tui.",
+        "ogDescription": "Every Hostveil subcommand, flag, default, and exit code: scan, fix, rollback, history, triage, diagnostics, explain, export, serve, tui, update, uninstall.",
         "nav": "CLI reference"
       },
       "ko": {
         "title": "CLI 레퍼런스; Hostveil 문서",
-        "description": "Hostveil 명령줄 완전 레퍼런스: scan, fix, rollback, history, explain, serve, tui의 모든 플래그, 기본값, 종료 코드.",
+        "description": "Hostveil 명령줄 완전 레퍼런스: scan, fix, rollback, history, triage, diagnostics, explain, export, ai-context, serve, tui, update, uninstall의 모든 플래그, 기본값, 종료 코드.",
         "ogTitle": "CLI 레퍼런스; Hostveil 문서",
-        "ogDescription": "Hostveil의 모든 하위 명령과 플래그: scan, fix, rollback, history, explain, serve, tui.",
+        "ogDescription": "Hostveil의 모든 하위 명령과 플래그: scan, fix, rollback, history, triage, diagnostics, explain, export, serve, tui, update, uninstall.",
         "nav": "CLI 레퍼런스"
       }
     },
@@ -230,14 +230,14 @@
       "ogType": "article",
       "en": {
         "title": "Environment variables; Hostveil docs",
-        "description": "Every environment variable Hostveil reads, honours from your shell, or sets for the commands it runs: its own settings, the sudo behaviour, colour and terminal detection, the LC_ALL pin, and the proxy variables that reach its one network request.",
+        "description": "Every environment variable Hostveil reads, honours from your shell, or sets for the commands it runs: its own settings, the sudo behaviour, colour and terminal detection, the LC_ALL pin, and the proxy variables for outbound update checks and AI requests.",
         "ogTitle": "Environment variables; Hostveil docs",
         "ogDescription": "One place for every variable: Hostveil's own settings, what it honours from your shell, what it sets for child commands, and what it reads from the tooling around it.",
         "nav": "Environment variables"
       },
       "ko": {
         "title": "환경 변수; Hostveil 문서",
-        "description": "Hostveil이 읽거나, 셸에서 따르거나, 실행하는 명령에 설정해 주는 모든 환경 변수: 자체 설정, sudo 동작, 색과 터미널 감지, LC_ALL 고정, 그리고 유일한 네트워크 요청에 걸리는 프록시 변수까지.",
+        "description": "Hostveil이 읽거나, 셸에서 따르거나, 실행하는 명령에 설정해 주는 모든 환경 변수: 자체 설정, sudo 동작, 색과 터미널 감지, LC_ALL 고정, 그리고 업데이트 확인과 AI 요청에 적용되는 프록시 변수까지 정리합니다.",
         "ogTitle": "환경 변수; Hostveil 문서",
         "ogDescription": "모든 변수를 한곳에: Hostveil 자체 설정, 셸에서 따르는 것, 자식 명령에 설정해 주는 것, 그리고 주변 도구에서 읽는 것.",
         "nav": "환경 변수"

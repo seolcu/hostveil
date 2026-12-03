@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>빠른 시작; Hostveil 문서</title>
-    <meta name="description" content="서버를 스캔하고, 발견 항목을 이해하고, 미리보기와 백업으로 수정을 적용한 뒤 되돌리세요. Hostveil의 전체 흐름을 몇 분 만에 익힙니다.">
+    <meta name="description" content="서버를 스캔하고, 발견 항목을 이해하고, 미리보기와 백업으로 수정을 적용한 뒤 되돌립니다. Hostveil의 전체 흐름을 몇 분 만에 익힙니다.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
     <meta property="og:title" content="빠른 시작; Hostveil 문서">
@@ -18,6 +18,7 @@
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
     <meta property="og:locale" content="ko_KR">
+    <meta property="og:locale:alternate" content="en_US">
     <link rel="canonical" href="https://hostveil.seolcu.com/ko/docs/quickstart">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/docs/quickstart">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/docs/quickstart">
@@ -27,34 +28,6 @@
     <link rel="stylesheet" href="../../docs.css">
     <link rel="stylesheet" href="../../korean.css">
     <script src="../../docs.js" defer></script>
-    <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
-      (function () {
-        try {
-          if (document.documentElement.lang !== "en") return;
-          if (localStorage.getItem("hostveil.lang")) return;
-          var prefs = navigator.languages || [navigator.language || ""];
-          for (var i = 0; i < prefs.length; i++) {
-            var tag = String(prefs[i]).toLowerCase();
-            if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/docs/quickstart" + location.hash);
-              return;
-            }
-            if (tag.indexOf("en") === 0) return; // English first: stay
-          }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
-      })();
-    </script>
   </head>
   <body>
     <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -87,17 +60,18 @@
                    placeholder="문서 검색…" aria-label="문서 검색"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="검색 결과" hidden></ul>
           </form>
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="시작하기">
             <p>시작하기</p>
             <ul>
               <li><a href="./">소개</a></li>
               <li><a href="installation">설치</a></li>
-              <li><a href="quickstart" class="active">빠른 시작</a></li>
+              <li><a href="quickstart" class="active" aria-current="page">빠른 시작</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="가이드">
             <p>가이드</p>
             <ul>
               <li><a href="checks">점검 항목</a></li>
@@ -108,8 +82,8 @@
               <li><a href="ai">AI 설명</a></li>
               <li><a href="roadmap">로드맵</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="레퍼런스">
             <p>레퍼런스</p>
             <ul>
               <li><a href="cli">CLI 레퍼런스</a></li>
@@ -119,7 +93,7 @@
               <li><a href="contributing">기여하기</a></li>
               <li><a href="changelog" data-noindex>변경 이력</a></li>
             </ul>
-          </div>
+          </nav>
         </aside>
 
         <main class="docs-content" id="main">
@@ -131,7 +105,7 @@
             <h2>1. 로컬에서 스캔하기</h2>
             <p>스캔을 실행하기만 하면 됩니다. <code>hostveil</code>은 SSH와 방화벽 점검이 root 소유 파일을 읽을 수 있도록 <code>sudo</code>로 자동으로 권한을 상승시킵니다. <code>sudo hostveil</code>과 동일한 sudo 비밀번호 프롬프트가 표시됩니다:</p>
             <div class="command-box">
-              <button class="copy-btn" type="button" data-copy="hostveil scan">Copy</button>
+              <button class="copy-btn" type="button" data-copy="hostveil scan">복사</button>
               <pre><code>hostveil scan</code></pre>
             </div>
             <p>0–100 사이의 단일 보안 점수와 심각도순으로 정렬된 발견 항목 목록을 받게 됩니다. 도구가 없는 영역(Docker 없음, Trivy 없음)은 건너뛰어지고 점수가 재정규화됩니다. 발견된 것이 없는 호스트는 <strong>Clean</strong>으로 표시됩니다.</p>
@@ -145,17 +119,17 @@
             <div class="code-block"><pre><code>hostveil scan -v</code></pre></div>
             <p>또는 ID로 하나의 발견 항목을 자세히 살펴볼 수 있습니다(예: <code>ssh.rootlogin</code>):</p>
             <div class="code-block"><pre><code>hostveil explain ssh.rootlogin</code></pre></div>
-            <p>내 방식으로 된 second opinion이 필요하신가요? <code>--ai</code>를 추가하면 로컬 모델의 조언성 설명을 받을 수 있습니다. <a href="ai">AI 설명</a>을 참고하세요. 모든 발견 항목 ID와 그 의미는 <a href="checks">점검 항목</a>에 정리되어 있습니다.</p>
+            <p>로컬 모델의 참고 의견이 필요하면 <code>--ai</code>를 추가해 조언성 설명을 받을 수 있습니다. <a href="ai">AI 설명</a>을 참고합니다. 모든 발견 항목 ID와 그 의미는 <a href="checks">점검 항목</a>에 정리되어 있습니다.</p>
 
             <h2>3. 수정 적용하기</h2>
             <p>수정은 항상 무엇이든 건드리기 전에 정확한 변경 내용을 먼저 보여 주고 원본을 백업합니다. 하나의 발견 항목을 미리 보고 적용하려면:</p>
             <div class="code-block"><pre><code>hostveil fix ssh.rootlogin</code></pre></div>
             <p>또는 명백히 안전한(Auto) 수정을 한 번에 모두 적용할 수도 있습니다. Review와 Manual 발견 항목은 직접 결정하도록 남겨 둡니다.</p>
             <div class="code-block"><pre><code>hostveil fix --all</code></pre></div>
-            <p>Auto·Review·Manual이 어떻게 다른지는 <a href="fixing">수정 및 롤백</a>을 참고하세요.</p>
+            <p>Auto·Review·Manual이 어떻게 다른지는 <a href="fixing">수정 및 롤백</a>을 참고합니다.</p>
 
             <h2>4. 언제든 롤백하기</h2>
-            <p>적용된 모든 수정은 체크포인트가 됩니다. 목록을 확인한 뒤 ID로 하나를 되돌리세요:</p>
+            <p>적용된 모든 수정은 체크포인트가 됩니다. 목록을 확인한 뒤 ID로 하나를 되돌립니다.</p>
             <div class="code-block"><pre><code>hostveil history
 hostveil rollback &lt;checkpoint-id&gt;</code></pre></div>
             <p>롤백은 백업된 파일을 바이트 단위 그대로 복원합니다. 모든 인터페이스가 하나의 공유 엔진을 거치므로, TUI나 웹 대시보드에서 적용한 수정도 여기서 되돌릴 수 있습니다.</p>

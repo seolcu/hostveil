@@ -18,6 +18,7 @@
     <meta property="og:site_name" content="Hostveil">
     <meta name="twitter:card" content="summary_large_image">
     <meta property="og:locale" content="ko_KR">
+    <meta property="og:locale:alternate" content="en_US">
     <link rel="canonical" href="https://hostveil.seolcu.com/ko/docs/measurements">
     <link rel="alternate" hreflang="en" href="https://hostveil.seolcu.com/docs/measurements">
     <link rel="alternate" hreflang="ko" href="https://hostveil.seolcu.com/ko/docs/measurements">
@@ -27,34 +28,6 @@
     <link rel="stylesheet" href="../../docs.css">
     <link rel="stylesheet" href="../../korean.css">
     <script src="../../docs.js" defer></script>
-    <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
-      (function () {
-        try {
-          if (document.documentElement.lang !== "en") return;
-          if (localStorage.getItem("hostveil.lang")) return;
-          var prefs = navigator.languages || [navigator.language || ""];
-          for (var i = 0; i < prefs.length; i++) {
-            var tag = String(prefs[i]).toLowerCase();
-            if (tag === "ko" || tag.indexOf("ko-") === 0) {
-              location.replace("/docs/measurements" + location.hash);
-              return;
-            }
-            if (tag.indexOf("en") === 0) return; // English first: stay
-          }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
-      })();
-    </script>
   </head>
   <body>
     <a class="skip-link" href="#main">본문으로 건너뛰기</a>
@@ -87,29 +60,30 @@
                    placeholder="문서 검색…" aria-label="문서 검색"
                    role="combobox" aria-expanded="false" aria-controls="docs-search-results"
                    aria-autocomplete="list">
+            <span class="sr-only" id="docs-search-status" aria-live="polite"></span>
             <ul class="docs-search-results" id="docs-search-results" role="listbox" aria-label="검색 결과" hidden></ul>
           </form>
-          <div class="docs-nav-group">
+          <nav class="docs-nav-group" aria-label="시작하기">
             <p>시작하기</p>
             <ul>
               <li><a href="./">소개</a></li>
               <li><a href="installation">설치</a></li>
               <li><a href="quickstart">빠른 시작</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="가이드">
             <p>가이드</p>
             <ul>
               <li><a href="checks">점검 항목</a></li>
               <li><a href="scoring">점수 산정</a></li>
-              <li><a href="measurements" class="active">실측 결과</a></li>
+              <li><a href="measurements" class="active" aria-current="page">실측 결과</a></li>
               <li><a href="fixing">수정 및 롤백</a></li>
               <li><a href="interfaces">인터페이스</a></li>
               <li><a href="ai">AI 설명</a></li>
               <li><a href="roadmap">로드맵</a></li>
             </ul>
-          </div>
-          <div class="docs-nav-group">
+          </nav>
+          <nav class="docs-nav-group" aria-label="레퍼런스">
             <p>레퍼런스</p>
             <ul>
               <li><a href="cli">CLI 레퍼런스</a></li>
@@ -119,7 +93,7 @@
               <li><a href="contributing">기여하기</a></li>
               <li><a href="changelog" data-noindex>변경 이력</a></li>
             </ul>
-          </div>
+          </nav>
         </aside>
 
         <main class="docs-content" id="main">
@@ -320,17 +294,17 @@
 
             <p><code>scripts/measure/Vagrantfile</code>로 폐기 가능한 VM을 사용합니다. 스크립트는 실행 대상 호스트를 의도적으로 취약하게 만든 뒤 수정합니다. 정확한 환경은 위 실행 기록에 있습니다. 수정 실험과 대조군 실험은 각각 새 VM에서 시작해야 합니다.</p>
 
-            <div class="code-block"><pre><code># Inside the first disposable VM, using the recorded source commit:
+            <div class="code-block"><pre><code># 기록된 소스 커밋을 쓰는 첫 번째 일회용 VM 안에서:
 sudo scripts/measure/seed.sh
 sudo scripts/measure/run.sh -c -p cisc-w2026-seeded-v2 /tmp/fixes.json
 
-# Inside a separate, freshly provisioned disposable VM:
+# 새로 프로비저닝한 별도의 일회용 VM 안에서:
 sudo scripts/measure/seed.sh
 sudo scripts/measure/run.sh -c -C -p cisc-w2026-control-v2 /tmp/control.json</code></pre></div>
 
             <p>두 실행 모두 <code>check.py</code>를 통과했습니다. 이 검사는 되돌릴 수 없는 Review 조치가 있으면 잔여 변경을 허용하므로, 종료 코드 0이 파일 복원율 100%를 뜻하지는 않습니다. 웹사이트 수치는 공개 기준인 원본 실행과 대조하며, 대조군 수치는 별도로 지정한 원본 파일과 대조합니다.</p>
 
-            <div class="docs-pager"><a class="button secondary" href="scoring">← 점수 산정</a><a class="button primary" href="fixing">수정과 롤백 →</a></div>
+            <div class="docs-pager"><a class="button secondary" href="scoring">← 점수 산정</a><a class="button primary" href="fixing">수정 및 롤백 →</a></div>
           </article>
         </main>
       </div>

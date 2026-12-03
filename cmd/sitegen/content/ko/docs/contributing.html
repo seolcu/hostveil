@@ -7,10 +7,10 @@
 cd hostveil
 go build ./cmd/hostveil     # produces ./hostveil
 go test ./...</code></pre></div>
-            <p>PR를 열기 전에 CI가 실행하는 전체 점검을 돌리세요. <code>go build ./...</code>, <code>go vet</code>, <code>gofmt -l .</code>, <code>go mod tidy</code>, 그리고 <code>go test -race ./...</code>입니다. 정확한 명령과 고정된 Go 버전은 <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>에 있습니다.</p>
+            <p>PR을 열기 전에 <code>scripts/gate.sh</code>를 실행합니다. CI가 수행하는 전체 게이트(포맷, 빌드, vet, lint, tidy, <code>-race</code> 테스트, 크로스 컴파일)를 단계별로 실행하며, 작업 중에는 <code>-fast</code>로 race와 크로스 컴파일을 건너뛸 수 있습니다. 고정된 Go 버전과 개발 환경은 <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>에 있습니다.</p>
             <div class="callout">
               <span class="callout-label">리눅스 도구, 이식 가능한 테스트</span>
-              <p>Hostveil은 <strong>어떤 OS에서도 빌드되고 테스트가 통과</strong>하지만, 바이너리를 의미 있게 실행하려면 관련 도구가 설치된 리눅스가 필요합니다. 본인의 머신에서 돌리지 말고 데모 VM을 사용하세요.</p>
+              <p>Hostveil은 <strong>어떤 OS에서도 빌드되고 테스트가 통과</strong>하지만, 바이너리를 의미 있게 실행하려면 관련 도구가 설치된 리눅스가 필요합니다. 본인의 머신에서 돌리지 말고 데모 VM을 사용합니다.</p>
             </div>
 
             <h2>구조</h2>
@@ -25,7 +25,7 @@ go test ./...</code></pre></div>
                 <tbody>
                   <tr><td><strong>기존 도메인의 규칙 하나</strong></td><td>발견 항목을 돌려주는 함수 하나, 그 도메인 규칙 표의 행 하나, <code>internal/check/checktest</code>로 만든 테스트, 그리고 <em>양</em> 언어 점검 항목 표의 행 하나. 작습니다.</td></tr>
                   <tr><td><strong>기존 발견 항목의 수정</strong></td><td>빌더 하나, 등록 하나, 그리고 판단 하나: 등록하지 않는다면 <code>fix.Default()</code> 주석의 명부에 이유와 함께 이름을 올리고, 사용자가 보게 될 한 문장짜리 거부 사유를 달아야 합니다. 테스트가 이 셋을 함께 묶어 둡니다. 작습니다.</td></tr>
-                  <tr><td><strong>탐지 도메인 전체</strong></td><td>진짜 변경입니다. 아래를 보세요.</td></tr>
+                  <tr><td><strong>탐지 도메인 전체</strong></td><td>큰 변경입니다. 아래를 참고합니다.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -42,9 +42,9 @@ go test ./...</code></pre></div>
             <p>각 단계를 마칠 때까지 테스트 열한 개쯤이 실패하며, 그중 대부분은 문서 가드입니다. 그게 의도된 경험입니다. 테스트가 곧 체크리스트이고, 문서가 실제로 존재하는 도구를 설명하는 이유가 바로 그것입니다.</p>
 
             <h2>실제로 실행해 보기: 데모 VM</h2>
-            <p><code>demo/</code>는 코드로 정의된, 의도적으로 취약하게 만든 Ubuntu 서버입니다. Hostveil은 VM <em>내부</em>에서 여러분의 작업 트리로부터 빌드되므로 항상 현재 코드를 반영합니다. <code>./run.sh up</code>으로 띄우고 <code>./run.sh scan</code>으로 스캔하세요. 플랫폼별 프로바이더 설정, 5분 데모 스크립트, 초기화 절차, 문제 해결은 모두 <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>에 있습니다.</p>
+            <p><code>demo/</code>는 코드로 정의된 취약한 Ubuntu 서버입니다. Hostveil은 VM <em>내부</em>에서 여러분의 작업 트리로부터 빌드되므로 항상 현재 코드를 반영합니다. <code>./run.sh up</code>으로 띄우고 <code>./run.sh scan</code>으로 스캔합니다. 플랫폼별 프로바이더 설정, 5분 데모 스크립트, 초기화 절차, 문제 해결은 모두 <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>에 있습니다.</p>
 
             <div class="docs-pager">
               <a class="button secondary" href="troubleshooting">← 문제 해결</a>
-              <a class="button primary" href="https://github.com/seolcu/hostveil">GitHub 저장소 →</a>
+              <a class="button primary" href="changelog">변경 이력 →</a>
             </div>

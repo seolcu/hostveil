@@ -25,7 +25,7 @@
                 </tbody>
               </table>
             </div>
-            <p>Exit code: <code>1</code> if any unfixed finding is High, <code>3</code> if a detection domain failed completely, otherwise <code>0</code>. See <a href="#exit-codes">exit codes</a>. Color is emitted only to a terminal and is suppressed when <code>NO_COLOR</code> is set.</p>
+            <p>Exit code: <code>1</code> if any unfixed finding is HIGH, <code>3</code> if a detection domain failed completely, otherwise <code>0</code>. See <a href="#exit-codes">exit codes</a>. Color is emitted only to a terminal and is suppressed when <code>NO_COLOR</code> is set.</p>
 
             <h3 id="json-shape">What <code>--json</code> looks like</h3>
             <p>Every enumerated field is a lowercase name:</p>
@@ -63,7 +63,7 @@
                 </tbody>
               </table>
             </div>
-            <p>The second number is the 0 to 10 scale GitHub code scanning sorts and filters by. Its buckets start at 9.0 for critical, 7.0 for high and 4.0 for medium, so <strong>a Hostveil High appears in GitHub's <em>critical</em> band.</strong></p>
+            <p>The second number is the 0 to 10 scale GitHub code scanning sorts and filters by. Its buckets start at 9.0 for critical, 7.0 for high and 4.0 for medium, so <strong>a Hostveil HIGH appears in GitHub's <em>critical</em> band.</strong></p>
             <p>The mismatched words are deliberate. Hostveil's top level means the problem is reachable right now, from off the host, by someone holding nothing, and the band that means act today in code scanning is critical. Mapping the word to the word would have put those findings in a band people triage next sprint.</p>
 
             <h2 id="fix">fix</h2>
@@ -75,7 +75,7 @@ hostveil fix --all [flags]</code></pre></div>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
                   <tr><td><code>--all</code></td><td><code>false</code></td><td>Apply every safe (Auto) finding at once.</td></tr>
-                  <tr><td><code>--review</code></td><td><code>false</code></td><td>With <code>--all</code>, apply the Review fixes too, each through its first alternative. They are listed separately and counted separately: a Review fix is one Hostveil can perform and will not perform unattended, because it can cut off access to this host or runs a command with no checkpoint to undo.</td></tr>
+                  <tr><td><code>--review</code></td><td><code>false</code></td><td>With <code>--all</code>, apply batch-eligible Review fixes too, each through its first alternative. Individual-only Review fixes (which can disconnect tools or stop services) are skipped and must be applied by naming the finding ID directly.</td></tr>
                   <tr><td><code>--action N</code></td><td><code>-1</code></td><td>For a Review fix, the 0-based alternative to apply.</td></tr>
                   <tr><td><code>--service NAME</code></td><td><code>""</code></td><td>Disambiguate a finding by service name.</td></tr>
                   <tr><td><code>--yes</code></td><td><code>false</code></td><td>Apply without the interactive confirmation.</td></tr>
@@ -111,11 +111,6 @@ hostveil history --scans</code></pre></div>
                 </tbody>
               </table>
             </div>
-
-            <h3 id="serve-ssh">Over SSH</h3>
-            <p>The dashboard listens on the loopback interface, so the address it prints is that address <em>on the server</em>. Typing it into the browser on your laptop reaches your laptop. When <code>hostveil serve</code> sees it is running in an SSH session it prints the forwarding command to run on your own machine, using the address your client reached:</p>
-            <div class="code-block"><pre><code>ssh -N -L 8787:127.0.0.1:8787 you@10.0.0.2</code></pre></div>
-            <p>Leave that open, then open the printed URL on your own machine. Hostveil does not offer to bind the dashboard to a routable address instead: every route on it applies fixes or reads a scan of <code>/etc/shadow</code>, as root, and a forwarded port is the same access with the authentication already done.</p>
 
             <h2 id="triage">triage</h2>
             <p>Answer the question a scan cannot: has this host already been broken into? <code>triage</code> collects a read-only evidence bundle (running processes and sockets first, then what makes something survive a reboot, then the logs, in the order they would disappear) and says what it shows. It changes nothing on the host; the bundle directory is the only thing it writes.</p>
@@ -215,6 +210,11 @@ hostveil ai-context --clear       # remove it</code></pre></div>
             <p>The command prints a URL containing a one-off access token; open that URL. The bare address without the token is refused. Every route requires the token, because loopback does not separate the operator from other local accounts and the dashboard runs as root.</p>
             <p>The dashboard only answers requests addressed to localhost, so <code>--addr</code> cannot publish it to the network. A non-loopback address binds, then refuses anything that reaches this machine by IP or hostname, and Hostveil says so. A forwarded port keeps working, because the browser says localhost either way. Use <code>ssh -L 8787:127.0.0.1:8787 you@server</code> to reach it remotely.</p>
 
+            <h3 id="serve-ssh">Over SSH</h3>
+            <p>The dashboard listens on the loopback interface, so the address it prints is that address <em>on the server</em>. Typing it into the browser on your laptop reaches your laptop. When <code>hostveil serve</code> sees it is running in an SSH session it prints the forwarding command to run on your own machine, using the address your client reached:</p>
+            <div class="code-block"><pre><code>ssh -N -L 8787:127.0.0.1:8787 you@10.0.0.2</code></pre></div>
+            <p>Leave that open, then open the printed URL on your own machine. Hostveil does not offer to bind the dashboard to a routable address instead: every route on it applies fixes or reads a scan of <code>/etc/shadow</code>, as root, and a forwarded port is the same access with the authentication already done.</p>
+
             <h2 id="tui">tui</h2>
             <p>Open the interactive terminal UI (also the default with no command on a terminal).</p>
             <div class="code-block"><pre><code>hostveil tui [--theme NAME] [--glyphs NAME] [--with LIST]</code></pre></div>
@@ -235,10 +235,11 @@ hostveil ai-context --clear       # remove it</code></pre></div>
               <table>
                 <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
                 <tbody>
-                  <tr><td><code>0</code></td><td>Success (and, for <code>scan</code>, no unfixed High findings).</td></tr>
-                  <tr><td><code>1</code></td><td><code>scan</code> found unfixed High findings, or a command failed.</td></tr>
+                  <tr><td><code>0</code></td><td>Success (for <code>scan</code>, no unfixed HIGH findings; for <code>update --check</code>, already up to date).</td></tr>
+                  <tr><td><code>1</code></td><td><code>scan</code> found unfixed HIGH findings, or a command failed.</td></tr>
                   <tr><td><code>2</code></td><td>Usage error: unknown command or missing required argument.</td></tr>
-                  <tr><td><code>3</code></td><td><code>scan</code> had a detection domain fail completely, so it covered less of the host than it should have. A domain skipped for a missing dependency, or degraded to partial coverage, does <em>not</em> produce this. Both are reported in the output.</td></tr>
+                  <tr><td><code>3</code></td><td><code>scan</code> had a detection domain fail completely (skipped or partial domains do <em>not</em> produce this; both are reported in the output), or <code>triage</code> found a sign of compromise.</td></tr>
+                  <tr><td><code>10</code></td><td><code>update --check</code> found a newer published release available.</td></tr>
                 </tbody>
               </table>
             </div>

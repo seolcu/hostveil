@@ -13,7 +13,7 @@
               <span class="callout-label">Where the criteria are</span>
               <p>Every judgement Hostveil makes is written down somewhere you can check it.</p>
               <p><a href="fixing#auto-standard">Auto, Review and Manual</a>: the three tests a fix has to pass, and the four steps that settle which kind you are shown.<br>
-              <a href="checks#severity">High, Medium and Low</a>: the three definitions, and what each domain is worth.<br>
+              <a href="checks#severity">HIGH, MEDIUM and LOW</a>: the three definitions, and what each domain is worth.<br>
               <a href="scoring">The score</a>: the arithmetic in full, a worked example from a real scan, and <a href="scoring#bands">what a given score is called</a>.<br>
               <a href="cli#scan">The names in <code>--json</code> and SARIF</a>: every value a machine reads.</p>
             </div>
@@ -75,7 +75,7 @@
               <li>
                 <a href="cli">
                   <strong>CLI reference →</strong>
-                  <span>Every subcommand and flag: scan, fix, rollback, history, explain, and serve.</span>
+                  <span>Every subcommand and flag: scan, fix, rollback, history, triage, diagnostics, explain, export, serve, tui, update, and uninstall.</span>
                 </a>
               </li>
               <li>
@@ -85,15 +85,33 @@
                 </a>
               </li>
               <li>
-                <a href="contributing">
-                  <strong>Contributing →</strong>
-                  <span>Build from source, run the checks, the repo layout, and how to add a new check.</span>
-                </a>
-              </li>
-              <li>
                 <a href="roadmap">
                   <strong>Roadmap →</strong>
                   <span>How detection coverage has grown, what's next, what's under exploration, and what's not planned.</span>
+                </a>
+              </li>
+              <li>
+                <a href="faq">
+                  <strong>FAQ →</strong>
+                  <span>Privacy, safety, tradeoffs, sudo, optional tooling, and how Hostveil compares to Lynis and CIS.</span>
+                </a>
+              </li>
+              <li>
+                <a href="troubleshooting">
+                  <strong>Troubleshooting →</strong>
+                  <span>Command tracing with <code>HOSTVEIL_DEBUG</code>, Degraded domains, pending fixes, declined rollbacks, and exit code 3.</span>
+                </a>
+              </li>
+              <li>
+                <a href="contributing">
+                  <strong>Contributing →</strong>
+                  <span>Build from source, run <code>scripts/gate.sh</code>, the repo layout, and how to add a new check.</span>
+                </a>
+              </li>
+              <li>
+                <a href="changelog">
+                  <strong>Changelog →</strong>
+                  <span>Every Hostveil release and what changed in it, generated directly from the repository changelog.</span>
                 </a>
               </li>
             </ul>
