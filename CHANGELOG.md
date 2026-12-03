@@ -2,6 +2,71 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## [3.39.3](https://github.com/seolcu/hostveil/compare/v3.39.2...v3.39.3) (2026-12-03)
+
+### Bug Fixes
+
+* **core:** blocked `..` and separator path traversal in `history.Store` and
+  `triage` bundle verification and analysis, switched `cmd/hostveil/elevate.go`
+  to pass carried environment variables via `sudo --preserve-env` so API keys
+  stay out of process `argv` and sudo logs, resolved `adminDirs` inside
+  `DefaultRunner.Run`, fixed `triage.Run` when `Options.Now` is nil and added
+  ARM64 `execve` syscall `221` plus `--since` filtering for `fail2ban`. Skipped
+  sudo elevation for `go install` binaries during `hostveil update` and
+  `uninstall`, used numeric semver ordering for update notices, excluded absent
+  domains from `IncompleteDomains()`, required `Ran()` in scan deltas, counted
+  linked consequences in `PointsLeft.Pending`, rendered both `HowToFix` and
+  `WhyNoFix` in Markdown reports, validated `export --format` before elevation,
+  and fixed `explain --ai <id>` and ambiguous service handling in `fix`
+  ([#921](https://github.com/seolcu/hostveil/pull/921)).
+* **check:** fixed `libpam-pwquality` and `libpam-tmpdir` fix validation,
+  restricted `aptOrigin` to `APT::Periodic::Unattended-Upgrade`, stopped
+  `/etc/login.defs` edits from rewriting documentation comments, added bare-key
+  and single-quoted string normalization in `json5.Decode`, added bracketed
+  IPv6 port specs, `--mount` binds, `UsernsMode`, and `security_opt` `=`/`bare`
+  handling in Compose parsing and inspection, required `From == Anywhere` and
+  fail-open handling on unparsed UFW rules, treated unreadable `daemon.json` as
+  unknown, recorded `EACCES` coverage gaps on empty wildcard globs, parsed
+  sudoers `(runas)` targets, reused Hostveil's own systemd and journald
+  drop-ins past two fixes, preserved all `-f` Compose files on recreate, and
+  hardened Proxmox, proxy, CVE, Redis, sysctl, forensic, k3s, and agent
+  checkers and transforms ([#922](https://github.com/seolcu/hostveil/pull/922)).
+* **ui:** fixed a clean-host dashboard crash when `findings` is null, kept the
+  detail pane and scan progress bar in sync across desktop viewports, rescans,
+  and fixes, added keyboard activation, ARIA states, busy buttons,
+  `Cache-Control: no-store`, exact service lookup, stricter `sameOrigin`/CSP,
+  and blocked `/i18n/` directory listings. Fixed Space and paste input in TUI
+  text editors, added `CheckFirst`/`TakesEffectOn` and vertical scrolling in
+  detail/preview/advice screens, showed progress on rollback, improved `LOW`
+  chip and `Ink3` hover contrast, and fixed the Korean `{cap}` capability
+  placeholder, 19 dynamic particles, and untranslated `LOW` label in `ko.json`
+  ([#919](https://github.com/seolcu/hostveil/pull/919)).
+* **site:** scoped the docs search cache per language, unified language
+  preference on `hostveil.lang` with correct skip-link order, added a lightbox
+  close button and working focus trap, raised light-mode accent, warning,
+  orange, and danger contrast to pass WCAG AA 4.5:1, and brought English and
+  Korean docs pages (`checks`, `fixing`, `scoring`, `cli`, `installation`,
+  `interfaces`, `environment`, `faq`, `troubleshooting`, and the landing page)
+  back into sync with the current engine and Korean Hangul font subset
+  ([#920](https://github.com/seolcu/hostveil/pull/920)).
+* **ci:** switched `pr-title.yml` from `pull_request_target` to `pull_request`
+  and expanded its scope allowlist, passed the requested tag ref into CI during
+  manual `release.yml` dispatches, prevented cancelled re-runs from demoting a
+  published release, fixed `.goreleaser.yaml` RPM `Recommends` and reproducible
+  build flags, hardened `scripts/install.sh` (`gh attestation verify` auth and
+  `--signer-workflow`, macOS `/usr/local/bin`, `--no-trivy` prompt gating,
+  `WORK_DIR`, atomic Trivy install), and fixed `scripts/gate.sh`, `ansi2png.py`,
+  and e2e/measurement/forensics helper scripts
+  ([#918](https://github.com/seolcu/hostveil/pull/918)).
+* **docs:** synced `README.md`, `README.ko.md`, `SECURITY.md`, `AGENTS.md`,
+  `CONTRIBUTING.md`, `docs/DEVELOPMENT.md`, and issue templates with current
+  behavior, fixed `demo/run.sh`, `demo/homelab`, and `demo/provision.sh`, and
+  strengthened `internal/docs` policy tests
+  ([#917](https://github.com/seolcu/hostveil/pull/917)).
+* **deps:** updated `charm.land/bubbletea/v2` to 2.2.0 and
+  `github.com/charmbracelet/x/ansi` to 0.12.0
+  ([#916](https://github.com/seolcu/hostveil/pull/916)).
+
 ## [3.39.2](https://github.com/seolcu/hostveil/compare/v3.39.1...v3.39.2) (2026-11-25)
 
 ### Bug Fixes

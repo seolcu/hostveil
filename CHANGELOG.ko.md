@@ -7,6 +7,67 @@
 않았습니다. 없는 기록을 지어내는 것보다 어디서부터 있는지 밝히는 편이
 낫기 때문입니다.
 
+## [3.39.3](https://github.com/seolcu/hostveil/compare/v3.39.2...v3.39.3) (2026-12-03)
+
+### 버그 수정
+
+* **core:** `history.Store`와 `triage` 번들 검증·분석의 `..` 경로 순회를
+  막았습니다. `cmd/hostveil/elevate.go`가 환경 변수를 `sudo --preserve-env`로
+  넘기게 바꿔 API 키가 프로세스 인자와 sudo 로그에 남지 않습니다.
+  `DefaultRunner.Run`에서도 `adminDirs`를 찾고, `triage.Run`의 `Options.Now`
+  nil 패닉과 ARM64 `execve` 시스템 콜 `221`, `fail2ban` `--since` 필터를
+  고쳤습니다. `go install` 바이너리는 `hostveil update`·`uninstall`에서
+  sudo를 건너뛰고, 업데이트 알림에 숫자 semver 비교를 적용했습니다.
+  `IncompleteDomains()`에서 없는 도메인을 빼고, 스캔 델타에 `Ran()` 확인을
+  넣었으며, `PointsLeft.Pending`에 연쇄 해소 항목을 반영했습니다. Markdown
+  내보내기에 `HowToFix`와 `WhyNoFix`를 함께 쓰고, `export --format` 사전
+  검증과 `explain --ai <id>`, `fix`의 중복 서비스 오류 처리를 고쳤습니다
+  ([#921](https://github.com/seolcu/hostveil/pull/921)).
+* **check:** `libpam-pwquality`·`libpam-tmpdir` 수정 검증을 고쳐 Manual로
+  내려가지 않게 했고, `aptOrigin`이 `APT::Periodic::Unattended-Upgrade`만
+  찾도록 좁혔습니다. `/etc/login.defs` 수정이 주석을 덮어쓰는 문제와
+  `json5.Decode`의 따옴표 없는 키·작은따옴표 문자열 처리를 고쳤습니다.
+  Compose 파서와 검사기에 대괄호 IPv6 포트, `--mount` 바인드, `UsernsMode`,
+  `security_opt`의 `=` 표기와 단독 `no-new-privileges`를 반영했습니다. UFW
+  차단 판정에 `From == Anywhere`와 미파싱 허용 규칙 예외 처리를 넣고, 읽지
+  못한 `daemon.json`을 미확인으로 처리했습니다. 빈 와일드카드 글롭의
+  `EACCES` 누락을 커버리지 공백으로 기록하고, sudoers `(runas)` 대상 파싱,
+  systemd·journald 드롭인 재사용, 멀티 `-f` Compose 파일 유지, Proxmox·프록시·CVE·Redis·sysctl·포렌식·k3s·에이전트
+  체커와 수정기를 보강했습니다
+  ([#922](https://github.com/seolcu/hostveil/pull/922)).
+* **ui:** 발견 항목이 없는 호스트에서 웹 대시보드가 `findings: null`로
+  멈추는 문제를 고쳤습니다. 데스크톱 화면의 스캔 진행률 바, 재스캔·수정 후
+  상세 패널 동기화, 키보드 조작, ARIA 상태, 중복 클릭 방지,
+  `Cache-Control: no-store`, 정확한 서비스 조회, `sameOrigin`·CSP 강화,
+  `/i18n/` 디렉터리 목록 차단을 반영했습니다. TUI 텍스트 입력의 스페이스바와
+  붙여넣기, 미리보기 `CheckFirst`·`TakesEffectOn` 표시, 상세·미리보기·조언
+  세로 스크롤, 롤백 진행 화면, `LOW` 칩·`Ink3` 대비를 고쳤습니다. 한국어
+  카탈로그(`ko.json`)의 `{cap}` 오표시, 동적 값 뒤 조사 19건, `LOW` 라벨을
+  바로잡았습니다 ([#919](https://github.com/seolcu/hostveil/pull/919)).
+* **site:** 문서 검색 캐시를 언어별로 분리하고 `hostveil.lang` 키와
+  스킵링크 순서를 통일했습니다. 라이트박스 닫기 버튼과 포커스 트랩을 넣고,
+  라이트모드 강조·경고·위험 색상을 WCAG AA 4.5:1 이상으로 보정했습니다.
+  `checks`, `fixing`, `scoring`, `cli`, `installation`, `interfaces`,
+  `environment`, `faq`, `troubleshooting`과 메인 페이지의 영문·한국어 내용을
+  현재 엔진에 맞추고 한글 폰트 서브셋을 다시 만들었습니다
+  ([#920](https://github.com/seolcu/hostveil/pull/920)).
+* **ci:** `pr-title.yml`을 `pull_request` 트리거로 바꾸고 허용 스코프를
+  늘렸습니다. 수동 `release.yml` 실행 시 요청된 태그를 CI에 넘기고, 취소된
+  실행이 공개 릴리스를 초안으로 되돌리지 않게 막았습니다. `.goreleaser.yaml`의
+  RPM `Recommends`와 재현 빌드 옵션을 고치고, `scripts/install.sh`의
+  `gh attestation verify` 인증 확인·`--signer-workflow`·macOS
+  `/usr/local/bin`·`--no-trivy` 프롬프트·`WORK_DIR`·원자적 Trivy 설치를
+  보강했습니다. `scripts/gate.sh`, `ansi2png.py`, e2e·측정·포렌식 스크립트를
+  고쳤습니다 ([#918](https://github.com/seolcu/hostveil/pull/918)).
+* **docs:** `README.md`, `README.ko.md`, `SECURITY.md`, `AGENTS.md`,
+  `CONTRIBUTING.md`, `docs/DEVELOPMENT.md`, 이슈 템플릿을 현재 동작에
+  맞추고, `demo/run.sh`·`demo/homelab`·`demo/provision.sh`와 `internal/docs`
+  정책 테스트를 보강했습니다
+  ([#917](https://github.com/seolcu/hostveil/pull/917)).
+* **deps:** `charm.land/bubbletea/v2`를 2.2.0으로,
+  `github.com/charmbracelet/x/ansi`를 0.12.0으로 올렸습니다
+  ([#916](https://github.com/seolcu/hostveil/pull/916)).
+
 ## [3.39.2](https://github.com/seolcu/hostveil/compare/v3.39.1...v3.39.2) (2026-11-25)
 
 ### 버그 수정
