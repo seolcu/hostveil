@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // nolintDirective matches the linter names a suppression comment lists.
@@ -14,9 +16,6 @@ import (
 // in this file is a directive in this file and this test would find it,
 // which it did, on the first run.
 var nolintDirective = regexp.MustCompile(`//nolint:([a-z0-9,]+)`)
-
-// enabledLinter matches one entry of a YAML list in .golangci.yaml.
-var enabledLinter = regexp.MustCompile(`(?m)^\s*-\s*(\w+)\s*$`)
 
 // Every //nolint has to name a linter that runs.
 //
@@ -35,9 +34,17 @@ func TestEveryNolintNamesALinterThatRuns(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read .golangci.yaml: %v", err)
 	}
+	var parsed struct {
+		Linters struct {
+			Enable []string `yaml:"enable"`
+		} `yaml:"linters"`
+	}
+	if err := yaml.Unmarshal(cfg, &parsed); err != nil {
+		t.Fatalf("parse .golangci.yaml: %v", err)
+	}
 	enabled := map[string]bool{}
-	for _, m := range enabledLinter.FindAllStringSubmatch(string(cfg), -1) {
-		enabled[m[1]] = true
+	for _, name := range parsed.Linters.Enable {
+		enabled[name] = true
 	}
 	if len(enabled) == 0 {
 		t.Fatal("no linters parsed out of .golangci.yaml; this check would pass vacuously")

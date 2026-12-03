@@ -20,8 +20,8 @@ body:
     attributes:
       label: What you'd like Hostveil to do
       description: >
-        For a new check: what should it flag, at what severity, and is there a
-        safe automatic fix or is it Manual? For a feature: what should it look
+        For a new check: what should it flag, at what severity (HIGH, MEDIUM,
+        LOW), and should its fix be Auto, Review or Manual? For a feature: what should it look
         like?
     validations:
       required: true

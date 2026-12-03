@@ -15,10 +15,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export VAGRANT_CWD="$PWD"
 
-# demo/.env, if present, is sourced for exactly the AI env vars ai_env_argv
-# forwards below: see .env.example for the ones it reads. This is the demo
-# scripts' own convenience file, not Hostveil's: Hostveil itself still has no
-# config file. demo/.gitignore excludes .env, so a real key placed here never
+# demo/.env, if present, is sourced for the AI env vars ai_env_argv forwards
+# below and for the VM size the Vagrantfile reads: see .env.example. It is a
+# convenience file for the demo scripts. Hostveil itself still has no config
+# file. demo/.gitignore excludes .env, so a real key placed here never
 # reaches a commit; .env.example ships instead, with placeholders.
 #
 # set -a exports every name .env assigns, without listing them a second time
@@ -228,7 +228,14 @@ case "${1:-up}" in
     rebuild
     echo "Rebuilt /usr/local/bin/hostveil from the current working tree."
     ;;
-  scan)    vagrant ssh -c "sudo $(ai_env_argv)hostveil scan ${2:-}" ;;
+  scan)
+    # Every argument after `scan` is forwarded, each quoted for the guest
+    # shell, so `./run.sh scan --only ssh --json` reaches Hostveil intact.
+    shift
+    extra=""
+    for arg in "$@"; do extra+=" $(printf '%q' "$arg")"; done
+    vagrant ssh -c "sudo $(ai_env_argv)hostveil scan${extra}"
+    ;;
   web)
     # 0.0.0.0 so Vagrant's NAT port-forward can reach the listener; the
     # browser still addresses it as localhost, which is what the dashboard's

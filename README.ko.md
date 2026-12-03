@@ -7,8 +7,6 @@
 
 [English](README.md) · **한국어**
 
-> 2026-1 Ajou SoftCon 개발부문 최우수상 수상
-
 Hostveil은 셀프호스팅 리눅스 서버의 보안 실수를 찾아 쉬운 말로 설명하고,
 고칠 수 있는 것은 고칩니다. 바이너리 하나로 동작하고 설정 파일과 클라우드
 계정이 필요 없습니다. 모든 수정은 적용 전에 보여 주고, 원본을 백업한 뒤
@@ -20,6 +18,8 @@ Hostveil은 셀프호스팅 리눅스 서버의 보안 실수를 찾아 쉬운 �
 [![License: GPL-3.0](https://img.shields.io/github/license/seolcu/hostveil)](LICENSE)
 
 [웹사이트](https://hostveil.seolcu.com/ko/) · [문서](https://hostveil.seolcu.com/ko/docs/) · [변경 이력](CHANGELOG.ko.md) · [최신 릴리스](https://github.com/seolcu/hostveil/releases/latest)
+
+> 2026-1 Ajou SoftCon 개발부문 최우수상 수상
 
 <p align="center">
   <img src="site/assets/web.png" width="900"
@@ -119,12 +119,13 @@ hostveil fix --all --review  # Review 항목까지, 무엇인지 읽고 나서
 hostveil rollback <id>   # 이미 적용한 수정을 되돌리기
 hostveil history         # 적용된 수정과 롤백 ID 목록
 hostveil history --scans # 저장된 모든 스캔의 점수, 오래된 것부터
+hostveil triage          # 침해 흔적 번들을 수집하고 점검
 hostveil diagnostics     # 버전·배포판·크래시·스캔 정보를 파일 하나로 정리 (전송 기능 없음)
 hostveil explain <id>    # 발견 항목 설명 (--ai로 AI 2차 소견 추가)
 hostveil export --format markdown --output report.md  # json, sarif도 가능
 hostveil ai-context "개인 미디어 서버, 안정성보다 최신 패치가 중요함"
-hostveil explain --ai    # 어떤 Fix가 이 호스트에 맞고 안 맞는지 판단
-hostveil serve           # 127.0.0.1:8787 웹 대시보드 (출력된 URL을 여세요)
+hostveil explain --ai    # 수정 가능한 항목 중 이 호스트에 맞는 것과 아닌 것 판단
+hostveil serve           # 127.0.0.1:8787 웹 대시보드 (출력된 URL을 엽니다)
 hostveil update          # 설치된 방식 그대로 이 바이너리를 갱신
 hostveil uninstall       # 체크포인트는 남기고 제거
 ```
@@ -142,15 +143,15 @@ Hostveil은 필요할 때 `sudo`로 자신을 다시 실행합니다. 비밀번�
 
 | 코드 | 의미 |
 | --- | --- |
-| `0` | 스캔이 실행됐고 high 항목이 없음. |
-| `1` | 고치지 않은 high 발견 항목이 하나 이상 있음. |
+| `0` | 스캔이 실행됐고 HIGH 항목이 없음. |
+| `1` | 고치지 않은 HIGH 발견 항목이 하나 이상 있음. |
 | `3` | 탐지 영역 하나가 완전히 실패해서 스캔이 호스트를 다 보지 못했음. |
 
 ```bash
 HOSTVEIL_NO_SUDO=1 hostveil scan --json > report.json || echo "조치 필요"
 ```
 
-종료 코드 3도 처리하세요. 실패한 영역은 발견 항목을 내지 않습니다. 종료
+종료 코드 3도 함께 처리합니다. 실패한 영역은 발견 항목을 내지 않습니다. 종료
 상태만 보는 쪽에서는 아무것도 보지 못한 스캔과 문제없는 호스트가 같은
 결과로 보입니다. `--sarif`는 GitHub 코드 스캐닝과 대부분의 CI가 읽는 SARIF
 2.1.0으로 내보내고, `--only`/`--skip`은 실행할 영역을 좁힙니다. 전체 플래그와
@@ -184,7 +185,8 @@ HOSTVEIL_DEBUG=1 hostveil scan
 | Unavailable | 실제 문제지만 아직 고칠 방법이 없습니다. 패치가 나오지 않은 CVE가 여기에 속합니다. | 아니요 |
 
 `fix --all`은 Auto만 적용합니다. `fix --all --review`는 Review 항목도 각각의
-첫 번째 대안으로 적용합니다.
+첫 번째 대안으로 적용합니다. 개별 적용 전용 Review 항목은 건너뛰므로 발견 항목
+ID를 지정해 하나씩 적용합니다.
 
 Auto가 되려면 다음 세 조건을 모두 만족해야 합니다.
 
@@ -199,7 +201,8 @@ Auto가 되려면 다음 세 조건을 모두 만족해야 합니다.
 [수정 및 롤백](https://hostveil.seolcu.com/ko/docs/fixing)에 있습니다.
 
 파일에 쓴 뒤에 늦게 반영되는 변경도 있습니다. Compose 파일은 컨테이너를 다시
-만들 때, systemd 드롭인은 유닛을 다시 읽을 때, sysctl 드롭인은 다음 부팅 때
+만들 때, systemd 드롭인은 유닛을 다시 읽을 때, Review sysctl 드롭인(또는
+`/proc/sys`가 읽기 전용인 컨테이너 안의 Auto sysctl 드롭인)은 다음 부팅 때
 읽힙니다. 그때까지 해당 항목은 점수에 남고 행에 `PEND`가 붙습니다. 각 수정은
 반영하는 데 필요한 명령을 알려 줍니다.
 
@@ -215,9 +218,9 @@ Auto가 되려면 다음 세 조건을 모두 만족해야 합니다.
 
 | 단계 | 뜻 | 축에 남은 몫에서 깎는 비율 |
 | --- | --- | --- |
-| high | 아무것도 갖지 않은 사람이 호스트 밖에서 지금 닿거나 쓸 수 있습니다. | 2분의 1 |
-| medium | 발판, 추측한 자격 증명, 로컬 계정 중 하나가 있어야 합니다. | 8분의 1 |
-| low | 심층 방어입니다. 오늘 알려진 공격 경로는 없습니다. | 16분의 1 |
+| HIGH | 아무것도 갖지 않은 사람이 호스트 밖에서 지금 닿거나 쓸 수 있습니다. | 2분의 1 |
+| MEDIUM | 발판, 추측한 자격 증명, 로컬 계정 중 하나가 있어야 합니다. | 8분의 1 |
+| LOW | 심층 방어입니다. 오늘 알려진 공격 경로는 없습니다. | 16분의 1 |
 
 같은 발견 항목 ID가 한 축에서 반복되면 조화급수로 가중치를 줄입니다. 서비스
 네 개가 같은 설정을 빠뜨렸다면 실수 하나를 네 번 한 것으로 셉니다. 아직 고칠
@@ -248,7 +251,7 @@ Auto가 되려면 다음 세 조건을 모두 만족해야 합니다.
 | 계정 | `accounts.*` | 누가 root가 될 수 있는지 봅니다. UID 0을 가진 root 아닌 계정, 비밀번호가 빈 로그인 계정, 비밀번호 없이 무엇이든 root로 실행하게 해 주는 sudo 규칙이 걸린 계정(클라우드와 VM 이미지가 첫 로그인을 위해 넣어 두는 규칙)입니다. 각 계정이 무엇을 실행할 수 있는지는 sudo에 직접 묻습니다 | root (`/etc/shadow`와 sudo 때문에) |
 | 파일 권한 | `fileperms.*` | `/etc/shadow`, `/etc/passwd`, `/etc/group`, `sshd_config`, SSH 호스트 개인 키의 과도한 권한 | — |
 | AI 에이전트 런타임 | `agent.*` | OpenClaw, Hermes Agent, Goose를 봅니다. 다른 기계에서 닿는 게이트웨이, 그런 게이트웨이에서 꺼진 인증, 제한 없는 셸과 권한 상승 도구, 꺼진 샌드박스, 설정 파일과 그 옆 API 키의 느슨한 권한 | — |
-| 커널 강화 | `sysctl.*` | `/proc/sys`에서 읽는 커널 파라미터 여덟 개. 로컬 사용자나 위조된 패킷이 할 수 있는 일을 제한하는 설정입니다. `sysctl` 바이너리는 필요 없습니다 | — |
+| 커널 강화 | `sysctl.*` | `/proc/sys`에서 읽는 커널 파라미터와 `/etc/modprobe.d`의 미사용 커널 모듈 차단 설정. 로컬 사용자나 위조된 패킷이 할 수 있는 일을 제한합니다. `sysctl` 바이너리는 필요 없습니다 | — |
 | Docker 데몬 | `dockerd.*` | 컨테이너를 돌리는 데몬. TLS 클라이언트 검증 없이 TCP로 열린 API는 포트에 닿는 누구에게나 root 권한을 줍니다. 누구나 쓸 수 있는 소켓, 소켓 그룹의 구성원, no-new-privileges·userns-remap·live-restore 기본값도 확인합니다 | Docker |
 | 서비스 강화 | `systemd.*` | 직접 설치한 유닛을 systemd의 실효 설정으로 읽습니다. 서비스가 setuid로 권한을 얻을 수 있는지, `/usr`와 `/etc`에 쓸 수 있는지, 모든 사용자의 홈 디렉터리를 읽을 수 있는지, `/tmp`를 호스트와 공유하는지 봅니다. 배포판이 넣은 유닛은 배포판에 맡깁니다 | systemd |
 | 리버스 프록시 | `proxy.*` | nginx는 `/etc/nginx`에서 읽고 `include`를 따라 `conf.d`와 `sites-enabled`까지 들어가 폐기된 TLS 버전과 디렉터리 목록 노출을 봅니다. Caddy는 `/etc/caddy`나 컨테이너에 마운트된 Caddyfile에서 읽어 루프백 밖에서 열린 관리 API와 `file_server browse`를 봅니다. 관리 API는 인증이 없고 설정 전체를 바꿀 수 있습니다. Traefik은 Compose 파일에서 읽어 insecure 모드의 대시보드를 찾습니다. 이 대시보드는 로그인 없이 모든 백엔드 주소를 보여 줍니다 | — |
@@ -270,7 +273,7 @@ Hostveil은 이 영역들에서 발견 항목 194개를 보고할 수 있습니�
 적용합니다.
 <!-- /hostveil:counts -->
 
-나머지는 Manual입니다. Hostveil이 각 항목을 사용자에게 맡기는 이유는
+나머지는 Manual이나 Unavailable입니다. Hostveil이 각 Manual 항목을 사용자에게 맡기는 이유는
 [`internal/fix/register.go`](internal/fix/register.go)에 적혀 있습니다. 이유가
 적히지 않은 Manual 항목이 생기면 빌드가 실패합니다.
 
@@ -303,7 +306,7 @@ Review 수정 40건 중 16건은 되돌릴 것이 없어서 `[not reversible]`�
 
 컨테이너 점수는 0 근처에 머물렀고 CVE 점수는 오르지 않았습니다. Lynis 경고
 3건 중 2건은 추가 UID 0 계정에 관한 것입니다. Hostveil도 이 계정을 보고하고
-수동 조치로 남깁니다. 수정 후 TCP 스캔에서는 SSH만 응답했지만, 커널의 수신
+Manual로 남깁니다. 수정 후 TCP 스캔에서는 SSH만 응답했지만, 커널의 수신
 목록에는 모든 인터페이스에서 대기하는 SSH와 Redis가 남았습니다. 수신 소켓과
 도달 가능한 포트는 서로 다른 관찰입니다.
 

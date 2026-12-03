@@ -1,6 +1,6 @@
 # Developing Hostveil
 
-How to set up a machine to build, test, and run hostveil. For end-user
+How to set up a machine to build, test, and run Hostveil. For end-user
 install instructions see the [README](../README.md); for the demo VM in
 depth see [demo/README.md](../demo/README.md).
 
@@ -42,16 +42,20 @@ AGENTS.md            architecture + invariants, written for AI coding agents
 cmd/hostveil/        entry point + subcommand wiring
 cmd/sitegen/         static-site generator for site/ (templates + content + pages.json)
 internal/
-  core/              the shared engine (the only thing the UIs call
+  core/              the shared engine (the only thing the UIs call)
   check/             detection domains (compose, ssh, firewall, updates, cve,
-                     ports, accounts, fileperms, agent, sysctl, dockerd)
+                     ports, accounts, fileperms, agent, sysctl, dockerd,
+                     systemd, proxy, proxmox, kube, forensic)
   fix/ compose/ history/   fix registry, YAML editing, backup/rollback
+  json5/             the JSON5 reader and editor for agent configs
   model/ platform/   pure value types; the OS/command seam
-  clirender/         the CLI's report rendering
+  clirender/ report/ the CLI's report rendering; export formats
+  triage/ ai/        compromise triage; the optional AI explainer
+  docs/              tests that hold the docs and the site to the code
   ui/{theme,tui,web}/  thin UIs over the engine, and the one palette registry
 demo/                the reproducible vulnerable-server VM (Vagrant)
 scripts/measure/     the harness that measures Hostveil with other tools
-site/                the marketing site (static, generated) see below)
+site/                the marketing site (static, generated; see below)
 docs/                these docs, and docs/measurements/: committed results
 ```
 
@@ -86,13 +90,13 @@ go run ./cmd/sitegen      # writes into site/
 git diff site/            # review, then commit the regenerated HTML
 ```
 
-CSS/JS (`site/styles.css`, `docs.css`, `script.js`, `docs.js`,
+CSS/JS (`site/styles.css`, `docs.css`, `korean.css`, `script.js`, `docs.js`,
 `lang-suggest.js`) and `site/assets/` are shared by every page and are *not*
 generated: edit them directly. CI runs the generator and fails if `site/`
 drifts from the source, so always commit the regenerated output.
 
 Architectural rule: UIs depend only on `core` (an import-lint test enforces
-that `ui/*` never imports `fix`/`history`/`check`/`compose`). Adding a
+that `ui/*` never imports `fix`/`history`/`check`/`compose`/`report`). Adding a
 detection domain means writing one package under `internal/check/` that
 implements the `Checker` interface and registering it.
 
@@ -108,7 +112,7 @@ but not on `provision`; see [demo/README.md](../demo/README.md).)
 cd demo
 ./run.sh up        # boot + provision + start the vulnerable stacks
 ./run.sh scan      # run hostveil against the server
-./run.sh web       # dashboard at http://localhost:8787
+./run.sh web       # dashboard: open the http://localhost:8787/?t=... URL it prints
 ./run.sh shell     # a shell on the server (then: hostveil ...)
 ./run.sh halt      # shut it down; nothing keeps running
 ```
@@ -129,9 +133,10 @@ at your own machine:
 vagrant ssh -c 'tmux -f /dev/null new-session -d -x 100 -y 34 "sudo hostveil tui"'
 vagrant ssh -c 'tmux send-keys -t 0 t; sleep 1; tmux capture-pane -p -t 0'   # -e keeps the colour codes
 
-# Web: a throwaway profile, or Firefox hangs waiting on the one you have open
+# Web: a throwaway profile, or Firefox hangs waiting on the one you have open.
+# Use the tokenized URL `./run.sh web` prints; without ?t= the dashboard is 401.
 firefox --headless --no-remote --profile "$(mktemp -d)" \
-        --window-size=1400,900 --screenshot out.png http://localhost:8787/
+        --window-size=1400,900 --screenshot out.png "<the URL>"
 
 # What reaches the terminal, escape sequence by escape sequence.
 # stty is not optional: `vagrant ssh -c` has no terminal for script(1) to copy
@@ -216,13 +221,14 @@ palette's `Ink` and `Bone`.
 
 **`web.png` is photographed, so its *inputs* are pinned instead.** There is no
 headless browser in the test suite, so `TestDashboardScreenshotStampIsCurrent`
-hashes everything that decides what that page looks like: the generated
-`/model.js`, `/themes.css` and `/theme.js`, plus the three embedded assets:
+hashes everything that decides what that page looks like: the fixture
+(`uitest.PublishedReport()`), the generated
+`/model.js`, `/themes.css` and `/theme.js`, and the three embedded assets,
 against `internal/ui/web/testdata/web-shot.stamp`, and names which one moved.
 
 Re-shooting it does not need the demo VM. `TestScreenshotServe` puts the real
-dashboard: every route, asset and generated stylesheet from `Server.Handler`,
-on the default theme and arrangement, in front of the same fixture the
+dashboard (every route, asset and generated stylesheet from `Server.Handler`,
+on the default theme) in front of the same fixture the
 terminal frame draws, so both published screenshots are pictures of one host:
 
 ```bash
@@ -314,7 +320,7 @@ sets the URI and checks for that leftover; raw `vagrant` does neither.
 
 If the host also runs **Docker**, Docker sets the kernel `FORWARD` policy to
 DROP, which blocks the VM's outbound network (apt/curl time out during
-provisioning). Allow the libvirt bridge to forward + masquerade: see the
+provisioning). Allow the libvirt bridge to forward: see the
 Troubleshooting section of [demo/README.md](../demo/README.md) for the exact
 `firewall-cmd` commands. Applying them **before** the first `vagrant up`
 avoids the issue cleanly.
@@ -334,8 +340,8 @@ avoids the issue cleanly.
 
 ## Optional tools
 
-- **Trivy** enables image CVE scanning; Hostveil skips that domain cleanly
-  when it's absent. The demo VM installs it automatically.
+- **Trivy** enables CVE scanning of images and host packages; Hostveil skips
+  that domain cleanly when it's absent. The demo VM installs it automatically.
 - **Ollama** (local LLM) powers the opt-in `hostveil explain --ai` by
   default; without it, explanations are deterministic. Never required:
   `HOSTVEIL_AI_PROVIDER=anthropic` or `openai` uses an external API instead,

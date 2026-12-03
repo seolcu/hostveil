@@ -39,12 +39,14 @@ sudo usermod -aG libvirt "$USER"     # then log out/in (or: newgrp libvirt)
 
 That's it: the same `Vagrantfile` picks libvirt or VirtualBox automatically.
 
-> **On the disk.** The box ships 8.7GB and this demo does not fit: the seven
-> outdated images are 3.8GB and Trivy's vulnerability DB is another 1.2GB. The
+> **On the disk.** The box ships 8.7GB and this demo does not fit once the
+> stack images, Trivy's vulnerability DB (about 1.2GB), Ubuntu and the Go
+> toolchain are on it. The
 > `Vagrantfile` asks for 24GB, which is sparse and costs what it uses. libvirt
 > does this on its own; VirtualBox needs the plugin above, and without it the
-> demo still comes up but the CVE domain runs out of room: Trivy unpacks an
-> image to scan it, so the two 1.32GB images cannot be scanned at all, and a
+> demo still comes up but the CVE domain can run out of room: Trivy unpacks an
+> image to scan it, so an image larger than the free space cannot be scanned at
+> all, and a
 > vulnerability score that skipped the heaviest images is *better* than the
 > truth. Hostveil says "partial" when this happens; the number beside it is
 > still wrong.
@@ -97,7 +99,9 @@ VM boots, never gets an address, and Vagrant gives up minutes later with
 > itself a nice thing to demo.
 
 **Web dashboard**: port 8787 is forwarded to the host, so while
-`./run.sh web` is running, open **<http://localhost:8787>** in your browser.
+`./run.sh web` is running, open the URL it prints in your browser. It is
+`http://localhost:8787/?t=...`, and the dashboard answers 401 without the
+token.
 
 Hostveil is built from the synced repo at `/hostveil`, so it reflects your
 local source **as of the last sync and rebuild**. After editing code on the
@@ -178,7 +182,7 @@ libvirt):
 ./run.sh up && ./homelab setup     # once, with internet: warms Trivy, saves a memory snapshot
 ```
 
-From then on the demo is what a self-hoster actually types:
+From then on the demo is what a self-hoster types:
 
 ```bash
 ssh homelab          # starts the VM by itself if it is off
@@ -273,9 +277,8 @@ another five-minute timeout:
 - **`--permanent` is not optional in practice.** Runtime rules are gone after
   a reboot, and Docker sets the policy again the moment it starts, so the
   problem comes back looking brand new.
-- **Inbound is replies only.** This VM publishes an *unauthenticated Docker
-  API* on 2375, which `dockerd.api-unauthenticated` detects, so
-  nothing should be able to open a connection *to* it. Outbound plus
+- **Inbound is replies only.** Nothing outside should be able to open a
+  connection *to* the VM, which runs the seeded weak stacks. Outbound plus
   `RELATED,ESTABLISHED` is all the provisioning needs. `vagrant ssh` and the
   forwarded 8787 are unaffected either way: the host sits on that bridge
   directly, so its own traffic never passes through `FORWARD`.

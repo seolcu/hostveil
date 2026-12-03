@@ -72,7 +72,11 @@ func TestIssueFormsAreWellFormed(t *testing.T) {
 			Name        string `yaml:"name"`
 			Description string `yaml:"description"`
 			Body        []struct {
-				Type string `yaml:"type"`
+				Type       string `yaml:"type"`
+				ID         string `yaml:"id"`
+				Attributes struct {
+					Options []any `yaml:"options"`
+				} `yaml:"attributes"`
 			} `yaml:"body"`
 		}
 		if err := yaml.Unmarshal(raw, &form); err != nil {
@@ -85,9 +89,26 @@ func TestIssueFormsAreWellFormed(t *testing.T) {
 		if len(form.Body) == 0 {
 			t.Errorf("%s has no body elements", name)
 		}
+		validTypes := map[string]bool{
+			"markdown": true, "textarea": true, "input": true,
+			"dropdown": true, "checkboxes": true,
+		}
+		seenIDs := map[string]bool{}
 		for i, el := range form.Body {
-			if el.Type == "" {
-				t.Errorf("%s body element %d declares no type", name, i)
+			if !validTypes[el.Type] {
+				t.Errorf("%s body element %d declares unknown type %q", name, i, el.Type)
+				continue
+			}
+			if el.Type != "markdown" {
+				if el.ID != "" {
+					if seenIDs[el.ID] {
+						t.Errorf("%s body element %d reuses id %q", name, i, el.ID)
+					}
+					seenIDs[el.ID] = true
+				}
+				if (el.Type == "dropdown" || el.Type == "checkboxes") && len(el.Attributes.Options) == 0 {
+					t.Errorf("%s body element %d (%s) declares no options", name, i, el.Type)
+				}
 			}
 		}
 	}
@@ -135,39 +156,53 @@ func TestCitationFileMatchesTheRepo(t *testing.T) {
 }
 
 var (
-	mdImage   = regexp.MustCompile(`!\[[^\]]*\]\(([^)\s]+)`)
-	htmlImage = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
-	mdLink    = regexp.MustCompile(`[^!]\[[^\]]*\]\(([^)\s]+)`)
+	mdImage    = regexp.MustCompile(`!\[[^\]]*\]\(([^)\s]+)`)
+	htmlImage  = regexp.MustCompile(`<img[^>]+src="([^"]+)"`)
+	htmlSource = regexp.MustCompile(`<source[^>]+srcset="([^"]+)"`)
+	mdLink     = regexp.MustCompile(`[^!]\[[^\]]*\]\(([^)\s]+)`)
 )
 
-// TestReadmeLocalReferencesExist does for README.md what
-// TestReferencedPathsExist does for AGENTS.md: every repo-relative image and
-// link must resolve. The hero screenshot is the first thing the project page
-// shows, and a moved PNG turns it into a broken-image icon with no CI signal.
+// TestReadmeLocalReferencesExist checks that every repo-relative image and
+// link across the repository markdown docs resolves. The hero screenshot is
+// the first thing the project page shows, and a moved PNG turns it into a
+// broken-image icon with no CI signal.
 func TestReadmeLocalReferencesExist(t *testing.T) {
 	root := repoRoot(t)
-	for _, path := range []string{"README.md", "README.ko.md"} {
-		readme := readRepoFile(t, path)
+	docs := []struct {
+		path    string
+		minRefs int
+	}{
+		{"README.md", 3},
+		{"README.ko.md", 3},
+		{filepath.Join("docs", "DEVELOPMENT.md"), 2},
+		{"CONTRIBUTING.md", 0},
+		{"SECURITY.md", 0},
+		{filepath.Join("demo", "README.md"), 0},
+	}
+	for _, doc := range docs {
+		body := readRepoFile(t, doc.path)
+		base := filepath.Dir(filepath.Join(root, doc.path))
 
 		var refs []string
-		for _, re := range []*regexp.Regexp{mdImage, htmlImage, mdLink} {
-			for _, m := range re.FindAllStringSubmatch(readme, -1) {
+		for _, re := range []*regexp.Regexp{mdImage, htmlImage, htmlSource, mdLink} {
+			for _, m := range re.FindAllStringSubmatch(body, -1) {
 				target := m[1]
 				if strings.Contains(target, "://") || strings.HasPrefix(target, "#") || strings.HasPrefix(target, "mailto:") {
 					continue
 				}
 				target, _, _ = strings.Cut(target, "#")
+				if target == "" {
+					continue
+				}
 				refs = addUnique(refs, target)
 			}
 		}
-		// The same nothing-extracted guard as the AGENTS.md tests: each README
-		// links at least its license, module file, and two screenshots today.
-		if len(refs) < 3 {
-			t.Fatalf("only %d local references extracted from %s (%v); extraction is broken", len(refs), path, refs)
+		if len(refs) < doc.minRefs {
+			t.Fatalf("only %d local references extracted from %s (%v); extraction is broken", len(refs), doc.path, refs)
 		}
 		for _, ref := range refs {
-			if _, err := os.Stat(filepath.Join(root, ref)); err != nil {
-				t.Errorf("%s references %q, which does not exist", path, ref)
+			if _, err := os.Stat(filepath.Join(base, ref)); err != nil {
+				t.Errorf("%s references %q, which does not exist", doc.path, ref)
 			}
 		}
 	}
@@ -206,6 +241,9 @@ func TestCitationKeywordsAreTopicShaped(t *testing.T) {
 	}
 	if len(keywords) < 5 {
 		t.Fatalf("parsed %d keywords out of CITATION.cff; the extraction is broken", len(keywords))
+	}
+	if len(keywords) > 20 {
+		t.Errorf("CITATION.cff lists %d keywords; GitHub accepts at most 20 repository topics", len(keywords))
 	}
 
 	ok := regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,48}[a-z0-9]$`)

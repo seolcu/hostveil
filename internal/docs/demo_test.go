@@ -3,6 +3,8 @@ package docs
 import (
 	"os/exec"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -29,9 +31,45 @@ func TestDemoDashboardPortStaysTruthful(t *testing.T) {
 	}
 }
 
+// Every demo script must at least parse. homelab has no .sh suffix, so a
+// find for *.sh would skip it.
 func TestDemoHelperIsValidShell(t *testing.T) {
-	path := filepath.Join(repoRoot(t), "demo", "run.sh")
-	if out, err := exec.Command("bash", "-n", path).CombinedOutput(); err != nil {
-		t.Fatalf("bash -n demo/run.sh: %v\n%s", err, out)
+	for _, name := range []string{"run.sh", "provision.sh", "homelab"} {
+		path := filepath.Join(repoRoot(t), "demo", name)
+		if out, err := exec.Command("bash", "-n", path).CombinedOutput(); err != nil {
+			t.Errorf("bash -n demo/%s: %v\n%s", name, err, out)
+		}
 	}
+}
+
+// provision.sh installs the Go toolchain the VM builds Hostveil with. One
+// older than go.mod's directive makes that build download another toolchain,
+// which fails at a booth with no internet.
+func TestDemoProvisionsTheGoThatGoModAsksFor(t *testing.T) {
+	mod := regexp.MustCompile(`(?m)^go (\S+)$`).FindStringSubmatch(readRepoFile(t, "go.mod"))
+	prov := regexp.MustCompile(`(?m)^GO_VERSION=(\S+)$`).FindStringSubmatch(
+		readRepoFile(t, filepath.Join("demo", "provision.sh")))
+	if mod == nil || prov == nil {
+		t.Fatalf("could not read the Go version (go.mod: %v, provision.sh: %v)", mod != nil, prov != nil)
+	}
+	if goVersionLess(prov[1], mod[1]) {
+		t.Errorf("demo/provision.sh installs Go %s, older than go.mod's %s", prov[1], mod[1])
+	}
+}
+
+func goVersionLess(a, b string) bool {
+	pa, pb := strings.Split(a, "."), strings.Split(b, ".")
+	for i := 0; i < len(pa) || i < len(pb); i++ {
+		var x, y int
+		if i < len(pa) {
+			x, _ = strconv.Atoi(pa[i])
+		}
+		if i < len(pb) {
+			y, _ = strconv.Atoi(pb[i])
+		}
+		if x != y {
+			return x < y
+		}
+	}
+	return false
 }

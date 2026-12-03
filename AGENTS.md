@@ -28,7 +28,7 @@ Never run the binary against your own machine. Use the demo VM: `cd demo && ./ru
 
 ## Architecture
 
-**One engine, three thin UIs.** `internal/core.Engine` owns scanning, scoring, classification, preview, apply and rollback. CLI, TUI and web only render it. UIs may import `core`, `model`, `internal/ui/theme` and `internal/glyph`, never `internal/fix`, `internal/history`, `internal/check` or `internal/compose` (`internal/ui/uitest.AssertThinUI`).
+**One engine, three thin UIs.** `internal/core.Engine` owns scanning, scoring, classification, preview, apply and rollback. CLI, TUI and web only render it. UIs may import `core`, `model`, `internal/ui/theme` and `internal/glyph`, never `internal/fix`, `internal/history`, `internal/check`, `internal/compose` or `internal/report` (`internal/ui/uitest.AssertThinUI`).
 
 Flow: `cmd/hostveil/app.go` builds the engine (every checker + `fix.Default()`) → `Engine.Scan` detects `platform.Env`, runs checkers concurrently behind `platform.NewScanCache`, validates and classifies findings, scores, diffs against the last scan, persists.
 
@@ -36,7 +36,7 @@ Flow: `cmd/hostveil/app.go` builds the engine (every checker + `fix.Default()`) 
 
 - **`internal/platform`** is the only door to the OS. Inject `CommandRunner`; never call `os/exec` in a checker or fix. Runners must be concurrency-safe. `DefaultRunner` pins `LC_ALL=C` and a default timeout. Any parser that matches words assumes C locale.
 - **`internal/check`**: a `Checker` is `Source()` / `Available()` / `Check()` and is strictly read-only. A missing dependency means `Available() = (false, reason)`, which marks the domain Skipped. Test against `internal/check/checktest`; hand-written fakes drift from it.
-  - Adding a domain: one package under `internal/check/`, a `model.Source` const plus its row in `sourceDefs` (`internal/model/source.go`, caps must still sum to 100), registration in `cmd/hostveil/app.go` in `AllSources()` order, the domain regex in `internal/docs/findings_test.go`, the README and both `checks.html` files, then `go run ./cmd/sitegen`.
+  - Adding a domain: one package under `internal/check/`, a `model.Source` const plus its row in `sourceDefs` (`internal/model/source.go`, caps must still sum to 100), registration in `cmd/hostveil/app.go` in `AllSources()` order, the README and both `checks.html` files, then `go run ./cmd/sitegen`.
 - **`internal/fix`**: a `Fix` is a set of `Action`s.
   - Edit actions carry a **pure** `Transform(in []byte) ([]byte, error)` used by both preview and apply. Keep it pure.
   - Exec actions are argv lists, never a shell.
@@ -69,7 +69,7 @@ Flow: `cmd/hostveil/app.go` builds the engine (every checker + `fix.Default()`) 
   - Exit 0 is not an answer: require `LoadState=loaded` from systemctl.
   - Ask the owning tool for effective layered config (`docker compose config`), and treat an unresolvable merge as a coverage gap.
 - **OS gate**: `platform.AuditableOS` is the one place that asks whether this is Linux. The checkers that probe things existing on macOS consult it (`internal/docs/auditableos_test.go`).
-- **Write the file that wins.** Resolve layered config precedence before editing (`internal/check/ssh` resolves `Include`; `internal/check/sysctl/origin.go` replays systemd-sysctl order, used by `persistSysctl`). Decline to edit package-owned (`/usr/lib`) or boot (`/run`) files.
+- **Edit the highest-precedence file.** Resolve layered config precedence before editing (`internal/check/ssh` resolves `Include`; `internal/check/sysctl/origin.go` replays systemd-sysctl order, used by `persistSysctl`). Decline to edit package-owned (`/usr/lib`) or boot (`/run`) files.
 - **Validators run before the write.** `fix.Action.VerifyCmd` (with `fix.VerifyPathToken`) runs on both the original and the transformed bytes, and is trusted only if it accepts the original. Every SSH fix carries `sshd -t`.
 - **Apply order**
   - Validate → backup (blobs + metadata) → write via `platform.WriteFileAtomic`, keeping ownership.
@@ -142,7 +142,7 @@ Cut by hand. The tag starts `.github/workflows/release.yml`. Release only when a
 
 Steps:
 
-- Write the entry in both `CHANGELOG.md` and `CHANGELOG.ko.md` (`### Features`/`### Bug Fixes`, `### 새 기능`/`### 버그 수정`) and land it through a PR. Move shipped roadmap items in both languages' `roadmap.html` in the same PR.
+- Write the entry in both `CHANGELOG.md` and `CHANGELOG.ko.md` (`### Features`/`### Bug Fixes`, `### 새 기능`/`### 버그 수정`) and land it through a PR. Move shipped roadmap items in both languages' `roadmap.html` and the roadmap diagrams in `README.md` and `README.ko.md` in the same PR.
 - Write the release notes in English, then the Korean inside `<details>`. Images go under `site/assets/releases/<version>/`.
 - Create the release:
 

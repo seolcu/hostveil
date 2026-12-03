@@ -120,7 +120,8 @@ hostveil fix --all --review  # and the Review ones too, after reading what they 
 hostveil rollback <id>   # undo a previously applied fix
 hostveil history         # list applied fixes and their rollback IDs
 hostveil history --scans # the score of every saved scan, oldest first
-hostveil diagnostics     # collect version/OS/crash/scan info to attach to a bug report
+hostveil triage          # collect a compromise triage bundle and inspect it
+hostveil diagnostics     # collect version/OS/crash/scan info locally for a bug report (never uploaded)
 hostveil explain <id>    # explain a finding (add --ai for an AI second opinion)
 hostveil export --format markdown --output report.md  # or json, sarif
 hostveil ai-context "a personal media server, want fast patches over stability"
@@ -143,8 +144,8 @@ does not have to parse any output.
 
 | Code | Meaning |
 | --- | --- |
-| `0` | The scan ran and found nothing High. |
-| `1` | At least one unfixed High finding. |
+| `0` | The scan ran and found nothing HIGH. |
+| `1` | At least one unfixed HIGH finding. |
 | `3` | A detection domain failed completely, so the scan covered less of the host than it should have. |
 
 ```bash
@@ -186,7 +187,8 @@ Every finding has one of four kinds:
 | Unavailable | A real problem with no fix yet, such as a CVE with no published patch. | No |
 
 `fix --all` applies the Auto fixes. `fix --all --review` also applies each
-Review fix through its first alternative.
+Review fix through its first alternative, skipping individual-only Review fixes
+that must be applied one at a time by finding ID.
 
 A finding is Auto only when all three of these hold:
 
@@ -202,8 +204,9 @@ Manual when there is one thing to do and no safe way to automate it.
 procedure.
 
 Some changes take effect later than the write. A Compose file is read when the
-container is recreated, a systemd drop-in when the unit is reloaded and a
-sysctl drop-in at the next boot. Until then the finding stays in the score and
+container is recreated, a systemd drop-in when the unit is reloaded, and a
+Review sysctl drop-in (or an Auto sysctl drop-in inside a container where
+`/proc/sys` is read-only) at the next boot. Until then the finding stays in the score and
 its row is marked `PEND`. Each fix names the command that puts it in force.
 
 ## Scoring
@@ -218,9 +221,9 @@ finding still costs something. Severity sets the share:
 
 | Level | Meaning | Share of what the axis has left |
 | --- | --- | --- |
-| High | Reachable or usable right now, from off the host, by someone holding nothing. | One half |
-| Medium | Needs a foothold, a guessed credential or a local account. | One eighth |
-| Low | Defence in depth. No known path today. | One sixteenth |
+| HIGH | Reachable or usable right now, from off the host, by someone holding nothing. | One half |
+| MEDIUM | Needs a foothold, a guessed credential or a local account. | One eighth |
+| LOW | Defence in depth. No known path today. | One sixteenth |
 
 Repeats of one finding ID on one axis are damped harmonically, so four services
 missing the same setting count as one mistake made four times. A finding that
@@ -252,7 +255,7 @@ column is what you pass to `hostveil fix` and `hostveil explain`.
 | Accounts | `accounts.*` | Who can become root: non-root accounts with UID 0, login accounts with an empty password, and accounts a sudo rule lets run anything as root without a password (cloud and VM images ship that rule so the first login works). Hostveil asks sudo what each account may run | root (for `/etc/shadow` and sudo) |
 | File permissions | `fileperms.*` | Over-permissive modes on `/etc/shadow`, `/etc/passwd`, `/etc/group`, `sshd_config` and SSH host private keys | — |
 | AI agent runtimes | `agent.*` | OpenClaw, Hermes Agent and Goose: a gateway reachable from other machines, authentication turned off on such a gateway, unrestricted shell and elevated tools, a disabled sandbox, and loose permissions on the config and the API keys next to it | — |
-| Kernel hardening | `sysctl.*` | Eight kernel parameters read from `/proc/sys` that limit what a local user or a spoofed packet can do. No `sysctl` binary needed | — |
+| Kernel hardening | `sysctl.*` | Kernel parameters read from `/proc/sys` and unused kernel module blocks under `/etc/modprobe.d` that limit what a local user or a spoofed packet can do. No `sysctl` binary needed | — |
 | Docker daemon | `dockerd.*` | The daemon under your containers. An API served over TCP without TLS client verification gives root to anyone who can reach the port. Hostveil also checks for a world-writable socket, who is in the socket's group, and the defaults for no-new-privileges, userns-remap and live-restore | Docker |
 | Service hardening | `systemd.*` | Units you installed yourself, read from systemd's effective configuration: whether a service can gain privileges through setuid, write to `/usr` and `/etc`, read every user's home directory or share `/tmp` with the rest of the host. Units shipped by the distribution are left to the distribution | systemd |
 | Reverse proxy | `proxy.*` | nginx from `/etc/nginx` (following `include` into `conf.d` and `sites-enabled`): deprecated TLS versions and directory listing. Caddy from `/etc/caddy` or a container's mounted Caddyfile: an admin API reachable beyond loopback, which needs no authentication and can replace the whole configuration, and `file_server browse`. Traefik from your Compose files: the dashboard in insecure mode, which lists every backend address without a login | — |
@@ -274,7 +277,7 @@ Hostveil can report 194 findings across those domains. 181 of them carry a
 fix: Hostveil applies 77 unattended and 104 only after you have read the diff.
 <!-- /hostveil:counts -->
 
-The remaining findings are Manual. Each one is listed in
+The remaining findings are Manual or Unavailable. Each Manual one is listed in
 [`internal/fix/register.go`](internal/fix/register.go) with the reason Hostveil
 leaves it to you, and the build fails when a Manual finding has no reason
 written down.

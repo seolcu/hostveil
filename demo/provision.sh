@@ -7,7 +7,9 @@ set -euo pipefail
 
 REPO=/hostveil                 # synced folder → repo root
 DEMO="$REPO/demo"
-GO_VERSION=1.26.3
+# The toolchain go.mod asks for, so the build in step 10 never downloads a
+# second one (the booth may be offline). internal/docs/demo_test.go checks it.
+GO_VERSION=1.26.7
 export DEBIAN_FRONTEND=noninteractive
 
 echo "==> [0/10] prefer IPv4 (libvirt NAT usually has no IPv6 egress → apt/curl/docker fail on IPv6)"
@@ -23,7 +25,6 @@ echo "==> [2/10] Docker (official convenience script: gives 'docker compose')"
 if ! command -v docker >/dev/null 2>&1; then
   curl -fsSL https://get.docker.com | sh
 fi
-systemctl enable --now docker
 # Root only: vagrant is not in the docker group, so dockerd.group-members
 # has nothing to report and every docker command here and in run.sh is sudo.
 #
@@ -43,6 +44,7 @@ if ! /usr/local/go/bin/go version 2>/dev/null | grep -q "go${GO_VERSION}"; then
   curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${ARCH}.tar.gz" -o /tmp/go.tgz
   rm -rf /usr/local/go
   tar -C /usr/local -xzf /tmp/go.tgz
+  rm -f /tmp/go.tgz
 fi
 export PATH="$PATH:/usr/local/go/bin"
 
@@ -108,8 +110,8 @@ cp /etc/issue /etc/issue.net
 # keeps them to administrators (fileperms.compiler).
 chmod 0750 /usr/bin/*-linux-gnu-as /usr/bin/*-linux-gnu-ld.bfd /usr/bin/*-linux-gnu-ld.gold 2>/dev/null || true
 # Not a router, so it sends no ICMP redirects. Docker turns on forwarding,
-# which is why sysctl.send-redirects stays a Review finding on a Docker host
-# instead of being settled from ip_forward.
+# so sysctl.send-redirects stays a Review finding on a Docker host: ip_forward
+# alone cannot settle it.
 printf 'net.ipv4.conf.all.send_redirects = 0\nnet.ipv4.conf.default.send_redirects = 0\n' > /etc/sysctl.d/60-local-net.conf
 sysctl -p /etc/sysctl.d/60-local-net.conf >/dev/null || true
 # No USB drives on this box.
@@ -137,11 +139,11 @@ echo "==> [8/10] self-hosted AI agent runtime configs (OpenClaw + Hermes)"
 # runtime by its home-directory layout and judges the config and file modes,
 # which is exactly the ground these fixtures cover.
 #
-# The one thing it cannot show is the listener cross-check. The finding is
-# High either way (the firewall and the listener decide the confidence, not
-# the level, and both ride in the evidence) but with nothing bound to
-# :18789 the evidence says the binding came from the config. To see the other case in the demo, run something on
-# the port first:  python3 -m http.server 18789 --bind 0.0.0.0 &
+# The seeded openclaw.json binds the gateway to loopback, so
+# agent.gateway-exposed does not fire here. To see it, set "bind" to "lan"
+# in ~/.openclaw/openclaw.json and rescan; with something listening on
+# :18789 (python3 -m http.server 18789 --bind 0.0.0.0 &) the evidence also
+# carries the listener cross-check.
 install -d -m 0700 -o vagrant -g vagrant /home/vagrant/.openclaw
 install -d -m 0755 -o vagrant -g vagrant /home/vagrant/.openclaw/credentials  # too open → agent.secret-exposed
 install -d -m 0700 -o vagrant -g vagrant /home/vagrant/.openclaw/state
