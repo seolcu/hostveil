@@ -337,3 +337,84 @@ func TestInlineSecretReadsTheEnvironmentAsWritten(t *testing.T) {
 		t.Error("a literal default is written into the compose file")
 	}
 }
+
+func TestSecurityOptNormalizationRootImageHealthcheckAndRuntimeRules(t *testing.T) {
+	if got := imageBasename("redis@sha256:abcdef"); got != "redis" {
+		t.Errorf("imageBasename digest = %q, want redis", got)
+	}
+	if got := imageBasename("localhost:5000/org/postgres:16@sha256:abc"); got != "postgres" {
+		t.Errorf("imageBasename registry port = %q, want postgres", got)
+	}
+
+	for _, user := range []string{"0:1000", "root:staff", ":1000"} {
+		if _, flagged := ruleRunsAsRoot(compose.Service{Name: "app", User: user}); !flagged {
+			t.Errorf("user %q should be flagged as root", user)
+		}
+	}
+	if _, flagged := ruleRunsAsRoot(compose.Service{Name: "app", User: "1000:0"}); flagged {
+		t.Error("user 1000:0 is non-root UID")
+	}
+
+	for _, opt := range []string{"no-new-privileges", "no-new-privileges=true", "no-new-privileges:true"} {
+		if _, flagged := ruleNoNewPrivileges(compose.Service{Name: "app", SecurityOpt: []string{opt}}); flagged {
+			t.Errorf("security_opt %q should satisfy no-new-privileges", opt)
+		}
+	}
+	if _, flagged := ruleSeccompUnconfined(compose.Service{Name: "app", SecurityOpt: []string{"seccomp=unconfined"}}); !flagged {
+		t.Error("seccomp=unconfined must be flagged")
+	}
+	if _, flagged := ruleAppArmorUnconfined(compose.Service{Name: "app", SecurityOpt: []string{"apparmor=unconfined"}}); !flagged {
+		t.Error("apparmor=unconfined must be flagged")
+	}
+
+	// Standalone container gets seccomp, apparmor, and userns rules.
+	c := compose.Container{
+		Name: "solo",
+		Service: compose.Service{
+			Name:        "solo",
+			Image:       "alpine:3",
+			UsernsMode:  "host",
+			SecurityOpt: []string{"seccomp=unconfined", "apparmor=unconfined"},
+		},
+	}
+	fs := auditContainer(c)
+	gotIDs := map[string]bool{}
+	for _, item := range fs {
+		gotIDs[item.ID] = true
+	}
+	for _, want := range []string{"compose.ds023", "compose.ds024", "compose.ds026"} {
+		if !gotIDs[want] {
+			t.Errorf("auditContainer missing %s; got %v", want, gotIDs)
+		}
+	}
+
+	// Healthcheck disable: true and test: ["NONE"] mean no healthcheck.
+	for _, yml := range []string{
+		"services:\n  a:\n    image: alpine\n    healthcheck:\n      disable: true\n",
+		"services:\n  a:\n    image: alpine\n    healthcheck:\n      test: [\"NONE\"]\n",
+	} {
+		proj, err := compose.Parse("x.yml", []byte(yml))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, flagged := ruleNoHealthcheck(proj.Services["a"]); !flagged {
+			t.Errorf("disabled healthcheck should still trigger ds012:\n%s", yml)
+		}
+	}
+
+	// Deterministic env key ordering in ruleInlineSecret.
+	secretSvc := compose.Service{
+		Name: "app",
+		RawEnvironment: compose.Environment{
+			"Z_API_SECRET": "supersecretvalue123",
+			"A_API_SECRET": "supersecretvalue456",
+			"M_API_SECRET": "supersecretvalue789",
+		},
+	}
+	for range 20 {
+		found, ok := ruleInlineSecret(secretSvc)
+		if !ok || found.Evidence["variable"] != "A_API_SECRET" {
+			t.Fatalf("expected deterministic first sorted key A_API_SECRET, got %v (%v)", found.Evidence["variable"], ok)
+		}
+	}
+}

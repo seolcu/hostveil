@@ -146,6 +146,8 @@ type coverageGaps struct {
 type sshdConfig struct {
 	values    map[string]string
 	origin    map[string]string
+	order     map[string]int
+	seq       int
 	filesRead int
 }
 
@@ -170,6 +172,7 @@ func parseConfigFile(path string) (sshdConfig, coverageGaps, error) {
 		cfg: sshdConfig{
 			values: map[string]string{},
 			origin: map[string]string{},
+			order:  map[string]int{},
 		},
 		visited: map[string]bool{},
 	}
@@ -258,8 +261,13 @@ func (p *includeParser) set(key, val, path string) {
 	if _, seen := p.cfg.values[key]; seen {
 		return // sshd keeps the first value obtained
 	}
+	if p.cfg.order == nil {
+		p.cfg.order = map[string]int{}
+	}
+	p.cfg.seq++
 	p.cfg.values[key] = val
 	p.cfg.origin[key] = path
+	p.cfg.order[key] = p.cfg.seq
 }
 
 // include expands one Include directive in place. A directive may carry
@@ -269,13 +277,25 @@ func (p *includeParser) include(val string, depth int) {
 	if depth >= maxIncludeDepth {
 		return
 	}
-	for _, pattern := range strings.Fields(val) {
+	for _, pattern := range splitSSHArgs(val) {
 		if !filepath.IsAbs(pattern) {
 			pattern = filepath.Join(p.baseDir, pattern)
 		}
 		matches, err := filepath.Glob(pattern)
 		if err != nil {
 			continue // malformed pattern; sshd would reject the config completely
+		}
+		if len(matches) == 0 && strings.ContainsAny(pattern, "*?[") {
+			if _, rerr := os.ReadDir(filepath.Dir(pattern)); rerr != nil && !os.IsNotExist(rerr) {
+				p.unread = append(p.unread, pattern)
+			}
+			continue
+		}
+		if len(matches) == 0 {
+			if _, serr := os.Stat(pattern); serr != nil && !os.IsNotExist(serr) {
+				p.unread = append(p.unread, pattern)
+			}
+			continue
 		}
 		sort.Strings(matches)
 		for _, m := range matches {
@@ -294,7 +314,13 @@ func (p *includeParser) readInto(path string, depth int) {
 	p.visited[path] = true
 
 	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
+	if err != nil {
+		if !os.IsNotExist(err) {
+			p.unread = append(p.unread, path)
+		}
+		return
+	}
+	if info.IsDir() {
 		return // sshd ignores directories matched by a glob
 	}
 	data, err := platform.ReadFileBounded(path, 4<<20)
@@ -307,13 +333,62 @@ func (p *includeParser) readInto(path string, depth int) {
 }
 
 func splitDirective(line string) (key, val string, ok bool) {
-	// Directives are "Keyword value", optionally with '='.
-	line = strings.TrimSpace(strings.ReplaceAll(line, "=", " "))
-	fields := strings.Fields(line)
-	if len(fields) < 2 {
+	// Directives are "Keyword value", optionally separated by '=' and with
+	// double-quoted arguments per sshd_config(5).
+	line = strings.TrimSpace(line)
+	if line == "" {
 		return "", "", false
 	}
-	return fields[0], strings.Join(fields[1:], " "), true
+	end := strings.IndexAny(line, " \t=")
+	if end <= 0 {
+		return "", "", false
+	}
+	key = line[:end]
+	rest := strings.TrimLeft(line[end:], " \t")
+	if strings.HasPrefix(rest, "=") {
+		rest = strings.TrimLeft(rest[1:], " \t")
+	}
+	if rest == "" {
+		return "", "", false
+	}
+	if strings.EqualFold(key, "include") {
+		return key, rest, true
+	}
+	args := splitSSHArgs(rest)
+	if len(args) == 0 {
+		return "", "", false
+	}
+	return key, strings.Join(args, " "), true
+}
+
+func splitSSHArgs(s string) []string {
+	var out []string
+	for i := 0; i < len(s); {
+		for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
+			i++
+		}
+		if i >= len(s) {
+			break
+		}
+		if s[i] == '"' {
+			i++
+			start := i
+			for i < len(s) && s[i] != '"' {
+				i++
+			}
+			out = append(out, s[start:i])
+			if i < len(s) && s[i] == '"' {
+				i++
+			}
+			continue
+		}
+		start := i
+		for i < len(s) && s[i] != ' ' && s[i] != '\t' {
+			i++
+		}
+		out = append(out, s[start:i])
+	}
+	return out
 }
 
 func effective(cfg sshdConfig, key, def string) string {
@@ -460,18 +535,9 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 	// The contradiction case only: PasswordAuthentication no is meant to end
 	// password guessing, but keyboard-interactive runs the same PAM password
 	// prompt through a different door. KbdInteractiveAuthentication defaults
-	// to yes, and ChallengeResponseAuthentication is its pre-8.7 alias: an
-	// operator who disabled either one has already closed the door.
-	kbdKey := "KbdInteractiveAuthentication"
-	kbd := effective(cfg, kbdKey, "")
-	if kbd == "" {
-		if v := effective(cfg, "ChallengeResponseAuthentication", ""); v != "" {
-			kbdKey = "ChallengeResponseAuthentication"
-			kbd = v
-		} else {
-			kbd = "yes"
-		}
-	}
+	// to yes, and ChallengeResponseAuthentication is its pre-8.7 alias; sshd
+	// applies first-seen precedence across both names.
+	kbdKey, kbd := effectiveAlias(cfg, "KbdInteractiveAuthentication", "ChallengeResponseAuthentication", "yes")
 	if kbd == "yes" && effective(cfg, "PasswordAuthentication", "yes") == "no" {
 		out = append(out, model.NewFinding("ssh.kbdinteractive", "SSH still accepts interactive password prompts",
 			model.SeverityMedium, model.SourceSSH, model.RemediationReview,
@@ -481,6 +547,26 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 	}
 
 	return out
+}
+
+func effectiveAlias(cfg sshdConfig, primary, alias, def string) (key, val string) {
+	pLow, aLow := strings.ToLower(primary), strings.ToLower(alias)
+	pv, pOK := cfg.values[pLow]
+	av, aOK := cfg.values[aLow]
+	switch {
+	case pOK && aOK:
+		po, ao := cfg.order[pLow], cfg.order[aLow]
+		if ao > 0 && (po == 0 || ao < po) {
+			return alias, strings.ToLower(av)
+		}
+		return primary, strings.ToLower(pv)
+	case pOK:
+		return primary, strings.ToLower(pv)
+	case aOK:
+		return alias, strings.ToLower(av)
+	default:
+		return primary, def
+	}
 }
 
 // parseSSHDuration parses sshd's time format: a bare number is seconds, and

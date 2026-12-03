@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/seolcu/hostveil/internal/platform"
-	"gopkg.in/yaml.v3"
 )
 
 // composeProjectLabel is set by Docker Compose on every container it creates.
@@ -73,6 +72,7 @@ type dockerContainer struct {
 		NetworkMode    string              `json:"NetworkMode"`
 		PidMode        string              `json:"PidMode"`
 		IpcMode        string              `json:"IpcMode"`
+		UsernsMode     string              `json:"UsernsMode"`
 		ReadonlyRootfs bool                `json:"ReadonlyRootfs"`
 		CapAdd         []string            `json:"CapAdd"`
 		SecurityOpt    []string            `json:"SecurityOpt"`
@@ -83,6 +83,14 @@ type dockerContainer struct {
 			Name string `json:"Name"`
 		} `json:"RestartPolicy"`
 	} `json:"HostConfig"`
+	Mounts []dockerMount `json:"Mounts"`
+}
+
+type dockerMount struct {
+	Type        string `json:"Type"`
+	Source      string `json:"Source"`
+	Destination string `json:"Destination"`
+	RW          bool   `json:"RW"`
 }
 
 type hostIP struct {
@@ -121,22 +129,21 @@ func (e dockerContainer) toService(name string) Service {
 		NetworkMode: e.HostConfig.NetworkMode,
 		Pid:         e.HostConfig.PidMode,
 		Ipc:         e.HostConfig.IpcMode,
+		UsernsMode:  e.HostConfig.UsernsMode,
 		ReadOnly:    e.HostConfig.ReadonlyRootfs,
 		User:        e.Config.User,
 		Restart:     e.HostConfig.RestartPolicy.Name,
 		CapAdd:      e.HostConfig.CapAdd,
 		SecurityOpt: e.HostConfig.SecurityOpt,
 		Ports:       inspectPorts(e.HostConfig.PortBindings),
-		Volumes:     inspectVolumes(e.HostConfig.Binds),
+		Volumes:     inspectVolumes(e.HostConfig.Binds, e.Mounts),
 	}
 	// Docker reports "no restart policy" as the empty string on older
 	// daemons and as "no" on newer ones; the rule already treats both as
 	// unset, so no normalization is needed here.
-	if e.Config.Healthcheck != nil && len(e.Config.Healthcheck.Test) > 0 {
-		// The rule only tests this for nil. A container's healthcheck has no
-		// YAML form to reproduce, and inventing one would be a lie about
-		// where the setting came from, so a bare node stands for "present".
-		s.Healthcheck = &yaml.Node{Kind: yaml.MappingNode}
+	if e.Config.Healthcheck != nil && len(e.Config.Healthcheck.Test) > 0 &&
+		!strings.EqualFold(strings.TrimSpace(e.Config.Healthcheck.Test[0]), "NONE") {
+		s.Healthcheck = &Healthcheck{Test: e.Config.Healthcheck.Test}
 	}
 	if e.HostConfig.Memory > 0 {
 		s.MemLimit = fmt.Sprintf("%d", e.HostConfig.Memory)
@@ -176,11 +183,18 @@ func inspectPorts(bindings map[string][]hostIP) []Port {
 	return ports
 }
 
-// inspectVolumes converts HostConfig.Binds ("/src:/dst:ro") into the
-// normalized Volume list. Only bind mounts appear there; named volumes are
-// listed under Mounts and are not host paths, so the sensitive-path rule
-// has nothing to say about them.
-func inspectVolumes(binds []string) []Volume {
+// inspectVolumes converts HostConfig.Binds ("/src:/dst:ro") and top-level
+// Mounts (created by `--mount type=bind,...`) into the normalized Volume list,
+// deduplicating entries that Docker reports in both fields.
+func inspectVolumes(binds []string, mounts []dockerMount) []Volume {
+	type mountKey struct{ src, dst string }
+	cleanPath := func(p string) string {
+		if p == "/" {
+			return "/"
+		}
+		return strings.TrimSuffix(p, "/")
+	}
+	seen := map[mountKey]bool{}
 	var vols []Volume
 	for _, b := range binds {
 		parts := strings.Split(b, ":")
@@ -193,12 +207,29 @@ func inspectVolumes(binds []string) []Volume {
 		v.Bind = strings.HasPrefix(v.Source, "/")
 		for _, opt := range parts[2:] {
 			for _, o := range strings.Split(opt, ",") {
-				if o == "ro" {
+				if o == "ro" || o == "rro" {
 					v.ReadOnly = true
 				}
 			}
 		}
+		seen[mountKey{cleanPath(v.Source), cleanPath(v.Target)}] = true
 		vols = append(vols, v)
+	}
+	for _, m := range mounts {
+		if m.Type != "bind" || m.Source == "" || m.Destination == "" {
+			continue
+		}
+		k := mountKey{cleanPath(m.Source), cleanPath(m.Destination)}
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		vols = append(vols, Volume{
+			Source:   m.Source,
+			Target:   m.Destination,
+			ReadOnly: !m.RW,
+			Bind:     true,
+		})
 	}
 	return vols
 }

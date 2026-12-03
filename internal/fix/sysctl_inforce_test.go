@@ -26,7 +26,7 @@ func TestAutoSysctlLoadsTheFileItWrote(t *testing.T) {
 	if len(a.AfterWrite) != 0 {
 		t.Errorf("AfterWrite = %v; a refused load must not undo the file", a.AfterWrite)
 	}
-	if want := [][]string{{"sysctl", "-p", a.Path}}; !slices.EqualFunc(a.ApplyNow, want, slices.Equal) {
+	if want := [][]string{{"sysctl", "-e", "-p", a.Path}}; !slices.EqualFunc(a.ApplyNow, want, slices.Equal) {
 		t.Errorf("ApplyNow = %v, want %v", a.ApplyNow, want)
 	}
 	want := [][]string{

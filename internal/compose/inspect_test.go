@@ -224,3 +224,39 @@ func TestMalformedInspectOutputIsAnError(t *testing.T) {
 		t.Error("malformed docker inspect output must be an error")
 	}
 }
+
+func TestInspectMapsMountsUsernsAndDisabledHealthcheck(t *testing.T) {
+	in := `[{
+		"Name": "/standalone",
+		"Config": {
+			"Image": "redis:7",
+			"Healthcheck": {"Test": ["NONE"]}
+		},
+		"HostConfig": {
+			"UsernsMode": "host",
+			"Binds": ["/etc:/host-etc:ro"]
+		},
+		"Mounts": [
+			{"Type": "bind", "Source": "/etc", "Destination": "/host-etc", "RW": false},
+			{"Type": "bind", "Source": "/var/run/docker.sock", "Destination": "/var/run/docker.sock", "RW": true},
+			{"Type": "volume", "Source": "data", "Destination": "/data", "RW": true}
+		]
+	}]`
+	cs, err := parseInspect([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := cs[0].Service
+	if s.UsernsMode != "host" {
+		t.Errorf("UsernsMode = %q, want host", s.UsernsMode)
+	}
+	if s.Healthcheck != nil {
+		t.Errorf("Test:[NONE] must map to nil Healthcheck")
+	}
+	if len(s.Volumes) != 2 {
+		t.Fatalf("expected 2 deduplicated bind volumes, got %+v", s.Volumes)
+	}
+	if s.Volumes[1].Source != "/var/run/docker.sock" || s.Volumes[1].ReadOnly || !s.Volumes[1].Bind {
+		t.Errorf("bind mount from Mounts parsed as %+v", s.Volumes[1])
+	}
+}

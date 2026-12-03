@@ -8,8 +8,8 @@ package ports
 import (
 	"context"
 	"fmt"
+	"net"
 	"os"
-	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -136,13 +136,14 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	// neither answer is safe: flagging would manufacture noise on a
 	// firewalled host, and staying silent would hide real exposure. Say so
 	// instead, and report the rest of the domain as partial.
+	var partial *check.PartialError
 	fwStatus, _ := firewall.Probe(ctx, env.Runner)
 	if len(generic) > 0 {
 		switch fwStatus {
 		case firewall.StatusInactive:
 			findings = append(findings, genericFinding(generic))
 		case firewall.StatusUnknown:
-			return findings, &check.PartialError{
+			partial = &check.PartialError{
 				Reason: "cannot read firewall state; re-run with sudo to judge whether open ports are shielded",
 			}
 		}
@@ -152,35 +153,117 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			findings = append(findings, redisFindings(data, c.RedisConfigPath)...)
 		}
 	}
+	if partial != nil {
+		return findings, partial
+	}
 	return findings, nil
 }
 
 func redisFindings(data []byte, path string) []model.Finding {
-	text := string(data)
+	bindSeen := false
+	bindLoopback := false
+	// Redis enables protected-mode by default unless explicitly set to no.
+	protectedMode := "yes"
+	configDisabled := false
+
+	for _, line := range strings.Split(string(data), "\n") {
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		toks := splitRedisArgs(trimmed)
+		if len(toks) == 0 {
+			continue
+		}
+		switch strings.ToLower(toks[0]) {
+		case "bind":
+			if len(toks) < 2 {
+				continue
+			}
+			bindSeen = true
+			allLoopback := true
+			for _, addr := range toks[1:] {
+				if !isRedisLoopback(strings.TrimPrefix(addr, "-")) {
+					allLoopback = false
+					break
+				}
+			}
+			bindLoopback = allLoopback
+		case "protected-mode":
+			if len(toks) >= 2 {
+				protectedMode = strings.ToLower(toks[1])
+			}
+		case "rename-command":
+			if len(toks) >= 3 && strings.EqualFold(toks[1], "CONFIG") {
+				configDisabled = toks[2] == ""
+			}
+		}
+	}
+
 	var out []model.Finding
 	add := func(id, title, desc, how string, kind model.RemediationKind) {
 		out = append(out, model.NewFinding(id, title, model.SeverityMedium, model.SourcePorts, kind,
 			model.WithDescription(desc), model.WithHowToFix(how), model.WithEvidence("config", path)))
 	}
-	if !regexpLine(text, `bind\s+(127\.0\.0\.1|localhost)(\s|$)`) {
+	if !bindSeen || !bindLoopback {
 		add("ports.redis-bind", "Redis is configured to listen beyond loopback", "Redis should normally be reached by local applications or a private proxy. Every other network attached to the host should not reach it.", "Bind Redis to 127.0.0.1 in "+path+" after confirming no remote client connects directly.", model.RemediationReview)
 	}
-	if !regexpLine(text, `protected-mode\s+yes(\s|$)`) {
+	if protectedMode == "no" {
 		// Unlike its siblings, this carries no caveat: protected-mode yes is
 		// Redis's own upstream default, and the fix only takes effect on the
 		// next Redis restart (TakesEffectOn), so nothing live changes when it
 		// is applied.
 		add("ports.redis-protected-mode", "Redis protected mode is disabled", "Protected mode refuses unsafe remote access when authentication and binding are incomplete.", "Set protected-mode yes in "+path+".", model.RemediationAuto)
 	}
-	if !regexpLine(text, `rename-command\s+CONFIG\s+""(\s|$)`) {
+	if !configDisabled {
 		add("ports.redis-disable-config", "Redis exposes the CONFIG command", "A compromised Redis client can use CONFIG to rewrite runtime settings and persistence paths.", "Disable CONFIG with `rename-command CONFIG \"\"` in "+path+" after checking administration workflows.", model.RemediationReview)
 	}
 	return out
 }
 
-func regexpLine(text, expression string) bool {
-	re := regexp.MustCompile(`(?mi)^\s*` + expression)
-	return re.MatchString(text)
+func splitRedisArgs(line string) []string {
+	var out []string
+	for i := 0; i < len(line); {
+		for i < len(line) && (line[i] == ' ' || line[i] == '\t') {
+			i++
+		}
+		if i >= len(line) {
+			break
+		}
+		if line[i] == '"' || line[i] == '\'' {
+			q := line[i]
+			i++
+			var sb strings.Builder
+			for i < len(line) && line[i] != q {
+				if line[i] == '\\' && i+1 < len(line) {
+					sb.WriteByte(line[i+1])
+					i += 2
+					continue
+				}
+				sb.WriteByte(line[i])
+				i++
+			}
+			if i < len(line) && line[i] == q {
+				i++
+			}
+			out = append(out, sb.String())
+			continue
+		}
+		start := i
+		for i < len(line) && line[i] != ' ' && line[i] != '\t' {
+			i++
+		}
+		out = append(out, line[start:i])
+	}
+	return out
+}
+
+func isRedisLoopback(addr string) bool {
+	if strings.EqualFold(addr, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(strings.Trim(addr, "[]"))
+	return ip != nil && ip.IsLoopback()
 }
 
 // dockerProxy is the process Docker publishes a port through. Its traffic is

@@ -2,6 +2,7 @@ package json5
 
 import (
 	"fmt"
+	"strings"
 )
 
 // span is the byte extent of a value in the original source, end-exclusive.
@@ -22,7 +23,7 @@ type span struct{ start, end int }
 func locate(src []byte) (map[string]span, map[string]bool, error) {
 	s := &scanner{src: src, spans: map[string]span{}, amb: map[string]bool{}}
 	s.ws()
-	if err := s.value(""); err != nil {
+	if err := s.value("", false); err != nil {
 		return nil, nil, err
 	}
 	s.ws()
@@ -63,7 +64,7 @@ func (s *scanner) ws() {
 	}
 }
 
-func (s *scanner) value(path string) error {
+func (s *scanner) value(path string, ambiguous bool) error {
 	s.ws()
 	if s.i >= len(s.src) {
 		return fmt.Errorf("unexpected end of config where a value was expected")
@@ -72,7 +73,7 @@ func (s *scanner) value(path string) error {
 	var err error
 	switch s.src[s.i] {
 	case '{':
-		err = s.object(path)
+		err = s.object(path, ambiguous)
 	case '[':
 		err = s.array()
 	case '"', '\'':
@@ -84,7 +85,9 @@ func (s *scanner) value(path string) error {
 		return err
 	}
 	if path != "" {
-		if _, seen := s.spans[path]; seen {
+		if ambiguous {
+			s.amb[path] = true
+		} else if _, seen := s.spans[path]; seen {
 			s.amb[path] = true
 		}
 		s.spans[path] = span{start, s.i}
@@ -92,7 +95,7 @@ func (s *scanner) value(path string) error {
 	return nil
 }
 
-func (s *scanner) object(path string) error {
+func (s *scanner) object(path string, ambiguous bool) error {
 	s.i++ // '{'
 	for {
 		s.ws()
@@ -116,7 +119,8 @@ func (s *scanner) object(path string) error {
 		if path != "" {
 			child = path + "." + key
 		}
-		if err := s.value(child); err != nil {
+		childAmb := ambiguous || strings.Contains(key, ".")
+		if err := s.value(child, childAmb); err != nil {
 			return err
 		}
 		s.ws()
@@ -148,7 +152,7 @@ func (s *scanner) array() error {
 		}
 		// Elements get no path: a dotted path cannot address an array
 		// element, and lookup in the agent checker cannot either.
-		if err := s.value(""); err != nil {
+		if err := s.value("", false); err != nil {
 			return err
 		}
 		s.ws()

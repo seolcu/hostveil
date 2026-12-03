@@ -180,7 +180,13 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 	var gaps []string
 
 	files := []string{k3sEtc + "/config.yaml"}
-	drops, _ := filepath.Glob(c.path(k3sEtc + "/config.yaml.d/*.yaml"))
+	dropGlob := c.path(k3sEtc + "/config.yaml.d/*.yaml")
+	drops, _ := filepath.Glob(dropGlob)
+	if len(drops) == 0 {
+		if _, rerr := os.ReadDir(filepath.Dir(dropGlob)); rerr != nil && !os.IsNotExist(rerr) {
+			gaps = append(gaps, "could not read "+k3sEtc+"/config.yaml.d; drop-in k3s settings were not audited")
+		}
+	}
 	sort.Strings(drops)
 	for _, d := range drops {
 		files = append(files, strings.TrimPrefix(d, strings.TrimSuffix(c.Root, "/")))
@@ -265,15 +271,21 @@ func (cfg *k3sConfig) applyFlags(argv []string, from string) {
 			cfg.role = a
 			continue
 		}
-		if !strings.HasPrefix(a, "--") {
+		var raw string
+		switch {
+		case strings.HasPrefix(a, "--"):
+			raw = strings.TrimPrefix(a, "--")
+		case a == "-o" || strings.HasPrefix(a, "-o="):
+			raw = strings.TrimPrefix(a, "-")
+		default:
 			continue
 		}
-		name, val, attached := strings.Cut(strings.TrimPrefix(a, "--"), "=")
+		name, val, attached := strings.Cut(raw, "=")
 		value := func() string {
 			if attached {
 				return val
 			}
-			if i+1 < len(argv) && !strings.HasPrefix(argv[i+1], "--") {
+			if i+1 < len(argv) && !strings.HasPrefix(argv[i+1], "-") {
 				i++
 				return argv[i]
 			}

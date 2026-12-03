@@ -98,15 +98,8 @@ func aptOrigin(dir string) string {
 		if err != nil {
 			continue
 		}
-		for _, line := range strings.Split(string(data), "\n") {
-			line = strings.TrimSpace(line)
-			if line == "" || strings.HasPrefix(line, "//") {
-				continue
-			}
-			if strings.Contains(line, "Unattended-Upgrade") {
-				winner = path
-				break
-			}
+		if _, ok := aptPeriodicUnattendedValue(data); ok {
+			winner = path
 		}
 	}
 	return winner
@@ -134,4 +127,106 @@ func aptReadsFragment(name string) bool {
 		}
 	}
 	return base != ""
+}
+
+// aptPeriodicUnattendedValue scans an apt.conf fragment and returns the last
+// value assigned to APT::Periodic::Unattended-Upgrade, handling flat keys and
+// braced scopes while skipping comments and unrelated Unattended-Upgrade::*
+// options such as 50unattended-upgrades' Allowed-Origins block.
+func aptPeriodicUnattendedValue(data []byte) (string, bool) {
+	var scopes []string
+	var lastWord string
+	var val string
+	var found bool
+
+	for i := 0; i < len(data); {
+		c := data[i]
+		switch {
+		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
+			i++
+		case c == '#':
+			for i < len(data) && data[i] != '\n' {
+				i++
+			}
+		case c == '/' && i+1 < len(data) && data[i+1] == '/':
+			for i < len(data) && data[i] != '\n' {
+				i++
+			}
+		case c == '/' && i+1 < len(data) && data[i+1] == '*':
+			i += 2
+			for i+1 < len(data) && (data[i] != '*' || data[i+1] != '/') {
+				i++
+			}
+			i = min(i+2, len(data))
+		case c == '"':
+			i++
+			var sb strings.Builder
+			for i < len(data) {
+				if data[i] == '\\' && i+1 < len(data) {
+					sb.WriteByte(data[i+1])
+					i += 2
+					continue
+				}
+				if data[i] == '"' {
+					i++
+					break
+				}
+				sb.WriteByte(data[i])
+				i++
+			}
+			if lastWord != "" {
+				fullKey := aptFullKey(scopes, lastWord)
+				if strings.EqualFold(fullKey, periodicKey) {
+					val = sb.String()
+					found = true
+				}
+				lastWord = ""
+			}
+		case c == '{':
+			scopes = append(scopes, lastWord)
+			lastWord = ""
+			i++
+		case c == '}':
+			if len(scopes) > 0 {
+				scopes = scopes[:len(scopes)-1]
+			}
+			lastWord = ""
+			i++
+		case c == ';':
+			lastWord = ""
+			i++
+		default:
+			start := i
+			for i < len(data) {
+				ch := data[i]
+				if ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r' ||
+					ch == '"' || ch == '{' || ch == '}' || ch == ';' || ch == '#' {
+					break
+				}
+				if ch == '/' && i+1 < len(data) && (data[i+1] == '/' || data[i+1] == '*') {
+					break
+				}
+				i++
+			}
+			if i == start {
+				i++
+				continue
+			}
+			lastWord = string(data[start:i])
+		}
+	}
+	return val, found
+}
+
+func aptFullKey(scopes []string, key string) string {
+	var parts []string
+	for _, s := range scopes {
+		if s = strings.Trim(s, ":"); s != "" {
+			parts = append(parts, s)
+		}
+	}
+	if key = strings.Trim(key, ":"); key != "" {
+		parts = append(parts, key)
+	}
+	return strings.Join(parts, "::")
 }

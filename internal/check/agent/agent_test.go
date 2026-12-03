@@ -952,3 +952,32 @@ func TestTheGatewayIsFixableOnlyWhereTheConfigSetsTheBind(t *testing.T) {
 		t.Errorf("default bind: remediation %v set %q why %q", f.Remediation, f.Evidence["set"], f.WhyNoFix)
 	}
 }
+
+func TestParseErrorOmitsSudoHintAndUnreadableSecretIsGap(t *testing.T) {
+	h := newHost(t, "alice")
+	h.write("alice", ".openclaw/openclaw.json", "{not valid json", 0o600)
+	_, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	var pe *check.PartialError
+	if !errors.As(err, &pe) {
+		t.Fatalf("expected PartialError for invalid JSON, got %v", err)
+	}
+	if strings.Contains(pe.Reason, "sudo") {
+		t.Errorf("parse error must not advise re-running with sudo: %q", pe.Reason)
+	}
+
+	if os.Geteuid() == 0 {
+		return
+	}
+	h2 := newHost(t, "bob")
+	h2.write("bob", ".hermes/config.yaml", "model: test\n", 0o600)
+	// Mode 0044: world-readable bit trips the rule, while owner-read bit is off so our user cannot open it.
+	h2.write("bob", ".hermes/.env", "OPENAI_API_KEY=sk-secret-value-123456\n", 0o044)
+	_, err = h2.checker().Check(context.Background(), envNoFirewall(""))
+	var pe2 *check.PartialError
+	if !errors.As(err, &pe2) {
+		t.Fatalf("unreadable secret file must produce PartialError, got %v", err)
+	}
+	if !strings.Contains(pe2.Reason, "sudo") {
+		t.Errorf("permission error should keep sudo hint: %q", pe2.Reason)
+	}
+}

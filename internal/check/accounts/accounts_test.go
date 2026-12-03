@@ -226,3 +226,35 @@ func TestEmptyPasswordStillFiresOnARealLoginShell(t *testing.T) {
 		})
 	}
 }
+
+func TestCoreLimitReadsLimitsDAndDashType(t *testing.T) {
+	dir := t.TempDir()
+	pw := filepath.Join(dir, "passwd")
+	sh := filepath.Join(dir, "shadow")
+	limits := filepath.Join(dir, "limits.conf")
+	limitsD := filepath.Join(dir, "limits.d")
+	if err := os.MkdirAll(limitsD, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[string]string{
+		pw:                                     cleanPasswd,
+		sh:                                     "root:$6$abc:19000:0:99999:7:::\nalice:*LK*:19000:0:99999:7:::\n",
+		limits:                                 "# empty\n",
+		filepath.Join(limitsD, "99-core.conf"): "* - core 0\n",
+	} {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := &Checker{PasswdPath: pw, ShadowPath: sh, LimitsPath: limits}
+	fs, err := c.Check(context.Background(), noSudo())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if has(fs, "accounts.core-dumps") {
+		t.Error("limits.d/*.conf with '* - core 0' should disable core dumps")
+	}
+	if has(fs, "accounts.weak-password-hash") {
+		t.Error("locked '*LK*' account must not be flagged as a weak password hash")
+	}
+}

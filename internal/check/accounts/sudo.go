@@ -76,11 +76,42 @@ func grantsPasswordlessRoot(out string) bool {
 		if close < 0 {
 			continue
 		}
+		if !runasAllowsRoot(line[1:close]) {
+			continue
+		}
 		if commandsAreUnrestricted(line[close+1:], noAuth) {
 			return true
 		}
 	}
 	return false
+}
+
+// runasAllowsRoot reports whether a sudoers runas spec inside (...) permits
+// running as root (ALL, root, #0, or empty ()), honoring negations such as
+// (ALL, !root) and ignoring group-only specs like (: root).
+func runasAllowsRoot(spec string) bool {
+	spec = strings.TrimSpace(spec)
+	if spec == "" {
+		return true
+	}
+	userPart, _, hasColon := strings.Cut(spec, ":")
+	userPart = strings.TrimSpace(userPart)
+	if hasColon && userPart == "" {
+		return false
+	}
+	grants := false
+	for _, tok := range strings.Split(userPart, ",") {
+		tok = strings.TrimSpace(tok)
+		if tok == "" {
+			continue
+		}
+		neg := strings.HasPrefix(tok, "!")
+		name := strings.TrimSpace(strings.TrimPrefix(tok, "!"))
+		if name == "ALL" || name == "root" || name == "#0" {
+			grants = !neg
+		}
+	}
+	return grants
 }
 
 // commandsAreUnrestricted walks one privilege line's command list, carrying the

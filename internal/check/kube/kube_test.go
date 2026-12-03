@@ -314,3 +314,31 @@ func TestSecretsEncryptionIsWhatK3sSays(t *testing.T) {
 		})
 	}
 }
+
+func TestK3sShortOutputFlagAndUnreadableDropInDir(t *testing.T) {
+	var cfg k3sConfig
+	cfg.applyFlags([]string{"server", "-o", "/etc/rancher/k3s/custom.yaml"}, "cmdline")
+	if cfg.kubeconfig != "/etc/rancher/k3s/custom.yaml" {
+		t.Errorf("-o flag parsed kubeconfig = %q", cfg.kubeconfig)
+	}
+	var cfg2 k3sConfig
+	cfg2.applyFlags([]string{"server", "-o=/etc/rancher/k3s/eq.yaml"}, "cmdline")
+	if cfg2.kubeconfig != "/etc/rancher/k3s/eq.yaml" {
+		t.Errorf("-o= flag parsed kubeconfig = %q", cfg2.kubeconfig)
+	}
+
+	if os.Geteuid() == 0 {
+		return
+	}
+	root := host(t, stock())
+	dropDir := filepath.Join(root, "etc/rancher/k3s/config.yaml.d")
+	if err := os.MkdirAll(dropDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dropDir, 0o700) })
+	_, err := (&Checker{Root: root}).Check(context.Background(), unit("server").Env())
+	var pe *check.PartialError
+	if !errors.As(err, &pe) {
+		t.Fatalf("unreadable config.yaml.d must return PartialError, got %v", err)
+	}
+}

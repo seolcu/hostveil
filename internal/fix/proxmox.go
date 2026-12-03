@@ -14,11 +14,11 @@ func registerProxmox(r *Registry) {
 
 // enterpriseURI matches a Proxmox enterprise repository URI and captures the
 // path after the host (debian/pve, debian/ceph-squid, ...).
-var enterpriseURI = regexp.MustCompile(`https://enterprise\.proxmox\.com/(debian/[A-Za-z0-9._-]+)`)
+var enterpriseURI = regexp.MustCompile(`https?://enterprise\.proxmox\.com/(debian/[A-Za-z0-9._-]+)`)
 
 // enterpriseComponent is the component name on the same line or stanza:
 // pve-enterprise for PVE, enterprise for Ceph.
-var enterpriseComponent = regexp.MustCompile(`(?m)(^|[ \t])(pve-enterprise|enterprise)([ \t]*$|[ \t])`)
+var enterpriseComponent = regexp.MustCompile(`(^|[ \t])(pve-enterprise|enterprise)([ \t]*\r?\n?$|[ \t])`)
 
 // buildProxmoxNoSubscription rewrites the one enterprise source file in place
 // to the no-subscription repository: the same path on download.proxmox.com,
@@ -42,18 +42,117 @@ func buildProxmoxNoSubscription(f model.Finding) (Fix, error) {
 				"instead (`pvesubscription set <key>`) and roll this back. The edit has a checkpoint.",
 			Kind: ActionEdit, Path: p,
 			Transform: func(in []byte) ([]byte, error) {
-				if !enterpriseURI.Match(in) {
+				out, changed := rewriteProxmoxEnterprise(in)
+				if !changed {
 					return nil, fmt.Errorf("%s no longer names the enterprise repository; re-scan before fixing", p)
 				}
-				out := enterpriseURI.ReplaceAll(in, []byte("http://download.proxmox.com/$1"))
-				out = enterpriseComponent.ReplaceAllFunc(out, func(m []byte) []byte {
-					s := string(m)
-					if strings.Contains(s, "pve-enterprise") {
-						return []byte(strings.Replace(s, "pve-enterprise", "pve-no-subscription", 1))
-					}
-					return []byte(strings.Replace(s, "enterprise", "no-subscription", 1))
-				})
 				return out, nil
 			},
 		}}}, nil
+}
+
+func replaceEnterpriseComponent(line string) string {
+	return enterpriseComponent.ReplaceAllStringFunc(line, func(s string) string {
+		if strings.Contains(s, "pve-enterprise") {
+			return strings.Replace(s, "pve-enterprise", "pve-no-subscription", 1)
+		}
+		return strings.Replace(s, "enterprise", "no-subscription", 1)
+	})
+}
+
+// rewriteProxmoxEnterprise scopes URI and component rewrites to active
+// matching deb lines or deb822 stanzas, leaving comments and unrelated
+// repositories untouched.
+func rewriteProxmoxEnterprise(in []byte) ([]byte, bool) {
+	lines := strings.SplitAfter(string(in), "\n")
+	changed := false
+
+	// Group into stanzas separated by blank/whitespace-only lines while keeping
+	// every original line ending intact.
+	rewriteStanza := func(start, end int) {
+		deb822Match := false
+		deb822Disabled := false
+		field := ""
+		for i := start; i < end; i++ {
+			trimmed := strings.TrimSpace(lines[i])
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			if strings.HasPrefix(trimmed, "deb ") || strings.HasPrefix(trimmed, "deb\t") {
+				if enterpriseURI.MatchString(lines[i]) {
+					lines[i] = enterpriseURI.ReplaceAllString(lines[i], "http://download.proxmox.com/$1")
+					lines[i] = replaceEnterpriseComponent(lines[i])
+					changed = true
+				}
+				continue
+			}
+			if strings.HasPrefix(lines[i], " ") || strings.HasPrefix(lines[i], "\t") {
+				if field == "uris" && enterpriseURI.MatchString(lines[i]) {
+					deb822Match = true
+				}
+				continue
+			}
+			k, v, ok := strings.Cut(lines[i], ":")
+			if !ok {
+				continue
+			}
+			field = strings.ToLower(strings.TrimSpace(k))
+			switch field {
+			case "uris":
+				if enterpriseURI.MatchString(v) {
+					deb822Match = true
+				}
+			case "enabled":
+				switch strings.ToLower(strings.TrimSpace(v)) {
+				case "no", "false":
+					deb822Disabled = true
+				}
+			}
+		}
+		if !deb822Match || deb822Disabled {
+			return
+		}
+		field = ""
+		for i := start; i < end; i++ {
+			trimmed := strings.TrimSpace(lines[i])
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			if strings.HasPrefix(lines[i], " ") || strings.HasPrefix(lines[i], "\t") {
+				switch field {
+				case "uris":
+					lines[i] = enterpriseURI.ReplaceAllString(lines[i], "http://download.proxmox.com/$1")
+				case "components":
+					lines[i] = replaceEnterpriseComponent(lines[i])
+				}
+				continue
+			}
+			k, v, ok := strings.Cut(lines[i], ":")
+			if !ok {
+				continue
+			}
+			field = strings.ToLower(strings.TrimSpace(k))
+			switch field {
+			case "uris":
+				lines[i] = k + ":" + enterpriseURI.ReplaceAllString(v, "http://download.proxmox.com/$1")
+			case "components":
+				lines[i] = k + ":" + replaceEnterpriseComponent(v)
+			}
+		}
+		changed = true
+	}
+
+	stanzaStart := 0
+	for i, line := range lines {
+		if strings.TrimSpace(line) == "" {
+			if stanzaStart < i {
+				rewriteStanza(stanzaStart, i)
+			}
+			stanzaStart = i + 1
+		}
+	}
+	if stanzaStart < len(lines) {
+		rewriteStanza(stanzaStart, len(lines))
+	}
+	return []byte(strings.Join(lines, "")), changed
 }

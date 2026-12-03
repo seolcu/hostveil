@@ -12,6 +12,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -178,10 +179,21 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		}
 	}
 	if c.LimitsPath != "" {
-		if data, err := os.ReadFile(c.LimitsPath); err == nil && !hasCoreLimit(data) {
-			findings = append(findings, model.NewFinding("accounts.core-dumps", "Core dumps are not explicitly disabled", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
-				model.WithDescription("Core files can preserve credentials and other process memory after a crash where local users or support tooling may expose them."),
-				model.WithHowToFix("Set a hard core-size limit of zero in "+c.LimitsPath+"."), model.WithEvidence("config", c.LimitsPath)))
+		if data, err := os.ReadFile(c.LimitsPath); err == nil {
+			limitFiles := [][]byte{data}
+			if dropIns, gerr := filepath.Glob(filepath.Join(filepath.Dir(c.LimitsPath), "limits.d", "*.conf")); gerr == nil {
+				sort.Strings(dropIns)
+				for _, p := range dropIns {
+					if d, rerr := platform.ReadFileBounded(p, 1<<20); rerr == nil {
+						limitFiles = append(limitFiles, d)
+					}
+				}
+			}
+			if !hasCoreLimit(limitFiles...) {
+				findings = append(findings, model.NewFinding("accounts.core-dumps", "Core dumps are not explicitly disabled", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
+					model.WithDescription("Core files can preserve credentials and other process memory after a crash where local users or support tooling may expose them."),
+					model.WithHowToFix("Set a hard core-size limit of zero in "+c.LimitsPath+"."), model.WithEvidence("config", c.LimitsPath)))
+			}
 		}
 	}
 	for _, banner := range []struct{ id, path string }{{"accounts.local-banner", c.IssuePath}, {"accounts.remote-banner", c.IssueNetPath}} {
@@ -221,7 +233,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			if hash == "" && loginShell[name] {
 				passwordless = append(passwordless, name)
 			}
-			if loginShell[name] && (strings.HasPrefix(hash, "$1$") || (!strings.HasPrefix(hash, "$") && hash != "" && hash != "!" && hash != "*" && !strings.HasPrefix(hash, "!"))) {
+			if loginShell[name] && (strings.HasPrefix(hash, "$1$") || (!strings.HasPrefix(hash, "$") && hash != "" && !strings.HasPrefix(hash, "!") && !strings.HasPrefix(hash, "*"))) {
 				weakHashes = append(weakHashes, name)
 			}
 		}
@@ -311,14 +323,17 @@ func hasAccessWarning(s string) bool {
 	return true
 }
 
-func hasCoreLimit(data []byte) bool {
-	for _, line := range strings.Split(string(data), "\n") {
-		fields := strings.Fields(strings.SplitN(line, "#", 2)[0])
-		if len(fields) == 4 && fields[0] == "*" && fields[1] == "hard" && fields[2] == "core" && fields[3] == "0" {
-			return true
+func hasCoreLimit(files ...[]byte) bool {
+	disabled := false
+	for _, data := range files {
+		for _, line := range strings.Split(string(data), "\n") {
+			fields := strings.Fields(strings.SplitN(line, "#", 2)[0])
+			if len(fields) == 4 && fields[0] == "*" && (fields[1] == "hard" || fields[1] == "-") && fields[2] == "core" {
+				disabled = fields[3] == "0"
+			}
 		}
 	}
-	return false
+	return disabled
 }
 
 // disabledAccounts reports, for a shadow file, whether an account can no

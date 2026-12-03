@@ -74,27 +74,34 @@ func fail2banInstalled(ctx context.Context, r platform.CommandRunner) (installed
 	return strings.Contains(string(out), "LoadState=loaded"), true
 }
 
-// nginxJailEnabled reads fail2ban's jail.local (if present) and every
-// jail.d/*.conf, looking for a [nginx-botsearch] section with enabled set
-// to a true-like value.
-//
-// This is a section/key scan in the same spirit as statements() below,
-// not a real INI parser, because fail2ban's %(...)s interpolation and
-// [DEFAULT] inheritance would make a faithful parse a much bigger job than
-// deciding "does Hostveil's own drop-in, or one the operator already wrote,
-// turn this on" needs. It returns the files it could not read: jail.d commonly holds files an unprivileged scan
-// cannot open, and reading that as "no jail configured" is exactly the
-// mistake this checker's own nginx-config walk already refuses to make.
+// nginxJailEnabled reads fail2ban's jail.d/*.conf, jail.local, and
+// jail.d/*.local in fail2ban's precedence order, honoring enabled = false
+// overrides in later files.
 func (c *Checker) nginxJailEnabled() (enabled bool, unread []string) {
 	dir := c.fail2banDir()
+	jailD := filepath.Join(dir, "jail.d")
 
 	var files []string
-	if fi, err := os.Stat(filepath.Join(dir, "jail.local")); err == nil && !fi.IsDir() {
-		files = append(files, filepath.Join(dir, "jail.local"))
+	confMatches, _ := filepath.Glob(filepath.Join(jailD, "*.conf"))
+	sort.Strings(confMatches)
+	files = append(files, confMatches...)
+
+	localPath := filepath.Join(dir, "jail.local")
+	if fi, err := os.Stat(localPath); err == nil && !fi.IsDir() {
+		files = append(files, localPath)
+	} else if err != nil && !os.IsNotExist(err) {
+		unread = append(unread, localPath)
 	}
-	matches, _ := filepath.Glob(filepath.Join(dir, "jail.d", "*.conf"))
-	files = append(files, matches...)
-	sort.Strings(files)
+
+	localMatches, _ := filepath.Glob(filepath.Join(jailD, "*.local"))
+	sort.Strings(localMatches)
+	files = append(files, localMatches...)
+
+	if len(confMatches) == 0 && len(localMatches) == 0 {
+		if _, err := os.ReadDir(jailD); err != nil && !os.IsNotExist(err) {
+			unread = append(unread, jailD)
+		}
+	}
 
 	for _, f := range files {
 		b, err := platform.ReadFileBounded(f, 1<<20)
@@ -102,16 +109,16 @@ func (c *Checker) nginxJailEnabled() (enabled bool, unread []string) {
 			unread = append(unread, f)
 			continue
 		}
-		if jailEnabledIn(string(b), "nginx-botsearch") {
-			enabled = true
+		if v, set := jailEnabledIn(string(b), "nginx-botsearch"); set {
+			enabled = v
 		}
 	}
 	return enabled, unread
 }
 
-// jailEnabledIn reports whether section carries "enabled = <true-like>"
-// before the next section header or EOF.
-func jailEnabledIn(body, section string) bool {
+// jailEnabledIn reports the last `enabled = ...` assignment inside section
+// and whether section assigned `enabled` at all.
+func jailEnabledIn(body, section string) (val, set bool) {
 	inSection := false
 	for _, line := range strings.Split(body, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -125,15 +132,13 @@ func jailEnabledIn(body, section string) bool {
 		if !inSection {
 			continue
 		}
-		key, val, ok := strings.Cut(trimmed, "=")
+		key, raw, ok := strings.Cut(trimmed, "=")
 		if !ok || strings.TrimSpace(key) != "enabled" {
 			continue
 		}
-		if isTrue(strings.TrimSpace(val)) {
-			return true
-		}
+		val, set = isTrue(strings.TrimSpace(raw)), true
 	}
-	return false
+	return val, set
 }
 
 // nginxLogDirectives collects every access_log/error_log directive's target

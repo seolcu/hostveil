@@ -42,3 +42,38 @@ func TestTwoEnterpriseSourcesAreDeclined(t *testing.T) {
 		t.Fatal("two files are two edits")
 	}
 }
+
+func TestProxmoxRewriteScopesToMatchingEntriesAndAcceptsHTTP(t *testing.T) {
+	in := "# enterprise comment and http://enterprise.proxmox.com/debian/pve pve-enterprise\n" +
+		"deb http://mirror.example.org/debian bookworm enterprise\n" +
+		"deb http://enterprise.proxmox.com/debian/pve bookworm pve-enterprise\n"
+	want := "# enterprise comment and http://enterprise.proxmox.com/debian/pve pve-enterprise\n" +
+		"deb http://mirror.example.org/debian bookworm enterprise\n" +
+		"deb http://download.proxmox.com/debian/pve bookworm pve-no-subscription\n"
+	fx, err := buildProxmoxNoSubscription(model.NewFinding("proxmox.enterprise-repo-unsubscribed", "t",
+		model.SeverityMedium, model.SourceProxmox, model.RemediationReview,
+		model.WithEvidence("sources", "/etc/apt/sources.list.d/pve.list")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := fx.Actions[0].Transform([]byte(in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(out) != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out, want)
+	}
+
+	// Deb822: only the matching enterprise stanza is rewritten.
+	debIn := "Types: deb\nURIs: https://mirror.example.org/debian\nSuites: trixie\nComponents: enterprise\n\n" +
+		"# enterprise note\nTypes: deb\nURIs: http://enterprise.proxmox.com/debian/pve\nSuites: trixie\nComponents: pve-enterprise\n"
+	debWant := "Types: deb\nURIs: https://mirror.example.org/debian\nSuites: trixie\nComponents: enterprise\n\n" +
+		"# enterprise note\nTypes: deb\nURIs: http://download.proxmox.com/debian/pve\nSuites: trixie\nComponents: pve-no-subscription\n"
+	debOut, err := fx.Actions[0].Transform([]byte(debIn))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(debOut) != debWant {
+		t.Errorf("deb822 got:\n%s\nwant:\n%s", debOut, debWant)
+	}
+}

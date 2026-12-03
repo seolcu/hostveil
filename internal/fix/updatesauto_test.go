@@ -158,3 +158,39 @@ func TestSetDnfApplyUpdates(t *testing.T) {
 		}
 	}
 }
+
+func TestHardeningPackageFixesValidateWithRealPackageNames(t *testing.T) {
+	packages := map[string]string{
+		"updates.process-accounting": "acct",
+		"updates.sysstat":            "sysstat",
+		"updates.auditd":             "auditd",
+		"updates.debsums":            "debsums",
+		"updates.rkhunter":           "rkhunter",
+		"updates.pam-pwquality":      "libpam-pwquality",
+		"updates.apt-show-versions":  "apt-show-versions",
+		"updates.apt-listchanges":    "apt-listchanges",
+		"updates.pam-tmpdir":         "libpam-tmpdir",
+		"updates.fail2ban":           "fail2ban",
+	}
+	reg := Default()
+	for id, pkg := range packages {
+		t.Run(id, func(t *testing.T) {
+			f := model.NewFinding(id, "title", model.SeverityLow, model.SourceUpdates, model.RemediationReview,
+				model.WithEvidence("package-manager", "apt"),
+				model.WithEvidence("package", pkg))
+			fx, ok, err := reg.Build(f)
+			if err != nil {
+				t.Fatalf("Build(%s, pkg=%s): %v", id, pkg, err)
+			}
+			if !ok {
+				t.Fatalf("Build(%s, pkg=%s): no fix registered", id, pkg)
+			}
+			if err := Validate(fx); err != nil {
+				t.Fatalf("Validate(%s, pkg=%s): %v", id, pkg, err)
+			}
+			if fx.Actions[0].Benefit == "" {
+				t.Errorf("%s (%s): empty benefit", id, pkg)
+			}
+		})
+	}
+}

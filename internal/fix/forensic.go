@@ -176,7 +176,7 @@ func lrRotateFor(period string) int {
 
 var lrRotate = regexp.MustCompile(`^(\s*)rotate\s+(\d+)\s*$`)
 
-func raiseLogrotate(defPeriod string) func([]byte) ([]byte, error) {
+func raiseLogrotate(defPeriod string, defRotate int) func([]byte) ([]byte, error) {
 	return func(in []byte) ([]byte, error) {
 		lines := strings.Split(string(in), "\n")
 		var (
@@ -227,7 +227,7 @@ func raiseLogrotate(defPeriod string) func([]byte) ([]byte, error) {
 						lines[rotIdx] = m[1] + "rotate " + strconv.Itoa(want)
 						changed = true
 					}
-				} else {
+				} else if defRotate < want {
 					inserts = append(inserts, struct {
 						at   int
 						line string
@@ -266,6 +266,12 @@ func buildLogrotateLonger(f model.Finding) (Fix, error) {
 	if per == "" {
 		per = "weekly"
 	}
+	defRot := 0
+	if raw := f.Metadata["default_rotate"]; raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n >= 0 {
+			defRot = n
+		}
+	}
 	return Fix{
 		FindingID: f.ID,
 		Label:     "Keep the logs in " + p + " for 90 days",
@@ -277,7 +283,7 @@ func buildLogrotateLonger(f model.Finding) (Fix, error) {
 				"belongs to a package, so its next upgrade asks whether to keep your version. The edit is a checkpoint and rolls back.",
 			Kind:      ActionEdit,
 			Path:      p,
-			Transform: raiseLogrotate(per),
+			Transform: raiseLogrotate(per, defRot),
 		}},
 	}, nil
 }

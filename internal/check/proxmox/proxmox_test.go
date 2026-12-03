@@ -244,3 +244,24 @@ func TestSubscriptionUnknownIsAGap(t *testing.T) {
 func TestNoEnterpriseRepoNeedsNoSubscriptionCheck(t *testing.T) {
 	scan(t, node(t, nil), checktest.New().Without("pvesubscription").Env())
 }
+
+func TestWildcardListenIPStillFlagsWebUIOpen(t *testing.T) {
+	for _, ip := range []string{"0.0.0.0", "::", "::0", "*"} {
+		t.Run(ip, func(t *testing.T) {
+			root := node(t, map[string]string{
+				"etc/default/pveproxy": "LISTEN_IP=\"" + ip + "\"\n",
+			})
+			fs := scan(t, root, checktest.New().Without("pvesubscription").Env())
+			if has(fs, "proxmox.webui-open") == nil {
+				t.Errorf("LISTEN_IP=%q is still wildcard and must flag proxmox.webui-open", ip)
+			}
+		})
+	}
+}
+
+func TestDeb822SplitsStanzasOnWhitespaceOnlyLines(t *testing.T) {
+	body := "Types: deb\nURIs: https://enterprise.proxmox.com/debian/pve\nSuites: trixie\nComponents: pve-enterprise\n   \t \nTypes: deb\nURIs: https://deb.debian.org/debian\nEnabled: no\n"
+	if !deb822Enables(body) {
+		t.Error("whitespace-only separator line must split stanzas so a later Enabled: no does not disable the enterprise stanza")
+	}
+}

@@ -292,3 +292,34 @@ func indexOf(h, n string) int {
 	}
 	return -1
 }
+
+func TestImageBaseRegistryPortAndTraefikShellCommand(t *testing.T) {
+	if got := imageBase("localhost:5000/org/traefik:v3.1"); got != "traefik" {
+		t.Errorf("imageBase = %q, want traefik", got)
+	}
+	if got := imageBase("registry.internal:8443/caddy@sha256:abc"); got != "caddy" {
+		t.Errorf("imageBase = %q, want caddy", got)
+	}
+	svc := compose.Service{
+		Name:    "proxy",
+		Image:   "localhost:5000/traefik:v3",
+		Command: compose.StringOrList{"--providers.docker=true --api.insecure=1"},
+	}
+	if !isTraefik(svc) {
+		t.Fatal("expected registry-port traefik image to be recognized")
+	}
+	where, ok := traefikInsecureAPI(svc)
+	if !ok || where != "command: --api.insecure=1" {
+		t.Errorf("traefikInsecureAPI = (%q, %v), want (command: --api.insecure=1, true)", where, ok)
+	}
+	proj := compose.Project{
+		Name:     "edge",
+		File:     "/srv/docker-compose.yml",
+		Files:    []string{"/srv/docker-compose.yml", "/srv/docker-compose.override.yml"},
+		Services: map[string]compose.Service{"proxy": svc},
+	}
+	fs, _, _ := auditCompose([]compose.Project{proj})
+	if len(fs) != 1 || fs[0].Metadata["files"] != "/srv/docker-compose.yml"+model.PathListSeparator+"/srv/docker-compose.override.yml" {
+		t.Errorf("traefik finding metadata files = %+v", fs)
+	}
+}

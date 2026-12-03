@@ -73,6 +73,9 @@ func parseJournaldCatConfig(out string) journaldConf {
 func journaldDropIn(loaded []string) string {
 	last := ""
 	for _, b := range loaded {
+		if b == "90-hostveil-forensic.conf" || b == "99-hostveil-forensic.conf" {
+			continue
+		}
 		if b > last {
 			last = b
 		}

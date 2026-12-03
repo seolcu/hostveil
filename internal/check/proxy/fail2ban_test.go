@@ -158,3 +158,30 @@ func TestScanJailEvidenceOmittedForTheDefaultErrorLog(t *testing.T) {
 		t.Errorf("error-log evidence = %q", f.Evidence["error-log"])
 	}
 }
+
+func TestFail2banPrecedenceAndDisableOverride(t *testing.T) {
+	dir := t.TempDir()
+	jailD := filepath.Join(dir, "jail.d")
+	if err := os.MkdirAll(jailD, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(jailD, "10-nginx.conf"), []byte("[nginx-botsearch]\nenabled = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "jail.local"), []byte("[nginx-botsearch]\nenabled = false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := &Checker{Fail2banConfDir: dir}
+	enabled, unread := c.nginxJailEnabled()
+	if len(unread) != 0 || enabled {
+		t.Fatalf("jail.local enabled=false must override jail.d/*.conf: enabled=%v unread=%v", enabled, unread)
+	}
+
+	if err := os.WriteFile(filepath.Join(jailD, "99-local.local"), []byte("[nginx-botsearch]\nenabled = true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	enabled, unread = c.nginxJailEnabled()
+	if len(unread) != 0 || !enabled {
+		t.Fatalf("jail.d/*.local enabled=true must override jail.local: enabled=%v unread=%v", enabled, unread)
+	}
+}

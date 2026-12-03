@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -60,12 +61,18 @@ func New() *Checker {
 		PAMModulePaths: []string{
 			"/usr/lib/x86_64-linux-gnu/security/pam_pwquality.so",
 			"/usr/lib/aarch64-linux-gnu/security/pam_pwquality.so",
+			"/usr/lib/*/security/pam_pwquality.so",
+			"/lib/*/security/pam_pwquality.so",
 			"/usr/lib/security/pam_pwquality.so",
+			"/lib/security/pam_pwquality.so",
 		},
 		PAMTmpdirPaths: []string{
 			"/usr/lib/x86_64-linux-gnu/security/pam_tmpdir.so",
 			"/usr/lib/aarch64-linux-gnu/security/pam_tmpdir.so",
+			"/usr/lib/*/security/pam_tmpdir.so",
+			"/lib/*/security/pam_tmpdir.so",
 			"/usr/lib/security/pam_tmpdir.so",
+			"/lib/security/pam_tmpdir.so",
 		},
 		SysstatConfigPath:    "/etc/default/sysstat",
 		DnfAutomaticDefaults: "/usr/share/dnf5/dnf5-plugins/automatic.conf",
@@ -176,7 +183,7 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 		{"updates.fail2ban", "Repeated authentication failures are not automatically blocked", "fail2ban can temporarily block sources that repeatedly fail authentication, reducing online guessing attempts.", "fail2ban-client", "fail2ban", model.SeverityMedium},
 	}
 	if c.SysstatConfigPath != "" && platform.Has(env.Runner, "sar") {
-		if data, err := os.ReadFile(c.SysstatConfigPath); err == nil && !strings.Contains(string(data), `ENABLED="true"`) {
+		if data, err := os.ReadFile(c.SysstatConfigPath); err == nil && !sysstatEnabled(data) {
 			findings = append(findings, model.NewFinding("updates.sysstat-disabled", "System activity collection is disabled", model.SeverityLow, model.SourceUpdates, model.RemediationAuto,
 				model.WithDescription("sysstat is installed, but its periodic collector is disabled, so no historical activity exists when an incident needs investigation."),
 				model.WithHowToFix("Set ENABLED=\"true\" in "+c.SysstatConfigPath+"."), model.WithEvidence("config", c.SysstatConfigPath)))
@@ -188,29 +195,11 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 		}
 		findings = append(findings, packageFinding(tool.id, tool.title, tool.description, tool.pkg, tool.severity))
 	}
-	if len(c.PAMModulePaths) > 0 {
-		pamFound := false
-		for _, path := range c.PAMModulePaths {
-			if _, err := os.Stat(path); err == nil {
-				pamFound = true
-				break
-			}
-		}
-		if !pamFound {
-			findings = append(findings, packageFinding("updates.pam-pwquality", "PAM has no password-quality module", "pam_pwquality rejects weak new passwords before they become reusable credentials on this host.", "libpam-pwquality", model.SeverityMedium))
-		}
+	if len(c.PAMModulePaths) > 0 && !pamModulePresent(c.PAMModulePaths) {
+		findings = append(findings, packageFinding("updates.pam-pwquality", "PAM has no password-quality module", "pam_pwquality rejects weak new passwords before they become reusable credentials on this host.", "libpam-pwquality", model.SeverityMedium))
 	}
-	if len(c.PAMTmpdirPaths) > 0 {
-		found := false
-		for _, path := range c.PAMTmpdirPaths {
-			if _, err := os.Stat(path); err == nil {
-				found = true
-				break
-			}
-		}
-		if !found {
-			findings = append(findings, packageFinding("updates.pam-tmpdir", "PAM sessions share global temporary directories", "pam_tmpdir gives each authenticated user private temporary directories instead of sharing predictable names in /tmp.", "libpam-tmpdir", model.SeverityLow))
-		}
+	if len(c.PAMTmpdirPaths) > 0 && !pamModulePresent(c.PAMTmpdirPaths) {
+		findings = append(findings, packageFinding("updates.pam-tmpdir", "PAM sessions share global temporary directories", "pam_tmpdir gives each authenticated user private temporary directories instead of sharing predictable names in /tmp.", "libpam-tmpdir", model.SeverityLow))
 	}
 
 	// `apt`, not `apt-get`, despite apt printing that its CLI is not a stable
@@ -292,12 +281,15 @@ func (c *Checker) auditDnf(ctx context.Context, env platform.Env) ([]model.Findi
 	// is-enabled answers "alias" for it whether the timer is on or not. So the
 	// finding outlived its own fix on every such host: found on a real
 	// Fedora 44 by scripts/e2e/vm.sh. show resolves the alias first.
+	configFailed := false
 	state, err := env.Runner.Run(ctx, "systemctl", "show", "dnf-automatic.timer", "--property=LoadState,UnitFileState")
 	props := systemdProps(string(state))
 	switch {
 	case err != nil && !platform.Has(env.Runner, "systemctl"):
+		configFailed = true
 		reasons = append(reasons, "cannot tell whether dnf-automatic is enabled; systemctl is not available")
 	case err != nil:
+		configFailed = true
 		reasons = append(reasons, "cannot tell whether dnf-automatic is enabled; systemctl did not answer")
 	case props["LoadState"] != "loaded":
 		// systemd answered and does not have the unit: it is not installed.
@@ -316,6 +308,7 @@ func (c *Checker) auditDnf(ctx context.Context, env platform.Env) ([]model.Findi
 		timerOn := props["UnitFileState"] == "enabled"
 		switch {
 		case !ok:
+			configFailed = true
 			reasons = append(reasons, "cannot tell whether dnf-automatic installs updates; "+c.DnfAutomaticConfig+" could not be read")
 		case !timerOn || !apply:
 			f := disabledFinding("dnf-automatic", dnfAutomaticHowToFix(c.DnfAutomaticConfig, timerOn, apply))
@@ -388,10 +381,16 @@ func (c *Checker) auditDnf(ctx context.Context, env platform.Env) ([]model.Findi
 		}
 	}
 
+	if len(reasons) == 3 {
+		return nil, errors.New(strings.Join(reasons, "; "))
+	}
 	if len(reasons) > 0 {
+		reason := strings.Join(reasons, "; ")
+		if !configFailed {
+			reason += "; checked that automatic updates are configured, but not whether they have caught up"
+		}
 		return findings, &check.PartialError{
-			Reason: strings.Join(reasons, "; ") +
-				"; checked that automatic updates are configured, but not whether they have caught up",
+			Reason:  reason,
 			Covered: 3 - len(reasons),
 			Total:   3,
 		}
@@ -414,16 +413,54 @@ func aptUnattendedEnabled(path string) (enabled, ok bool) {
 	case err != nil:
 		return false, false
 	}
+	val, set := aptPeriodicUnattendedValue(data)
+	return set && val != "" && val != "0", true
+}
+
+func sysstatEnabled(data []byte) bool {
+	enabled := false
 	for _, line := range strings.Split(string(data), "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "//") || line == "" {
+		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		if strings.Contains(line, "Unattended-Upgrade") && strings.Contains(line, `"1"`) {
-			return true, true
+		k, v, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(k) != "ENABLED" {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		switch {
+		case strings.HasPrefix(v, `"`):
+			if end := strings.IndexByte(v[1:], '"'); end >= 0 {
+				v = v[1 : 1+end]
+			}
+		case strings.HasPrefix(v, `'`):
+			if end := strings.IndexByte(v[1:], '\''); end >= 0 {
+				v = v[1 : 1+end]
+			}
+		default:
+			if idx := strings.IndexAny(v, " \t#"); idx >= 0 {
+				v = v[:idx]
+			}
+		}
+		enabled = v == "true"
+	}
+	return enabled
+}
+
+func pamModulePresent(paths []string) bool {
+	for _, p := range paths {
+		if strings.ContainsAny(p, "*?[") {
+			if matches, err := filepath.Glob(p); err == nil && len(matches) > 0 {
+				return true
+			}
+			continue
+		}
+		if _, err := os.Stat(p); err == nil {
+			return true
 		}
 	}
-	return false, true
+	return false
 }
 
 // rebootState is what `needs-restarting -r` told us, including the case

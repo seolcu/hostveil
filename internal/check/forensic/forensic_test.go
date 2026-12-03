@@ -281,3 +281,40 @@ func TestRemoteLog(t *testing.T) {
 		t.Error("flagged despite journal-upload")
 	}
 }
+
+func TestJournaldDropInReusesHostveilOwnFiles(t *testing.T) {
+	if got, want := journaldDropIn([]string{"90-hostveil-forensic.conf"}), JournaldDropInDir+"90-hostveil-forensic.conf"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got, want := journaldDropIn([]string{"95-vendor.conf", "99-hostveil-forensic.conf"}), JournaldDropInDir+"99-hostveil-forensic.conf"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestLogrotateDefaultsAndNginxSkipComments(t *testing.T) {
+	h := newHost(t)
+	h.write("/etc/logrotate.conf", "# /var/log/example {\nweekly\nrotate 12\n")
+	rot, per := (&Checker{Root: h.root}).logrotateDefaults()
+	if rot != 12 || per != "weekly" {
+		t.Errorf("logrotateDefaults = (%d, %q), want (12, weekly)", rot, per)
+	}
+
+	h.write("/etc/nginx/nginx.conf", "http {\n  # log_format main '$request_length';\n  access_log /var/log/nginx/access.log main;\n}\n")
+	fs, _ := h.scan()
+	if _, ok := ids(fs)["forensic.weblog-no-size"]; !ok {
+		t.Error("commented log_format with $request_length must not satisfy forensic.weblog-no-size")
+	}
+}
+
+func TestExecRuleForNeverAndUnfiltered(t *testing.T) {
+	u := serviceUser{name: "www-data", uid: "33"}
+	if execRuleFor("-a never,exit -F arch=b64 -S execve -F euid=33\n", u) {
+		t.Error("-a never,exit must not count as auditing execve")
+	}
+	if !execRuleFor("-a always,exit -F arch=b64 -S execve -k exec-all\n", u) {
+		t.Error("unfiltered execve rule should cover service user")
+	}
+	if execRuleFor("-a always,exit -F arch=b64 -S execve -F auid>=1000 -F auid!=-1\n", u) {
+		t.Error("auid>=1000 rule does not cover daemon user www-data")
+	}
+}

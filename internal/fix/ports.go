@@ -11,7 +11,7 @@ import (
 func registerPorts(r *Registry) {
 	r.Register("ports.exposed-datastore", buildUFWDenyPort)
 	r.Register("ports.exposed-admin", buildUFWDenyPort)
-	r.Register("ports.redis-bind", buildRedisDirective("bind", "bind 127.0.0.1 ::1", "Bind Redis to loopback",
+	r.Register("ports.redis-bind", buildRedisDirective("bind", "bind 127.0.0.1", "Bind Redis to loopback",
 		"Redis ships with no authentication by default; binding it to loopback means the only way to "+
 			"reach it is already being on this host; closes it to the network entirely."))
 	r.Register("ports.redis-protected-mode", buildRedisDirective("protected-mode", "protected-mode yes", "Enable Redis protected mode",

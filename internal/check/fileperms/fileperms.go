@@ -49,12 +49,32 @@ type Rule struct {
 func (r Rule) paths() ([]string, error) {
 	if len(r.Patterns) > 0 {
 		var out []string
+		seen := map[string]bool{}
 		for _, pattern := range r.Patterns {
+			if !strings.ContainsAny(pattern, "*?[") {
+				if !seen[pattern] {
+					seen[pattern] = true
+					out = append(out, pattern)
+				}
+				continue
+			}
 			matches, err := filepath.Glob(pattern)
 			if err != nil {
 				return nil, fmt.Errorf("cannot expand %s: %w", pattern, err)
 			}
-			out = append(out, matches...)
+			if len(matches) == 0 {
+				dir := filepath.Dir(pattern)
+				if _, rerr := os.ReadDir(dir); rerr != nil && !os.IsNotExist(rerr) {
+					return nil, fmt.Errorf("cannot read %s; the files it holds were not checked", dir)
+				}
+				continue
+			}
+			for _, m := range matches {
+				if !seen[m] {
+					seen[m] = true
+					out = append(out, m)
+				}
+			}
 		}
 		return out, nil
 	}
@@ -155,7 +175,7 @@ func defaultRules() []Rule {
 		{Path: "/etc/ssh/ssh_host_*_key", Glob: true, MaxMode: 0o640, Sev: model.SeverityHigh, ID: "fileperms.hostkey",
 			Title: "SSH host private key is readable beyond root",
 			Desc:  "An SSH host private key readable by non-root users lets them impersonate this server, enabling man-in-the-middle attacks on anyone connecting over SSH."},
-		{Patterns: []string{"/usr/bin/*-linux-gnu-as", "/usr/bin/*-linux-gnu-ld.bfd"}, MaxMode: 0o750, Sev: model.SeverityLow, ID: "fileperms.compiler", Remediation: model.RemediationReview,
+		{Patterns: []string{"/usr/bin/*-linux-gnu-as", "/usr/bin/*-linux-gnu-ld.bfd", "/usr/bin/as", "/usr/bin/ld.bfd", "/usr/bin/gcc"}, MaxMode: 0o750, Sev: model.SeverityLow, ID: "fileperms.compiler", Remediation: model.RemediationReview,
 			Title: "The system compiler is available to every local user",
 			Desc:  "Restricting compiler execution to administrators removes a convenient way for a local foothold to build exploit code, while development hosts may legitimately need broader access."},
 	}
@@ -181,6 +201,7 @@ func (*Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, error) {
 	var findings []model.Finding
 	var wrongOwner, wrongOwnerPaths []string
+	seenWrongOwner := map[string]bool{}
 	var cov check.Coverage
 	for _, rule := range c.Rules {
 		paths, err := rule.paths()
@@ -219,7 +240,8 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 			// Checked for every rule, and independently of the mode: a file
 			// can have impeccable bits and the wrong owner, which is the
 			// case the mode check reads as clean.
-			if uid, ok := fileUID(fi); ok && uid != c.OwnerUID {
+			if uid, ok := fileUID(fi); ok && uid != c.OwnerUID && !seenWrongOwner[p] {
+				seenWrongOwner[p] = true
 				wrongOwner = append(wrongOwner, fmt.Sprintf("%s (uid %d)", p, uid))
 				wrongOwnerPaths = append(wrongOwnerPaths, p)
 			}

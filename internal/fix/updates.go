@@ -160,13 +160,13 @@ var hardeningPackageBenefit = map[string]string{
 		"checksums on demand; how a tampered binary gets noticed instead of trusted.",
 	"rkhunter": "Installs a rootkit and backdoor scanner, giving the host a second opinion on itself " +
 		"beyond what its own compromised binaries might report.",
-	"pam-pwquality": "Installs the PAM module that lets password-strength rules be enforced " +
+	"libpam-pwquality": "Installs the PAM module that lets password-strength rules be enforced " +
 		"at login time as well as at account creation.",
 	"apt-show-versions": "Lets the operator ask, per package, whether a security update is pending " +
 		"from a specific origin; the same query Hostveil's own updates domain depends on.",
 	"apt-listchanges": "Shows what changed before an upgrade lands, so a package upgrade is " +
 		"something the operator reads before it happens.",
-	"pam-tmpdir": "Gives every login session its own private /tmp, closing the shared-/tmp race and " +
+	"libpam-tmpdir": "Gives every login session its own private /tmp, closing the shared-/tmp race and " +
 		"symlink-attack class of local privilege escalation.",
 	"fail2ban": "Automatically bans an IP after repeated failed logins, cutting off a brute-force " +
 		"attempt while it is still in progress.",

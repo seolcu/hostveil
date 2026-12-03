@@ -3,6 +3,8 @@ package ports
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -237,3 +239,56 @@ LISTEN 0 128 0.0.0.0:22 0.0.0.0:*`
 // depend on the scripted runner alone and not on whether the machine running
 // it has /etc/redis/redis.conf.
 func hermetic() *Checker { return &Checker{} }
+
+func TestRedisConfigParsingAndPartialFirewallOrder(t *testing.T) {
+	// Multiple addresses on bind where one is non-loopback must still flag redis-bind,
+	// while omitting protected-mode uses Redis's default (yes) and must not flag.
+	fs := redisFindings([]byte("bind 127.0.0.1 192.168.1.5\nrename-command CONFIG \"\"\n"), "/etc/redis/redis.conf")
+	ids := map[string]bool{}
+	for _, f := range fs {
+		ids[f.ID] = true
+	}
+	if !ids["ports.redis-bind"] {
+		t.Error("bind with non-loopback address must flag ports.redis-bind")
+	}
+	if ids["ports.redis-protected-mode"] {
+		t.Error("omitted protected-mode defaults to yes and must not flag")
+	}
+
+	// Last bind wins, and IPv6 loopback (-::1) is loopback.
+	fs2 := redisFindings([]byte("bind 0.0.0.0\nbind 127.0.0.1 -::1\nprotected-mode no\nrename-command CONFIG \"\"\n"), "/etc/redis/redis.conf")
+	ids2 := map[string]bool{}
+	for _, f := range fs2 {
+		ids2[f.ID] = true
+	}
+	if ids2["ports.redis-bind"] {
+		t.Error("last bind to 127.0.0.1 -::1 is loopback-only")
+	}
+	if !ids2["ports.redis-protected-mode"] {
+		t.Error("explicit protected-mode no must flag")
+	}
+
+	// redisFindings runs even when firewall status is unknown (PartialError).
+	dir := t.TempDir()
+	redisConf := filepath.Join(dir, "redis.conf")
+	if err := os.WriteFile(redisConf, []byte("bind 0.0.0.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := checktest.New().Only("ss", "ufw").
+		Listeners("LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"app\",pid=1,fd=3))\n")
+	c := &Checker{RedisConfigPath: redisConf}
+	got, err := c.Check(context.Background(), r.Env())
+	var pe *check.PartialError
+	if !errors.As(err, &pe) {
+		t.Fatalf("want PartialError for unknown firewall, got %v", err)
+	}
+	foundRedis := false
+	for _, f := range got {
+		if f.ID == "ports.redis-bind" {
+			foundRedis = true
+		}
+	}
+	if !foundRedis {
+		t.Errorf("redis findings must be included alongside PartialError; got %v", got)
+	}
+}

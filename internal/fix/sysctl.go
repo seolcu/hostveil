@@ -244,7 +244,7 @@ func buildSysctl(f model.Finding) (Fix, error) {
 		return Fix{}, err
 	}
 	a := persistSysctl(f, pairs, sysctlBenefit[f.ID])
-	a.ApplyNow = [][]string{{"sysctl", "-p", a.Path}}
+	a.ApplyNow = [][]string{{"sysctl", "-e", "-p", a.Path}}
 	a.RestoreNow = sysctlRestore(f, pairs)
 
 	return Fix{

@@ -92,7 +92,7 @@ func buildCoreDumpLimit(f model.Finding) (Fix, error) {
 func hasCoreLimit(data []byte) bool {
 	for _, line := range bytes.Split(data, []byte("\n")) {
 		fields := bytes.Fields(bytes.SplitN(line, []byte("#"), 2)[0])
-		if len(fields) == 4 && bytes.Equal(fields[0], []byte("*")) && bytes.Equal(fields[1], []byte("hard")) && bytes.Equal(fields[2], []byte("core")) && bytes.Equal(fields[3], []byte("0")) {
+		if len(fields) == 4 && bytes.Equal(fields[0], []byte("*")) && (bytes.Equal(fields[1], []byte("hard")) || bytes.Equal(fields[1], []byte("-"))) && bytes.Equal(fields[2], []byte("core")) && bytes.Equal(fields[3], []byte("0")) {
 			return true
 		}
 	}
@@ -110,12 +110,28 @@ func buildLoginDefaults(label, benefit string, values []loginDefault) Builder {
 		return Fix{Label: label, Kind: model.RemediationAuto, Actions: []Action{{Label: label, Benefit: benefit, Kind: ActionEdit, Path: path, Transform: func(in []byte) ([]byte, error) {
 			out := in
 			for _, setting := range values {
-				re := regexp.MustCompile(`(?m)^[ \t]*#?[ \t]*` + regexp.QuoteMeta(setting.key) + `[ \t]+.*$`)
+				quoted := regexp.QuoteMeta(setting.key)
+				activeRe := regexp.MustCompile(`(?m)^[ \t]*` + quoted + `[ \t]+.*$`)
+				commentedRe := regexp.MustCompile(`(?m)^[ \t]*#[ \t]*` + quoted + `[ \t]+[0-9]+(?:[ \t]*#.*)?[ \t]*$`)
 				line := []byte(setting.key + " " + setting.value)
-				if re.Match(out) {
-					out = re.ReplaceAll(out, line)
-				} else {
-					out = append(bytes.TrimRight(out, "\n"), append([]byte("\n"), append(line, '\n')...)...)
+				switch {
+				case activeRe.Match(out):
+					out = activeRe.ReplaceAll(out, line)
+				case commentedRe.Match(out):
+					loc := commentedRe.FindIndex(out)
+					next := make([]byte, 0, len(out)-(loc[1]-loc[0])+len(line))
+					next = append(next, out[:loc[0]]...)
+					next = append(next, line...)
+					next = append(next, out[loc[1]:]...)
+					out = next
+				default:
+					trimmed := bytes.TrimRight(out, "\n")
+					if len(trimmed) > 0 {
+						out = append(append([]byte(nil), trimmed...), '\n')
+					} else {
+						out = nil
+					}
+					out = append(out, append(line, '\n')...)
 				}
 			}
 			return out, nil

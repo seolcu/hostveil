@@ -38,14 +38,14 @@ func decodeConfig(b []byte, format ConfigFormat) (map[string]any, error) {
 // a world-readable file of API keys would pass as an empty one. Top-level
 // scalar values only: that is the file's whole shape, and a nested value is
 // not a credential this test knows how to recognise.
-func yamlSecretKeys(path string) []string {
+func yamlSecretKeys(path string) ([]string, error) {
 	b, err := platform.ReadFileNoFollow(path, maxAgentFileBytes)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var m map[string]any
-	if yaml.Unmarshal(b, &m) != nil {
-		return nil
+	if err := yaml.Unmarshal(b, &m); err != nil {
+		return nil, fmt.Errorf("parsing YAML secrets: %w", err)
 	}
 	var keys []string
 	for k, v := range m {
@@ -55,7 +55,7 @@ func yamlSecretKeys(path string) []string {
 		}
 	}
 	sort.Strings(keys)
-	return keys
+	return keys, nil
 }
 
 // remediation decides how much human judgment a danger finding needs, and

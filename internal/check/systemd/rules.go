@@ -188,7 +188,11 @@ func dropInPath(unitID, loaded string) string {
 	dir := "/etc/systemd/system/" + unitID + ".d/"
 	last := ""
 	for _, p := range strings.Fields(loaded) {
-		if b := path.Base(p); b > last {
+		b := path.Base(p)
+		if b == "50-hostveil.conf" || b == "99-hostveil.conf" {
+			continue
+		}
+		if b > last {
 			last = b
 		}
 	}

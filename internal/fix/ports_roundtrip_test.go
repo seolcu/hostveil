@@ -19,7 +19,7 @@ func portsRoundTripCases() []roundTrip {
 	setup := func(t *testing.T, dir string) check.Checker {
 		t.Helper()
 		path := filepath.Join(dir, "redis.conf")
-		writeFixture(t, path, "port 6379\n# no bind, no protected-mode, no renamed CONFIG\n")
+		writeFixture(t, path, "port 6379\nprotected-mode no\n# no bind, protected-mode disabled, no renamed CONFIG\n")
 		return &portscheck.Checker{RedisConfigPath: path}
 	}
 	ids := []string{"ports.redis-bind", "ports.redis-protected-mode", "ports.redis-disable-config"}

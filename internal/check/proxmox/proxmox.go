@@ -123,7 +123,7 @@ func (c *Checker) auditWebUI() ([]model.Finding, string) {
 		return nil, "could not read " + pveproxyDefaults + "; the web interface's access list was not audited"
 	}
 
-	if strings.TrimSpace(vars["LISTEN_IP"]) != "" {
+	if ip := strings.Trim(strings.TrimSpace(vars["LISTEN_IP"]), "[]"); ip != "" && !isWildcardIP(ip) {
 		return nil, ""
 	}
 	allow := vars["ALLOW_FROM"]
@@ -157,6 +157,17 @@ func (c *Checker) auditWebUI() ([]model.Finding, string) {
 	return []model.Finding{model.NewFinding("proxmox.webui-open",
 		"The Proxmox VE web interface accepts logins from any address",
 		model.SeverityMedium, model.SourceProxmox, model.RemediationManual, opts...)}, ""
+}
+
+// isWildcardIP reports whether an explicit LISTEN_IP still binds every
+// address on the host.
+func isWildcardIP(ip string) bool {
+	switch ip {
+	case "0.0.0.0", "::", "::0", "*":
+		return true
+	default:
+		return false
+	}
 }
 
 // coversEverything reports whether a pveproxy address list names all
@@ -379,10 +390,10 @@ func oneLineEnables(body string) bool {
 	return false
 }
 
-// deb822Enables reads the stanza format: stanzas separated by blank lines, each
-// one off only when it says `Enabled: no`.
+// deb822Enables reads the stanza format: stanzas separated by blank or
+// whitespace-only lines, each one off only when it says `Enabled: no`.
 func deb822Enables(body string) bool {
-	for _, stanza := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n\n") {
+	for _, stanza := range splitDeb822Stanzas(body) {
 		uris, off := false, false
 		field := ""
 		for _, line := range strings.Split(stanza, "\n") {
@@ -417,4 +428,23 @@ func deb822Enables(body string) bool {
 		}
 	}
 	return false
+}
+
+func splitDeb822Stanzas(body string) []string {
+	var stanzas []string
+	var cur []string
+	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
+		if strings.TrimSpace(line) == "" {
+			if len(cur) > 0 {
+				stanzas = append(stanzas, strings.Join(cur, "\n"))
+				cur = nil
+			}
+			continue
+		}
+		cur = append(cur, line)
+	}
+	if len(cur) > 0 {
+		stanzas = append(stanzas, strings.Join(cur, "\n"))
+	}
+	return stanzas
 }

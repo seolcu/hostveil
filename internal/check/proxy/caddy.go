@@ -260,8 +260,21 @@ func caddyFiles(entry string, resolve func(string) (string, bool)) (files, unrea
 			if gerr != nil {
 				continue
 			}
+			if len(matches) == 0 && strings.ContainsAny(pattern, "*?[") {
+				if _, rerr := os.ReadDir(filepath.Dir(pattern)); rerr != nil && !os.IsNotExist(rerr) {
+					unread = append(unread, pattern)
+				}
+				continue
+			}
 			for _, m := range matches {
-				if fi, serr := os.Stat(m); serr == nil && !fi.IsDir() {
+				fi, serr := os.Stat(m)
+				if serr != nil {
+					if !os.IsNotExist(serr) {
+						unread = append(unread, m)
+					}
+					continue
+				}
+				if !fi.IsDir() {
 					walk(m, depth+1)
 				}
 			}
@@ -336,11 +349,11 @@ func isCaddy(s compose.Service) bool {
 
 func imageBase(ref string) string {
 	img := strings.ToLower(ref)
-	if i := strings.IndexAny(img, ":@"); i >= 0 {
-		img = img[:i]
-	}
 	if i := strings.LastIndex(img, "/"); i >= 0 {
 		img = img[i+1:]
+	}
+	if i := strings.IndexAny(img, ":@"); i >= 0 {
+		img = img[:i]
 	}
 	return img
 }
@@ -369,13 +382,17 @@ func containerPath(svc compose.Service, p string) (string, bool) {
 // caddyConfigArg returns the --config path from the service's command, or the
 // image's default.
 func caddyConfigArg(svc compose.Service) string {
-	for i, arg := range svc.Command {
+	var args []string
+	for _, entry := range svc.Command {
+		args = append(args, splitCommandTokens(entry)...)
+	}
+	for i, arg := range args {
 		a := strings.TrimSpace(arg)
 		if v, ok := strings.CutPrefix(a, "--config="); ok {
 			return v
 		}
-		if a == "--config" && i+1 < len(svc.Command) {
-			return strings.TrimSpace(svc.Command[i+1])
+		if a == "--config" && i+1 < len(args) {
+			return strings.TrimSpace(args[i+1])
 		}
 	}
 	return caddyDefaultConfig

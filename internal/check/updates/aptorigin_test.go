@@ -122,6 +122,25 @@ func TestAFragmentAptIgnoresIsNotTheWinner(t *testing.T) {
 	}
 }
 
+func TestAptOriginIgnores50UnattendedUpgradesAndMatchesBlockSyntax(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "20auto-upgrades"), `APT::Periodic::Unattended-Upgrade "0";`+"\n")
+	write(t, filepath.Join(dir, "50unattended-upgrades"), `Unattended-Upgrade::Allowed-Origins {
+	"${distro_id}:${distro_codename}";
+};
+Unattended-Upgrade::Automatic-Reboot "false";
+`)
+
+	if got, want := aptOrigin(dir), filepath.Join(dir, "20auto-upgrades"); got != want {
+		t.Errorf("aptOrigin = %q, want %q; 50unattended-upgrades does not assign APT::Periodic::Unattended-Upgrade", got, want)
+	}
+
+	write(t, filepath.Join(dir, "90periodic"), "APT::Periodic {\n\tUnattended-Upgrade \"0\";\n};\n")
+	if got, want := aptOrigin(dir), filepath.Join(dir, "90periodic"); got != want {
+		t.Errorf("aptOrigin = %q, want %q for braced APT::Periodic block", got, want)
+	}
+}
+
 func write(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
