@@ -7,9 +7,11 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -85,6 +87,7 @@ type appModel struct {
 
 	cursor        int
 	offset        int // first visible finding index (list scrolling)
+	scroll        int // vertical scroll offset for full-screen prose/preview/confirm/advice views
 	width, height int
 	mode          mode
 
@@ -654,6 +657,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.preview = msg.preview
 		m.previewAction = 0
+		m.scroll = 0
 		m.mode = modePreview
 		return m, nil
 
@@ -692,9 +696,14 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case activatedMsg:
 		m.refreshFromEngine()
 		if len(msg.outcome.Failed) > 0 {
-			var errs []string
-			for cmd, err := range msg.outcome.Failed {
-				errs = append(errs, cmd+": "+err)
+			cmds := make([]string, 0, len(msg.outcome.Failed))
+			for cmd := range msg.outcome.Failed {
+				cmds = append(cmds, cmd)
+			}
+			sort.Strings(cmds)
+			errs := make([]string, 0, len(cmds))
+			for _, cmd := range cmds {
+				errs = append(errs, cmd+": "+msg.outcome.Failed[cmd])
 			}
 			m.status = "Recreate failed: " + strings.Join(errs, "; ")
 			m.mode = modeMessage
@@ -703,7 +712,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The recreated containers close ports other domains reported (see
 		// core.linkConsequences); a rescan is what shows it.
 		m.mode = modeScanning
-		m.status = fmt.Sprintf("✓ %d fixes are in force. Rescanning…", msg.outcome.InForce)
+		m.status = fmt.Sprintf("%s %d fixes are in force. Rescanning…", m.gl.Of(glyph.OK), msg.outcome.InForce)
 		return m, m.startScan()
 
 	case historyMsg:
@@ -734,6 +743,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			// here the answer was "Rollback failed" and a dead end.
 			if core.IsExternalEdit(msg.err) {
 				m.status = msg.err.Error()
+				m.scroll = 0
 				m.mode = modeForceConfirm
 				return m, nil
 			}
@@ -744,6 +754,15 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.status = m.rollbackSummary(msg.outcome)
 		m.refreshFromEngine()
 		m.mode = modeMessage
+		return m, nil
+
+	case tea.PasteMsg:
+		switch m.mode {
+		case modeExportPath:
+			insertText(&m.exportPath, &m.exportPathCursor, msg.Content)
+		case modeAIContext:
+			insertText(&m.aiContextText, &m.aiContextCursor, msg.Content)
+		}
 		return m, nil
 
 	case tea.KeyPressMsg:
@@ -762,6 +781,9 @@ func (m *appModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case modeList:
 		return m.keyList(key)
 	case modeDetail:
+		if m.handleScrollKey(key) {
+			return m, nil
+		}
 		switch key {
 		case "esc", "q", "backspace":
 			m.clearAI()
@@ -788,11 +810,11 @@ func (m *appModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case modeExport:
 		return m.keyExport(key)
 	case modeExportPath:
-		return m.keyExportPath(key)
+		return m.keyExportPathText(key, printableKeyText(msg))
 	case modeAdvice:
 		return m.keyAdvice(key)
 	case modeAIContext:
-		return m.keyAIContext(key)
+		return m.keyAIContextText(key, printableKeyText(msg))
 	case modeMessage:
 		if sel := m.confirmBatch; sel != nil {
 			m.confirmBatch = nil
@@ -805,8 +827,9 @@ func (m *appModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 		if m.offerActivate && key == "y" {
 			m.offerActivate = false
 			m.applyLabel = "Recreating containers"
+			m.applyStartedAt, m.applyElapsed = time.Now(), 0
 			m.mode = modeApplying
-			return m, activateCmd(m.ctx, m.engine)
+			return m, tea.Batch(activateCmd(m.runCtx(), m.engine), tickElapsed())
 		}
 		m.offerActivate = false
 		m.mode = modeList
@@ -822,9 +845,18 @@ func (m *appModel) keyList(key string) (tea.Model, tea.Cmd) {
 		m.cursor = clamp(m.cursor-1, 0, len(m.active)-1)
 	case "down", "j":
 		m.cursor = clamp(m.cursor+1, 0, len(m.active)-1)
+	case "pgup":
+		m.cursor = clamp(m.cursor-m.pageStep(), 0, len(m.active)-1)
+	case "pgdown", "pgdn":
+		m.cursor = clamp(m.cursor+m.pageStep(), 0, len(m.active)-1)
+	case "home":
+		m.cursor = 0
+	case "end":
+		m.cursor = clamp(len(m.active)-1, 0, len(m.active)-1)
 	case "enter":
 		if len(m.active) > 0 {
 			m.clearAI()
+			m.scroll = 0
 			m.mode = modeDetail
 		}
 	case "f":
@@ -897,10 +929,17 @@ func (m *appModel) keyExport(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// keyExportPath drives the free-text destination field: hand-rolled rather
-// than a general-purpose text-input component, since the whole need is a
-// single-line path buffer with basic editing. A rune slice because every keystroke inserts or deletes at exportPathCursor.
+// keyExportPath drives the free-text destination field: a single-line path
+// buffer with cursor editing, backed by a rune slice so edits stay rune-safe.
 func (m *appModel) keyExportPath(key string) (tea.Model, tea.Cmd) {
+	return m.keyExportPathText(key, "")
+}
+
+func (m *appModel) keyExportPathText(key, text string) (tea.Model, tea.Cmd) {
+	if text != "" {
+		insertText(&m.exportPath, &m.exportPathCursor, text)
+		return m, nil
+	}
 	switch key {
 	case "esc":
 		m.mode = modeExport
@@ -913,33 +952,8 @@ func (m *appModel) keyExportPath(key string) (tea.Model, tea.Cmd) {
 		m.applyLabel = "Exporting " + m.exportFormat + "…"
 		m.applyStartedAt, m.applyElapsed = time.Now(), 0
 		return m, tea.Batch(exportCmd(m.engine, m.report, m.exportFormat, path, m.saveExport), tickElapsed())
-	case "backspace":
-		if m.exportPathCursor > 0 {
-			m.exportPath = append(m.exportPath[:m.exportPathCursor-1], m.exportPath[m.exportPathCursor:]...)
-			m.exportPathCursor--
-		}
-	case "delete":
-		if m.exportPathCursor < len(m.exportPath) {
-			m.exportPath = append(m.exportPath[:m.exportPathCursor], m.exportPath[m.exportPathCursor+1:]...)
-		}
-	case "left":
-		m.exportPathCursor = clamp(m.exportPathCursor-1, 0, len(m.exportPath))
-	case "right":
-		m.exportPathCursor = clamp(m.exportPathCursor+1, 0, len(m.exportPath))
-	case "home":
-		m.exportPathCursor = 0
-	case "end":
-		m.exportPathCursor = len(m.exportPath)
 	default:
-		// bubbletea reports named keys ("up", "enter", "ctrl+a", ...) as
-		// multi-rune strings, so len==1 is what excludes them and admits an
-		// ordinary printable character.
-		r := []rune(key)
-		if len(r) == 1 && r[0] >= 0x20 {
-			m.exportPath = append(m.exportPath[:m.exportPathCursor],
-				append([]rune{r[0]}, m.exportPath[m.exportPathCursor:]...)...)
-			m.exportPathCursor++
-		}
+		editLineKey(&m.exportPath, &m.exportPathCursor, key)
 	}
 	return m, nil
 }
@@ -957,17 +971,20 @@ func defaultExportPath(f core.FormatInfo) string {
 // Plain listing just comes back saying there is nothing to judge.
 func (m *appModel) openAdvicePicker() tea.Cmd {
 	m.mode = modeAdvice
+	m.scroll = 0
 	m.adviceBusy = true
 	m.advice = model.Advice{}
 	m.aiContext = m.engine.AIContext()
 	return adviseCmd(m.runCtx(), m.engine, m.report.Findings)
 }
 
-// keyAdvice drives the advisory screen. c opens the context editor rather
-// than editing inline, the same split modeExport/modeExportPath uses for
-// the same reason: a free-text field and a read-only summary are different
-// shapes of screen.
+// keyAdvice drives the advisory screen. c opens the context editor as its own
+// screen, the same split modeExport/modeExportPath uses: a free-text field and
+// a read-only summary are different shapes of screen.
 func (m *appModel) keyAdvice(key string) (tea.Model, tea.Cmd) {
+	if m.handleScrollKey(key) {
+		return m, nil
+	}
 	switch key {
 	case "esc", "q":
 		m.mode = modeList
@@ -985,12 +1002,18 @@ func (m *appModel) openAIContextEditor() {
 	m.mode = modeAIContext
 }
 
-// keyAIContext is modeExportPath's exact editing shape, applied to a
-// different field: see that function's comment for why this is
-// hand-rolled. Enter
-// saves and returns to modeAdvice, re-firing adviseCmd so the screen
-// reflects the new context; esc discards and returns unchanged.
+// keyAIContext shares modeExportPath's editing logic for the host-description
+// field. Enter saves and returns to modeAdvice, re-firing adviseCmd so the
+// screen reflects the new context; esc discards and returns unchanged.
 func (m *appModel) keyAIContext(key string) (tea.Model, tea.Cmd) {
+	return m.keyAIContextText(key, "")
+}
+
+func (m *appModel) keyAIContextText(key, text string) (tea.Model, tea.Cmd) {
+	if text != "" {
+		insertText(&m.aiContextText, &m.aiContextCursor, text)
+		return m, nil
+	}
 	switch key {
 	case "esc":
 		m.mode = modeAdvice
@@ -1001,32 +1024,102 @@ func (m *appModel) keyAIContext(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.openAdvicePicker()
-	case "backspace":
-		if m.aiContextCursor > 0 {
-			m.aiContextText = append(m.aiContextText[:m.aiContextCursor-1], m.aiContextText[m.aiContextCursor:]...)
-			m.aiContextCursor--
-		}
-	case "delete":
-		if m.aiContextCursor < len(m.aiContextText) {
-			m.aiContextText = append(m.aiContextText[:m.aiContextCursor], m.aiContextText[m.aiContextCursor+1:]...)
-		}
-	case "left":
-		m.aiContextCursor = clamp(m.aiContextCursor-1, 0, len(m.aiContextText))
-	case "right":
-		m.aiContextCursor = clamp(m.aiContextCursor+1, 0, len(m.aiContextText))
-	case "home":
-		m.aiContextCursor = 0
-	case "end":
-		m.aiContextCursor = len(m.aiContextText)
 	default:
-		r := []rune(key)
-		if len(r) == 1 && r[0] >= 0x20 {
-			m.aiContextText = append(m.aiContextText[:m.aiContextCursor],
-				append([]rune{r[0]}, m.aiContextText[m.aiContextCursor:]...)...)
-			m.aiContextCursor++
-		}
+		editLineKey(&m.aiContextText, &m.aiContextCursor, key)
 	}
 	return m, nil
+}
+
+// printableKeyText returns the printable text carried by msg, excluding
+// modified chords and special/control keys so multi-rune input (such as IME
+// commits matching words like "home" or "end") inserts as text.
+func printableKeyText(msg tea.KeyPressMsg) string {
+	k := msg.Key()
+	if k.Text == "" || k.Mod&(tea.ModCtrl|tea.ModAlt|tea.ModSuper|tea.ModMeta) != 0 {
+		return ""
+	}
+	if k.Code == 0 || unicode.IsPrint(k.Code) {
+		return k.Text
+	}
+	return ""
+}
+
+// editLineKey applies single-line cursor editing keys and printable input to
+// buf at cur. Bubble Tea v2 reports Space as the named key "space", so both
+// "space" and single printable runes are admitted while named control keys
+// stay excluded.
+func editLineKey(buf *[]rune, cur *int, key string) {
+	*cur = clamp(*cur, 0, len(*buf))
+	switch key {
+	case "backspace":
+		if *cur > 0 {
+			*buf = slices.Delete(*buf, *cur-1, *cur)
+			*cur--
+		}
+	case "delete":
+		if *cur < len(*buf) {
+			*buf = slices.Delete(*buf, *cur, *cur+1)
+		}
+	case "left":
+		*cur = clamp(*cur-1, 0, len(*buf))
+	case "right":
+		*cur = clamp(*cur+1, 0, len(*buf))
+	case "home":
+		*cur = 0
+	case "end":
+		*cur = len(*buf)
+	case "space", " ":
+		insertText(buf, cur, " ")
+	default:
+		if r := []rune(key); len(r) == 1 && r[0] >= 0x20 && r[0] != 0x7f {
+			insertText(buf, cur, key)
+		}
+	}
+}
+
+// insertText inserts printable runes from s into buf at cur and advances cur.
+func insertText(buf *[]rune, cur *int, s string) {
+	var ins []rune
+	for _, r := range s {
+		if r >= 0x20 && r != 0x7f {
+			ins = append(ins, r)
+		}
+	}
+	if len(ins) == 0 {
+		return
+	}
+	*cur = clamp(*cur, 0, len(*buf))
+	*buf = slices.Insert(*buf, *cur, ins...)
+	*cur += len(ins)
+}
+
+func (m *appModel) pageStep() int {
+	m.fitSize()
+	return max(1, m.height/2)
+}
+
+// handleScrollKey adjusts the full-screen body scroll offset for vertical
+// navigation keys and reports whether the key was consumed.
+func (m *appModel) handleScrollKey(key string) bool {
+	switch key {
+	case "down", "j":
+		m.scroll++
+		return true
+	case "up", "k":
+		m.scroll = max(0, m.scroll-1)
+		return true
+	case "pgdown", "pgdn":
+		m.scroll += m.pageStep()
+		return true
+	case "pgup":
+		m.scroll = max(0, m.scroll-m.pageStep())
+		return true
+	case "home":
+		m.scroll = 0
+		return true
+	default:
+		return false
+	}
 }
 
 // openThemePicker remembers the current theme so cancelling can restore it,
@@ -1079,6 +1172,14 @@ func (m *appModel) keyHistory(key string) (tea.Model, tea.Cmd) {
 		m.cpCursor = clamp(m.cpCursor-1, 0, len(m.checkpoints)-1)
 	case "down", "j":
 		m.cpCursor = clamp(m.cpCursor+1, 0, len(m.checkpoints)-1)
+	case "pgup":
+		m.cpCursor = clamp(m.cpCursor-m.pageStep(), 0, len(m.checkpoints)-1)
+	case "pgdown", "pgdn":
+		m.cpCursor = clamp(m.cpCursor+m.pageStep(), 0, len(m.checkpoints)-1)
+	case "home":
+		m.cpCursor = 0
+	case "end":
+		m.cpCursor = clamp(len(m.checkpoints)-1, 0, len(m.checkpoints)-1)
 	case "enter", "r":
 		if len(m.checkpoints) == 0 {
 			return m, nil
@@ -1094,15 +1195,20 @@ func (m *appModel) keyHistory(key string) (tea.Model, tea.Cmd) {
 			m.mode = modeMessage
 			return m, nil
 		}
+		m.scroll = 0
 		m.mode = modeRollbackConfirm
 	}
 	return m, nil
 }
 
-// keyForceConfirm answers the declined rollback. Anything but an explicit
-// yes cancels, matching keyRollbackConfirm, for a one-way overwrite of the
-// operator's own edits, a stray keypress must never be consent.
+// keyForceConfirm answers the declined rollback. Anything other than vertical
+// scrolling or an explicit yes cancels, matching keyRollbackConfirm: for a
+// one-way overwrite of the operator's own edits, a stray keypress must never
+// be consent.
 func (m *appModel) keyForceConfirm(key string) (tea.Model, tea.Cmd) {
+	if m.handleScrollKey(key) {
+		return m, nil
+	}
 	if key != "y" {
 		m.mode = modeList
 		return m, nil
@@ -1111,17 +1217,28 @@ func (m *appModel) keyForceConfirm(key string) (tea.Model, tea.Cmd) {
 		m.mode = modeList
 		return m, nil
 	}
-	return m, forceRollbackCmd(m.engine, m.checkpoints[m.cpCursor].ID)
+	cp := m.checkpoints[m.cpCursor]
+	m.mode = modeApplying
+	m.applyLabel = "Rolling back " + cp.Label
+	m.applyStartedAt, m.applyElapsed = time.Now(), 0
+	return m, tea.Batch(forceRollbackCmd(m.engine, cp.ID), tickElapsed())
 }
 
 func (m *appModel) keyRollbackConfirm(key string) (tea.Model, tea.Cmd) {
+	if m.handleScrollKey(key) {
+		return m, nil
+	}
 	switch key {
 	case "y", "enter":
 		if len(m.checkpoints) == 0 {
 			m.mode = modeList
 			return m, nil
 		}
-		return m, rollbackCmd(m.engine, m.checkpoints[m.cpCursor].ID)
+		cp := m.checkpoints[m.cpCursor]
+		m.mode = modeApplying
+		m.applyLabel = "Rolling back " + cp.Label
+		m.applyStartedAt, m.applyElapsed = time.Now(), 0
+		return m, tea.Batch(rollbackCmd(m.engine, cp.ID), tickElapsed())
 	default:
 		m.mode = modeHistory
 	}
@@ -1242,6 +1359,9 @@ func cycleSource(cur model.Source, present []model.Source) model.Source {
 }
 
 func (m *appModel) keyPreview(key string) (tea.Model, tea.Cmd) {
+	if m.handleScrollKey(key) {
+		return m, nil
+	}
 	switch key {
 	case "esc", "n", "q":
 		m.mode = modeList
@@ -1257,8 +1377,11 @@ func (m *appModel) keyPreview(key string) (tea.Model, tea.Cmd) {
 		return m, tea.Batch(applyCmd(m.runCtx(), m.engine, f, m.previewAction), tickElapsed())
 	default:
 		// Number keys pick an alternative for Review fixes.
-		if n := int(key[0] - '0'); len(key) == 1 && n >= 0 && n < len(m.preview.Actions) {
-			m.previewAction = n
+		if len(key) == 1 {
+			if n := int(key[0] - '0'); n >= 0 && n < len(m.preview.Actions) {
+				m.previewAction = n
+				m.scroll = 0
+			}
 		}
 	}
 	return m, nil

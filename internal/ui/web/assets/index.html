@@ -20,7 +20,7 @@
 <body>
   <!-- The rail is a sibling of everything else, so it
        runs the full height of the window beside .stack. -->
-  <aside class="rail" id="rail"></aside>
+  <aside class="rail" id="rail" aria-label="Domains" data-i18n-aria></aside>
 
   <div class="stack">
     <div class="statusbar">
@@ -29,11 +29,11 @@
       <div class="actions">
         <select id="lang" aria-label="Language" data-i18n-aria></select>
         <select id="theme" aria-label="Color theme" data-i18n-aria></select>
-        <button id="export" data-i18n>Export</button>
-        <button id="advise" data-i18n>Advise</button>
-        <button id="history" data-i18n>History</button>
-        <button id="rescan" data-i18n>Rescan</button>
-        <button id="fixall" class="primary" data-i18n>Fix all safe</button>
+        <button id="export" disabled data-i18n>Export</button>
+        <button id="advise" disabled data-i18n>Advise</button>
+        <button id="history" disabled data-i18n>History</button>
+        <button id="rescan" disabled data-i18n>Rescan</button>
+        <button id="fixall" class="primary" disabled data-i18n>Fix all safe</button>
       </div>
     </div>
 
@@ -41,7 +41,7 @@
     <div class="delta" id="delta" hidden></div>
     <div class="delta" id="trend" hidden></div>
     <div class="domains" id="domains" hidden></div>
-    <div class="status" id="status" hidden></div>
+    <div class="status" id="status" role="status" aria-live="polite" hidden></div>
 
     <main>
       <section class="findings">

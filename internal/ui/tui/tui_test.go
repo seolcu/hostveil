@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -15,6 +16,7 @@ import (
 	composecheck "github.com/seolcu/hostveil/internal/check/compose"
 	"github.com/seolcu/hostveil/internal/core"
 	"github.com/seolcu/hostveil/internal/fix"
+	"github.com/seolcu/hostveil/internal/glyph"
 	"github.com/seolcu/hostveil/internal/history"
 	"github.com/seolcu/hostveil/internal/model"
 	"github.com/seolcu/hostveil/internal/ui/uitest"
@@ -509,7 +511,7 @@ func TestRollbackFlowThroughEngine(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("y should issue a rollback command")
 	}
-	m = send(m, cmd())
+	m = send(m, applyMsg(cmd))
 
 	am := m.(*appModel)
 	if !strings.Contains(am.status, "Rolled back") {
@@ -594,5 +596,234 @@ func TestDeltaLineRendersOnlyWhenSomethingMoved(t *testing.T) {
 	view := m.View().Content
 	if !strings.Contains(view, "since last scan") || !strings.Contains(view, "1 resolved") {
 		t.Errorf("expected a since-last-scan summary naming 1 resolved:\n%s", view)
+	}
+}
+
+func TestOfferActivateResetsTimerAndUsesRunCtx(t *testing.T) {
+	engine := core.New(core.Config{Registry: check.NewRegistry(), Store: history.NewStore(t.TempDir())})
+	m := &appModel{
+		engine:        engine,
+		mode:          modeMessage,
+		offerActivate: true,
+		applyElapsed:  9 * time.Second,
+		width:         100,
+		height:        30,
+	}
+
+	next, cmd := m.Update(tea.KeyPressMsg(tea.Key{Text: "y"}))
+	am := next.(*appModel)
+	if am.mode != modeApplying {
+		t.Fatalf("mode = %v, want modeApplying", am.mode)
+	}
+	if am.applyElapsed != 0 || am.applyStartedAt.IsZero() {
+		t.Errorf("apply timer not reset: started=%v elapsed=%v", am.applyStartedAt, am.applyElapsed)
+	}
+	if cmd == nil {
+		t.Fatal("y on offerActivate should return a batched command")
+	}
+	batch, ok := cmd().(tea.BatchMsg)
+	if !ok || len(batch) < 2 {
+		t.Fatalf("expected batched activate + tick commands, got %T", cmd())
+	}
+	// Running the activate command with nil m.ctx must not panic.
+	if _, ok := batch[0]().(activatedMsg); !ok {
+		t.Errorf("first batched command returned %T, want activatedMsg", batch[0]())
+	}
+}
+
+func TestKeyPreviewEmptyKeyDoesNotPanic(t *testing.T) {
+	m := &appModel{
+		mode: modePreview,
+		preview: model.FixPreview{
+			Actions: []model.ActionPreview{{Index: 0, Label: "Fix"}},
+		},
+	}
+	m.keyPreview("")
+}
+
+func TestPreviewShowsCheckFirstAndTakesEffectOn(t *testing.T) {
+	m := &appModel{
+		mode:   modePreview,
+		width:  90,
+		height: 30,
+		preview: model.FixPreview{
+			FindingID: "ssh.passwordauth",
+			Label:     "Disable password authentication",
+			Kind:      model.RemediationReview,
+			Actions: []model.ActionPreview{{
+				Index:         0,
+				Label:         "Set PasswordAuthentication no",
+				Type:          "edit",
+				Path:          "/etc/ssh/sshd_config",
+				Diff:          "-PasswordAuthentication yes\n+PasswordAuthentication no\n",
+				CheckFirst:    "Open a second terminal and confirm key login works.",
+				TakesEffectOn: "sshd reload",
+			}},
+		},
+	}
+	view := plain(m.View().Content)
+	if !strings.Contains(view, "BEFORE YOU APPLY") || !strings.Contains(view, "confirm key login works") {
+		t.Errorf("preview missing CheckFirst:\n%s", view)
+	}
+	if !strings.Contains(view, "Takes effect after sshd reload.") {
+		t.Errorf("preview missing TakesEffectOn:\n%s", view)
+	}
+}
+
+func TestFullScreenModesScrollAndReset(t *testing.T) {
+	longText := strings.Repeat("word ", 220) + "TAIL_MARKER"
+	f := model.NewFinding("compose.ds018", "Datastore exposed", model.SeverityHigh,
+		model.SourceCompose, model.RemediationAuto,
+		model.WithDescription(longText),
+		model.WithHowToFix("Fix it."))
+	cp := model.Checkpoint{
+		ID: "cp1", FindingID: f.ID, Label: f.Title, Reversible: true,
+		Files: []string{"/etc/example.conf"},
+		Diff:  strings.Repeat("+line\n", 40) + "+TAIL_MARKER\n",
+	}
+
+	cases := []struct {
+		name string
+		make func() *appModel
+	}{
+		{"detail", func() *appModel {
+			return &appModel{mode: modeDetail, width: 60, height: 14, active: []model.Finding{f}}
+		}},
+		{"preview", func() *appModel {
+			return &appModel{mode: modePreview, width: 60, height: 14, active: []model.Finding{f},
+				preview: model.FixPreview{FindingID: f.ID, Label: f.Title, Actions: []model.ActionPreview{{
+					Index: 0, Label: "Edit", Type: "edit", Diff: cp.Diff,
+				}}}}
+		}},
+		{"rollbackConfirm", func() *appModel {
+			return &appModel{mode: modeRollbackConfirm, width: 60, height: 14, checkpoints: []model.Checkpoint{cp}}
+		}},
+		{"forceConfirm", func() *appModel {
+			return &appModel{mode: modeForceConfirm, width: 60, height: 14, status: longText, checkpoints: []model.Checkpoint{cp}}
+		}},
+		{"advice", func() *appModel {
+			return &appModel{mode: modeAdvice, width: 60, height: 14, advice: model.Advice{Plain: longText}}
+		}},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := tc.make()
+			top := plain(m.View().Content)
+			if strings.Contains(top, "TAIL_MARKER") {
+				t.Fatalf("%s fit without needing scroll; test fixture too short", tc.name)
+			}
+			for i := 0; i < 12; i++ {
+				m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyPgDown})).(*appModel)
+			}
+			bottom := plain(m.View().Content)
+			if !strings.Contains(bottom, "TAIL_MARKER") {
+				t.Errorf("%s did not scroll to TAIL_MARKER:\n%s", tc.name, bottom)
+			}
+			m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyHome})).(*appModel)
+			if m.scroll != 0 {
+				t.Errorf("%s home left scroll = %d, want 0", tc.name, m.scroll)
+			}
+		})
+	}
+
+	// Entering modeDetail resets scroll from a prior screen.
+	m := &appModel{mode: modeList, width: 80, height: 24, scroll: 15, active: []model.Finding{f}}
+	m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnter})).(*appModel)
+	if m.mode != modeDetail || m.scroll != 0 {
+		t.Errorf("entering modeDetail: mode=%v scroll=%d, want modeDetail scroll=0", m.mode, m.scroll)
+	}
+}
+
+func TestRollbackConfirmEntersApplyingWithTicker(t *testing.T) {
+	for _, md := range []mode{modeRollbackConfirm, modeForceConfirm} {
+		m := &appModel{
+			mode:        md,
+			width:       96,
+			height:      30,
+			checkpoints: []model.Checkpoint{{ID: "cp1", Label: "Bind redis", Reversible: true}},
+		}
+		next, cmd := m.Update(tea.KeyPressMsg(tea.Key{Text: "y"}))
+		am := next.(*appModel)
+		if am.mode != modeApplying {
+			t.Errorf("mode %v after y: got %v, want modeApplying", md, am.mode)
+		}
+		if !strings.Contains(am.applyLabel, "Bind redis") {
+			t.Errorf("mode %v applyLabel = %q, want checkpoint label", md, am.applyLabel)
+		}
+		if am.applyStartedAt.IsZero() {
+			t.Errorf("mode %v did not set applyStartedAt", md)
+		}
+		if cmd == nil {
+			t.Fatalf("mode %v returned nil cmd", md)
+		}
+		if _, ok := cmd().(tea.BatchMsg); !ok {
+			t.Errorf("mode %v cmd did not batch rollback and ticker", md)
+		}
+	}
+}
+
+func TestActivatedMsgUsesGlyphAndDeterministicOrder(t *testing.T) {
+	engine := core.New(core.Config{Registry: check.NewRegistry(), Store: history.NewStore(t.TempDir())})
+	m := &appModel{engine: engine, mode: modeApplying, gl: glyph.Nerd}
+
+	m = send(m, activatedMsg{outcome: core.ActivateOutcome{
+		Failed: map[string]string{"z-cmd": "errZ", "a-cmd": "errA", "m-cmd": "errM"},
+	}}).(*appModel)
+	want := "Recreate failed: a-cmd: errA; m-cmd: errM; z-cmd: errZ"
+	if m.status != want {
+		t.Errorf("failed status = %q, want %q", m.status, want)
+	}
+
+	m2 := &appModel{engine: engine, mode: modeApplying, gl: glyph.Nerd}
+	m2 = send(m2, activatedMsg{outcome: core.ActivateOutcome{InForce: 2}}).(*appModel)
+	if !strings.HasPrefix(m2.status, glyph.Nerd.Of(glyph.OK)+" ") {
+		t.Errorf("activated status = %q, want Nerd OK glyph prefix", m2.status)
+	}
+}
+
+func TestNavigationPolishKeysAndEmptyListHint(t *testing.T) {
+	if !strings.Contains(emptyListHint, "h history") {
+		t.Errorf("emptyListHint %q does not mention h history", emptyListHint)
+	}
+
+	var fs []model.Finding
+	var cps []model.Checkpoint
+	for i := 0; i < 25; i++ {
+		fs = append(fs, model.NewFinding("compose.ds006", "No new privs", model.SeverityMedium,
+			model.SourceCompose, model.RemediationAuto, model.WithService(fmt.Sprintf("svc-%02d", i))))
+		cps = append(cps, model.Checkpoint{ID: fmt.Sprintf("cp-%02d", i), Label: "Fix", Reversible: true})
+	}
+
+	m := &appModel{mode: modeList, width: 100, height: 20, active: fs, checkpoints: cps}
+	m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyPgDown})).(*appModel)
+	if m.cursor == 0 {
+		t.Error("pgdown in list did not advance cursor")
+	}
+	m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnd})).(*appModel)
+	if m.cursor != len(fs)-1 {
+		t.Errorf("end in list: cursor = %d, want %d", m.cursor, len(fs)-1)
+	}
+	m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyHome})).(*appModel)
+	if m.cursor != 0 {
+		t.Errorf("home in list: cursor = %d, want 0", m.cursor)
+	}
+
+	m.mode = modeHistory
+	m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyPgDown})).(*appModel)
+	if m.cpCursor == 0 {
+		t.Error("pgdown in history did not advance cpCursor")
+	}
+	m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyEnd})).(*appModel)
+	if m.cpCursor != len(cps)-1 {
+		t.Errorf("end in history: cpCursor = %d, want %d", m.cpCursor, len(cps)-1)
+	}
+	m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyPgUp})).(*appModel)
+	if m.cpCursor >= len(cps)-1 {
+		t.Errorf("pgup in history did not move cpCursor up: %d", m.cpCursor)
+	}
+	m = send(m, tea.KeyPressMsg(tea.Key{Code: tea.KeyHome})).(*appModel)
+	if m.cpCursor != 0 {
+		t.Errorf("home in history: cpCursor = %d, want 0", m.cpCursor)
 	}
 }

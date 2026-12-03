@@ -107,6 +107,16 @@ func TestChromeIsDistinguishable(t *testing.T) {
 				t.Errorf("%s: %s is identical to ink, so raised surfaces do not read as raised", th.ID, c.name)
 			}
 		}
+		// Text placed on Ink3 (inline code, batchbar buttons, hovered/selected
+		// rail rows) must clear the normal-text contrast floor on every theme.
+		for _, fg := range []struct{ name, hex string }{
+			{"bone", p.Bone}, {"safe", p.Safe}, {"med", p.Med},
+		} {
+			if got := contrast(fg.hex, p.Ink3); got < 4.5 {
+				t.Errorf("%s: %s (%s) on ink-3 (%s) is %.2f:1, want at least 4.5:1",
+					th.ID, fg.name, fg.hex, p.Ink3, got)
+			}
+		}
 	}
 }
 

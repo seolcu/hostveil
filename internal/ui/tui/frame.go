@@ -540,6 +540,27 @@ func (m *appModel) clipRows(rs []string, n int) []string {
 	return out
 }
 
+// scrollRows slices rs into a window of n rows starting at m.scroll, clamping
+// m.scroll to the valid range. When more lines follow the window, the last row
+// carries the same overflow mark clipRows uses; reaching the bottom shows the
+// final line without hiding it behind an ellipsis.
+func (m *appModel) scrollRows(rs []string, n int) []string {
+	if n <= 0 {
+		return nil
+	}
+	if len(rs) <= n {
+		m.scroll = 0
+		return rs
+	}
+	m.scroll = clamp(m.scroll, 0, len(rs)-n)
+	out := make([]string, n)
+	copy(out, rs[m.scroll:m.scroll+n])
+	if m.scroll+n < len(rs) {
+		out[n-1] = m.sty().dim.Render("  …")
+	}
+	return out
+}
+
 // clip hard-cuts one rendered row to w columns, counting printable cells and
 // copying escape sequences through at zero width. It is the frame's last-
 // resort width guarantee.

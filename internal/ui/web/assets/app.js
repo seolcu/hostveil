@@ -217,6 +217,7 @@ let report = null;
 // after every fix, and the trend only moves when a scan does.
 let trend = null;
 let selected = null; // {id, service}; the inspected finding (single-select)
+let detailSeq = 0; // monotonic view counter; stale async detail loads bail out
 
 // Filter + multi-select + sort state.
 const filters = { sev: new Set(), domain: new Set(), fixable: false };
@@ -257,7 +258,6 @@ function el(tag, attrs = {}, ...kids) {
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") e.className = v;
     else if (k === "onclick") e.onclick = v;
-    else if (k === "html") e.innerHTML = v;
     else e.setAttribute(k, v);
   }
   for (const kid of kids) if (kid) e.append(kid);
@@ -287,7 +287,7 @@ function isAuto(f) { return !f.fixed && !!(REM[f.remediation] && REM[f.remediati
 // changed, so the score still charges it and the row has to stay on the page
 // to account for the number. This is the copy of model.Finding.Active that
 // cannot call into Go, so it is the copy that has to be read.
-function active(findings) { return findings.filter((x) => !x.fixed || x.pending); }
+function active(findings) { return (findings || []).filter((x) => !x.fixed || x.pending); }
 function isPending(f) { return !!f.pending; }
 
 // A domain that did not cover all of its ground. Degraded counts: it ran,
@@ -350,8 +350,8 @@ function meter(pct, bandClass, after) {
   return m;
 }
 
-// sevWord is a severity's short word in the reader's language: HIGH in
-// English, 높음 in Korean.
+// sevWord is a severity's short uppercase label (HIGH, MED, LOW), kept
+// untranslated across every language (AGENTS.md, "Terms").
 function sevWord(sev) { return (sev.abbr || sev.name).toUpperCase(); }
 
 // ── filtering ──────────────────────────────────────────────────────────
@@ -369,7 +369,9 @@ function filterActive() {
 }
 
 function chip(label, on, onclick, sevClass) {
-  return el("button", { class: "chip" + (on ? " on" : "") + (sevClass ? " " + sevClass : ""), onclick }, label);
+  const attrs = { class: "chip" + (on ? " on" : "") + (sevClass ? " " + sevClass : ""), onclick };
+  if (on !== null) attrs["aria-pressed"] = String(!!on);
+  return el("button", attrs, label);
 }
 
 function renderFilterbar(all) {
@@ -404,7 +406,7 @@ function renderFilterbar(all) {
   // Fixable-only toggle + clear.
   kids.push(chip(t("Fixable"), filters.fixable, () => { filters.fixable = !filters.fixable; render(); }));
   if (filterActive()) {
-    kids.push(chip(t("Clear"), false, () => {
+    kids.push(chip(t("Clear"), null, () => {
       filters.sev.clear(); filters.domain.clear(); filters.fixable = false; render();
     }));
   }
@@ -415,7 +417,8 @@ function renderFilterbar(all) {
 function checkbox(f) {
   const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: marked.has(fkey(f)) });
   box.className = "pick";
-  box.setAttribute("aria-label", t("Select for batch fix"));
+  const target = f.service ? `${ft(f, "title")} (${f.service})` : ft(f, "title");
+  box.setAttribute("aria-label", t("Select {title} for batch fix", { title: target }));
   box.onclick = (e) => e.stopPropagation();
   box.onchange = () => {
     box.checked ? marked.add(fkey(f)) : marked.delete(fkey(f));
@@ -436,6 +439,7 @@ function renderBatchbar() {
 }
 
 function selectAllAuto() {
+  if (!report) return;
   applyFilters(active(report.findings)).forEach((f) => { if (isAuto(f)) marked.add(fkey(f)); });
   render();
 }
@@ -443,6 +447,7 @@ function selectAllAuto() {
 function clearMarked() { marked.clear(); render(); }
 
 function applyBatch() {
+  if (!report) return;
   const findings = active(report.findings)
     .filter((f) => marked.has(fkey(f)))
     .map((f) => ({ id: f.id, service: f.service || "", title: ft(f, "title") }));
@@ -642,6 +647,7 @@ function renderRail(all) {
     const on = filters.domain.has(ax.source);
     const row = el("button", {
       class: "dom" + (ax.applicable ? "" : " na") + (ax.degraded ? " partial" : "") + (on ? " on" : ""),
+      "aria-pressed": String(on),
     });
     row.append(
       el("span", { class: "n" }, srcLabel(ax.source)),
@@ -652,7 +658,9 @@ function renderRail(all) {
       row.title = t("{n} after safe fixes", { n });
 
     if (!ax.applicable) {
-      row.append(el("span", { class: "c" }, `${scanStateWord(state)}; ${tr(dom.reason) || t("did not run")}`));
+      const note = `${scanStateWord(state)}; ${tr(dom.reason) || t("did not run")}`;
+      row.append(el("span", { class: "c" }, note));
+      row.title = note;
     } else {
       const mix = el("span", { class: "c" });
       const counts = {};
@@ -681,8 +689,8 @@ function renderRail(all) {
 }
 
 // ── main render ────────────────────────────────────────────────────────
-function render() {
-  const score = report.score;
+function render({ refreshDetail = false } = {}) {
+  const score = report.score || { applicable: false, axes: [] };
 
   // Exposure gauge (the signature): SECURITY meter + score.
   //
@@ -691,12 +699,14 @@ function render() {
   // when the truth is "nothing was examined".
   document.getElementById("gauge").replaceChildren(
     el("span", { class: "gauge-label" }, t("Security")),
-    ...(score.applicable === false
-      ? [el("span", { class: "gauge-na" }, t("N/A; nothing could be scanned"))]
-      : [meter(score.overall, band(score.overall)),
-         el("span", { class: "gauge-score", html: `${score.overall}<small>/100</small>` }),
-         ...afterFixesNote(score.applicable, score.overall, score.after_safe_fixes,
-                           (n) => el("span", { class: "gauge-after" }, t("{n} after safe fixes", { n })))])
+    ...(report.hasRun === false
+      ? [el("span", { class: "gauge-na" }, t("Not scanned"))]
+      : score.applicable === false
+        ? [el("span", { class: "gauge-na" }, t("N/A; nothing could be scanned"))]
+        : [meter(score.overall, band(score.overall)),
+           el("span", { class: "gauge-score" }, String(score.overall), el("small", {}, "/100")),
+           ...afterFixesNote(score.applicable, score.overall, score.after_safe_fixes,
+                             (n) => el("span", { class: "gauge-after" }, t("{n} after safe fixes", { n })))])
   );
 
   // Per-axis bars. The short domain label: the column
@@ -726,6 +736,8 @@ function render() {
   // Findings list.
   const list = document.getElementById("findings");
   const all = active(report.findings);
+  const autos = all.filter(isAuto).length;
+  fixallBtn.disabled = autos === 0;
   // Built before the early returns below: a clean host and a
   // filtered-to-nothing list still need a correct rail.
   renderRail(all);
@@ -735,8 +747,15 @@ function render() {
     filterActive() ? t("Findings · {shown}/{n}", { shown: items.length, n: all.length }) : t("Findings · {n}", { n: all.length });
 
   if (all.length === 0) {
+    selected = null;
+    detailSeq++;
     marked.clear();
     renderBatchbar();
+    if (report.hasRun === false) {
+      list.replaceChildren(el("li", { class: "clean muted" }, t("No scan has run yet.")));
+      document.getElementById("detail").replaceChildren(el("p", { class: "empty" }, t("Not scanned")));
+      return;
+    }
     // "Clean" is a claim about the whole host, so it may only be made when
     // the whole host was examined. Finding nothing and being
     // unable to look score the same and mean opposite things, and this
@@ -750,15 +769,25 @@ function render() {
     document.getElementById("detail").replaceChildren(el("p", { class: "empty" }, t("Nothing to fix.")));
     return;
   }
+
+  const currentSelected = selected && all.find((f) => f.id === selected.id && (f.service || "") === (selected.service || ""));
+  if (selected && !currentSelected) selected = null;
+
   if (items.length === 0) {
     renderBatchbar();
     list.replaceChildren(el("li", { class: "clean muted" }, t("No findings match the filter.")));
+    if (!selected) renderOverview(all, items, new Map());
+    else if (refreshDetail) selectFinding(currentSelected, null);
     return;
   }
 
   const rows = new Map(); // finding key -> its <li>, so the overview can jump to one
   const row = (f) => {
-    const li = el("li", { class: "finding " + sevName(f) + (isAuto(f) ? " pickable" : "") + (isPending(f) ? " pending" : "") },
+    const li = el("li", {
+      class: "finding " + sevName(f) + (isAuto(f) ? " pickable" : "") + (isPending(f) ? " pending" : ""),
+      tabindex: "0",
+      role: "button",
+    },
       isAuto(f) ? checkbox(f) : el("span", { class: "pick-spacer" }),
       el("span", { class: "sev" }, sevAbbr(f).toUpperCase()),
       el("div", { class: "title" },
@@ -769,7 +798,14 @@ function render() {
       f.service ? el("span", { class: "svc" }, f.service) : ""
     );
     li.onclick = () => selectFinding(f, li);
-    if (selected && selected.id === f.id && selected.service === f.service) li.classList.add("active");
+    li.onkeydown = (e) => {
+      if (e.target && e.target.classList && e.target.classList.contains("pick")) return;
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectFinding(f, li);
+      }
+    };
+    if (selected && selected.id === f.id && (selected.service || "") === (f.service || "")) li.classList.add("active");
     rows.set(fkey(f), li);
     return li;
   };
@@ -780,6 +816,7 @@ function render() {
   // Orient the user in the detail pane instead of leaving it a blank "Select
   // a finding". It stays until the first selection, and comes back on rescan.
   if (!selected) renderOverview(all, items, rows);
+  else if (refreshDetail) selectFinding(currentSelected, rows.get(fkey(currentSelected)));
 }
 
 // renderOverview fills the detail pane with a read of the whole scan: the
@@ -787,6 +824,7 @@ function render() {
 // most severe findings as a jump list. The empty pane was wasted on the one
 // view every user sees first.
 function renderOverview(all, visible, rows) {
+  detailSeq++;
   const counts = {};
   for (const f of all) counts[f.severity] = (counts[f.severity] || 0) + 1;
   const autos = all.filter(isAuto).length;
@@ -864,14 +902,21 @@ function renderOverview(all, visible, rows) {
     box.append(el("div", { class: "over-head" }, t("Most severe")));
     const ul = el("ul", { class: "over-jump" });
     for (const f of top) {
-      const li = el("li", { class: "over-jump-row" },
+      const li = el("li", { class: "over-jump-row", tabindex: "0", role: "button" },
         el("span", { class: "sev " + sevName(f) }, sevAbbr(f).toUpperCase()),
         el("span", { class: "over-jump-title" }, ft(f, "title")),
         f.service ? el("span", { class: "svc" }, f.service) : ""
       );
-      li.onclick = () => {
+      const open = () => {
         const row = rows.get(f.id + "|" + (f.service || ""));
         if (row) { row.scrollIntoView({ block: "nearest" }); selectFinding(f, row); }
+      };
+      li.onclick = open;
+      li.onkeydown = (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          open();
+        }
       };
       ul.append(li);
     }
@@ -882,6 +927,7 @@ function renderOverview(all, visible, rows) {
 }
 
 function selectFinding(f, li) {
+  const seq = ++detailSeq;
   selected = { id: f.id, service: f.service };
   document.querySelectorAll(".finding").forEach((n) => n.classList.remove("active"));
   if (li) li.classList.add("active");
@@ -916,7 +962,7 @@ function selectFinding(f, li) {
       el("div", { class: "fixbox-head" }, t("Fix preview")),
       el("div", { class: "fixbox-body" }, el("p", { class: "meta" }, t("Loading fix preview…"))));
     d.append(box);
-    loadPreview(f, box);
+    loadPreview(f, box, seq);
   }
   // A row: without a
   // wrapper neither had any margin of its own, so whichever came right
@@ -950,6 +996,7 @@ let AI_OK = false;
 // place: with no Ollama reachable the server answers with ai_error, which
 // renders as a note; AI is optional everywhere.
 async function explainAI(f, btn) {
+  const seq = detailSeq;
   const d = document.getElementById("detail");
   const old = d.querySelector(".aibox");
   if (old) old.remove();
@@ -958,25 +1005,29 @@ async function explainAI(f, btn) {
   if (btn) btn.disabled = true;
   try {
     const ex = await api(`/api/explain?id=${encodeURIComponent(f.id)}&service=${encodeURIComponent(f.service || "")}`);
+    if (seq !== detailSeq) return;
     box.replaceChildren(
       el("div", { class: "howto" }, t("AI explanation (advisory)")),
       ex.ai ? el("p", {}, ex.ai) : el("p", { class: "meta" }, tr(ex.ai_error) || t("The AI provider returned nothing."))
     );
   } catch (e) {
+    if (seq !== detailSeq) return;
     box.replaceChildren(el("p", { class: "meta" }, t("AI explanation failed: {err}", { err: e.message })));
   } finally {
-    if (btn) btn.disabled = false;
+    if (btn && seq === detailSeq) btn.disabled = false;
   }
 }
 
 // loadPreview fetches a finding's fix preview into a box selectFinding has
 // already appended to #detail, replacing its "Loading…" placeholder either
 // way, with the diff, or with why it could not be fetched.
-async function loadPreview(f, box) {
+async function loadPreview(f, box, seq) {
   try {
     const p = await api(`/api/preview?id=${encodeURIComponent(f.id)}&service=${encodeURIComponent(f.service || "")}`);
+    if (seq !== detailSeq) return;
     drawPreviewInto(box, f, p);
   } catch (e) {
+    if (seq !== detailSeq) return;
     box.querySelector(".fixbox-body").replaceChildren(el("p", { class: "meta" }, t("Preview failed: {err}", { err: e.message })));
   }
 }
@@ -991,7 +1042,8 @@ function drawPreviewInto(box, f, p) {
   const draw = () => {
     const a = p.actions[chosen];
     head.textContent = tr(p.label);
-    const apply = el("button", { class: "primary", onclick: () => applyFix(f, chosen) }, t("Apply"));
+    const apply = el("button", { class: "primary" }, t("Apply"));
+    apply.onclick = () => applyFix(f, chosen, apply);
     // A fix that names something to check first keeps Apply off until the
     // reader says they checked it. The sentence is written for someone who
     // has not read an sshd_config before (internal/fix/checkfirst.go).
@@ -1072,21 +1124,24 @@ function cmdList(cmds) {
   return pre;
 }
 
-async function applyFix(f, action) {
-  try {
-    const o = await api("/api/fix", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id: f.id, service: f.service || "", action }),
-    });
-    // The restart hint is not decoration. An edit fix writes the file and
-    // nothing reloads the service, so until the operator restarts it the
-    // score has improved for a change that is not yet in effect. The CLI has
-    // always said so. verify_message is rendered by the engine: the difference between "re-checked and gone" and "applied but
-    // not yet in force" is subtle enough that three interfaces phrasing it
-    // themselves would make three different claims.
-    showOutcomeModal(t("Fix applied"), o);
-    await refresh();
-  } catch (e) { flash(t("Fix failed: {err}", { err: e.message }), true); }
+async function applyFix(f, action, btn) {
+  const run = async () => {
+    try {
+      const o = await api("/api/fix", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: f.id, service: f.service || "", action }),
+      });
+      // The restart hint is not decoration. An edit fix writes the file and
+      // nothing reloads the service, so until the operator restarts it the
+      // score has improved for a change that is not yet in effect. The CLI has
+      // always said so. verify_message is rendered by the engine: the difference between "re-checked and gone" and "applied but
+      // not yet in force" is subtle enough that three interfaces phrasing it
+      // themselves would make three different claims.
+      showOutcomeModal(t("Fix applied"), o);
+      await refresh();
+    } catch (e) { flash(t("Fix failed: {err}", { err: e.message }), true); }
+  };
+  return btn ? whileBusy(btn, t("Applying…"), run) : run();
 }
 
 // ── history + rollback ─────────────────────────────────────────────────
@@ -1094,10 +1149,15 @@ async function applyFix(f, action) {
 // makes them reversible, so a fix applied here can be undone here rather
 // than only from the CLI.
 async function showHistory() {
+  const seq = ++detailSeq;
   let res;
   try {
     res = await api("/api/history");
-  } catch (e) { flash(t("Could not load history: {err}", { err: e.message }), true); return; }
+  } catch (e) {
+    if (seq === detailSeq) flash(t("Could not load history: {err}", { err: e.message }), true);
+    return;
+  }
+  if (seq !== detailSeq) return;
 
   const cps = res.checkpoints || [];
   selected = null;
@@ -1129,6 +1189,7 @@ async function showHistory() {
 // /api/ai-context and GET /api/advise are the whole surface; nothing
 // beyond what is on screen is kept client-side.
 async function showAdvise() {
+  const seq = ++detailSeq;
   selected = null;
   document.querySelectorAll(".finding").forEach((n) => n.classList.remove("active"));
   const d = document.getElementById("detail");
@@ -1137,7 +1198,10 @@ async function showAdvise() {
   let ctx = "";
   try {
     ctx = (await api("/api/ai-context")).text || "";
-  } catch (e) { flash(t("Could not load the host description: {err}", { err: e.message }), true); }
+  } catch (e) {
+    if (seq === detailSeq) flash(t("Could not load the host description: {err}", { err: e.message }), true);
+  }
+  if (seq !== detailSeq) return;
 
   const textarea = Object.assign(document.createElement("textarea"), {
     className: "ctxinput", value: ctx,
@@ -1152,9 +1216,11 @@ async function showAdvise() {
   d.append(el("div", { class: "fixbox" }, resultBody));
 
   const loadAdvice = async () => {
+    const advSeq = detailSeq;
     resultBody.replaceChildren(el("p", { class: "meta" }, t("Judging every fixable finding…")));
     try {
       const adv = await api("/api/advise");
+      if (advSeq !== detailSeq) return;
       resultBody.replaceChildren(
         el("pre", { class: "advise-plain" }, adv.plain),
         adv.ai ? el("div", { class: "aibox" },
@@ -1163,6 +1229,7 @@ async function showAdvise() {
           el("div", { class: "howto" }, t("AI verdict (advisory)")), el("p", { class: "meta" }, tr(adv.ai_error))) : ""
       );
     } catch (e) {
+      if (advSeq !== detailSeq) return;
       resultBody.replaceChildren(el("p", { class: "meta" }, t("Advise failed: {err}", { err: e.message })));
     }
   };
@@ -1172,6 +1239,7 @@ async function showAdvise() {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: textarea.value }),
     });
+    if (seq !== detailSeq) return;
     await loadAdvice();
   });
 
@@ -1195,8 +1263,9 @@ function checkpointBox(cp) {
       body.append(el("div", { class: "warn" },
         "⚠  " + t("Rolling back may require restarting '{svc}'.", { svc: cp.restart_service })));
     }
-    body.append(el("div", { class: "row" },
-      el("button", { onclick: () => rollback(cp) }, t("Roll back"))));
+    const btn = el("button", {}, t("Roll back"));
+    btn.onclick = () => rollback(cp, btn);
+    body.append(el("div", { class: "row" }, btn));
   } else {
     // Exec fixes back up no files, so there is nothing to restore. Show
     // what ran instead of a button that would lead nowhere.
@@ -1211,42 +1280,47 @@ function checkpointBox(cp) {
     body);
 }
 
-async function rollback(cp, force = false) {
-  if (!force) {
-    const ok = await confirmModal(t("Roll back \"{label}\"?", { label: tr(cp.label) }),
-      t("This restores the original file as it was before the fix was applied."), t("Roll back"));
-    if (!ok) return;
-  }
-  try {
-    const o = await api("/api/rollback", {
+async function rollback(cp, btn) {
+  const ok = await confirmModal(t("Roll back \"{label}\"?", { label: tr(cp.label) }),
+    t("This restores the original file as it was before the fix was applied."), t("Roll back"));
+  if (!ok) return;
+  const run = async () => {
+    const post = (force) => api("/api/rollback", {
       method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ checkpoint_id: cp.id, force }),
     });
-    const n = o.restored_files ? o.restored_files.length : 0;
-    showOutcomeModal(t("Rolled back"), {
-      new_score: o.new_score,
-      restart_hint: o.restart_service,
-      verify_message: n === 1 ? t("Restored {n} file.", { n }) : t("Restored {n} files.", { n }),
-    });
-    await refresh();
-    await showHistory();
-  } catch (e) {
-    // 409 is the engine declining: the file changed after
-    // Hostveil wrote it, so restoring the backup would discard whatever
-    // was done in between. Rollback keeps no checkpoint of its own, so
-    // say that and make the override a second, informed answer.
-    if (e.status === 409) {
-      const ok = await confirmModal(t("Overwrite it anyway?"),
-        tr(e.message) + " " + t("This restores Hostveil's backup over the current file and discards those changes. Rollback writes no checkpoint of its own, so this cannot be undone."),
-        t("Overwrite"));
-      if (ok) await rollback(cp, true);
-      return;
+    try {
+      let o;
+      try {
+        o = await post(false);
+      } catch (e) {
+        // 409 is the engine declining: the file changed after
+        // Hostveil wrote it, so restoring the backup would discard whatever
+        // was done in between. Rollback keeps no checkpoint of its own, so
+        // say that and make the override a second, informed answer.
+        if (e.status !== 409) throw e;
+        const overwrite = await confirmModal(t("Overwrite it anyway?"),
+          tr(e.message) + " " + t("This restores Hostveil's backup over the current file and discards those changes. Rollback writes no checkpoint of its own, so this cannot be undone."),
+          t("Overwrite"));
+        if (!overwrite) return;
+        o = await post(true);
+      }
+      const n = o.restored_files ? o.restored_files.length : 0;
+      showOutcomeModal(t("Rolled back"), {
+        new_score: o.new_score,
+        restart_hint: o.restart_service,
+        verify_message: n === 1 ? t("Restored {n} file.", { n }) : t("Restored {n} files.", { n }),
+      });
+      await refresh();
+      await showHistory();
+    } catch (e) {
+      flash(t("Rollback failed: {err}", { err: e.message }), true);
     }
-    flash(t("Rollback failed: {err}", { err: e.message }), true);
-  }
+  };
+  return btn ? whileBusy(btn, t("Rolling back…"), run) : run();
 }
 
-async function refresh() { report = await api("/api/result"); render(); }
+async function refresh() { report = await api("/api/result"); render({ refreshDetail: true }); }
 
 // refreshTrend is called on load and after a rescan, never after a fix: a
 // fix changes the live score and leaves the saved scans alone.
@@ -1411,20 +1485,22 @@ exportBtn.onclick = () => {
     })
   );
   const dl = el("button", { class: "primary" }, t("Download"));
+  const cancel = el("button", { onclick: closeModal }, t("Cancel"));
   dl.onclick = () => whileBusy(dl, t("Exporting…"), async () => {
     const res = await fetch("/api/export?format=" + encodeURIComponent(chosen));
     if (!res.ok) throw new Error((await res.text()) || res.statusText);
     const blob = await res.blob();
     const cd = res.headers.get("content-disposition") || "";
     const name = /filename="([^"]+)"/.exec(cd)?.[1] || ("hostveil-report." + chosen);
+    const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = URL.createObjectURL(blob);
+    a.href = url;
     a.download = name;
     a.click();
-    URL.revokeObjectURL(a.href);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     closeModal();
   });
-  openModal(el("div", {}, el("h3", {}, t("Export")), list, el("div", { class: "row" }, dl)));
+  openModal(el("div", {}, el("h3", {}, t("Export")), list, el("div", { class: "row" }, dl, cancel)));
 };
 
 // whileBusy disables a button for the duration of the work it starts, and
@@ -1526,6 +1602,7 @@ function scanStateClass(state) {
 // reads as "waiting": the same thing
 // internal/ui/tui/tui.go's scanDomains() does with its fetched plan.
 function renderScanProgress(verb, domains) {
+  detailSeq++;
   const bySource = {};
   (domains || []).forEach((d) => { bySource[d.source] = d; });
   // An opt-in domain the scan was not asked for never starts, and a
@@ -1597,8 +1674,12 @@ async function pollRescan(verb) {
 // need, pulled out so the two could not drift the way one inline copy of it
 // already had before this existed.
 async function watchScan(verb) {
-  await pollRescan(verb);
-  document.getElementById("findings").classList.remove("stale");
+  try {
+    await pollRescan(verb);
+  } finally {
+    document.getElementById("findings").classList.remove("stale");
+  }
+  selected = null;
   report = await api("/api/result");
   render();
   await refreshTrend();
@@ -1606,17 +1687,26 @@ async function watchScan(verb) {
 
 const fixallBtn = document.getElementById("fixall");
 fixallBtn.onclick = async () => {
-  const autos = active(report.findings).filter(isAuto).length;
+  if (!report) return;
+  const autoFindings = active(report.findings).filter(isAuto);
+  const autos = autoFindings.length;
+  if (!autos) return;
   const after = report.score.after_safe_fixes;
   const ok = await confirmModal(t("Apply every safe fix?"),
     t("{n} safe fixes are applied now, each backed up first and reversible from History. Score: {from} to about {to}.",
       { n: autos, from: report.score.overall, to: after }),
     t("Fix all safe"));
   if (!ok) return;
-  const findings = active(report.findings).filter(isAuto)
-    .map((f) => ({ id: f.id, service: f.service || "", title: ft(f, "title") }));
+  const findings = autoFindings.map((f) => ({ id: f.id, service: f.service || "", title: ft(f, "title") }));
   applyMany(findings, t("Fixing"));
 };
+
+function setActionsDisabled(disabled) {
+  for (const id of ["export", "advise", "history", "rescan", "fixall"]) {
+    const b = document.getElementById(id);
+    if (b) b.disabled = disabled;
+  }
+}
 
 // boot loads the page for the first time. Hostveil's own first scan is now
 // asynchronous (ListenAndServe opens the listener before it finishes), so
@@ -1636,18 +1726,18 @@ async function boot() {
     api("/api/ai").catch(() => ({}))]);
   AI_OK = !!(ai && ai.available);
   if (!st.running) {
+    setActionsDisabled(false);
     report = rep;
     render();
     await refreshTrend();
     return;
   }
-  rescanBtn.disabled = true;
-  fixallBtn.disabled = true;
+  setActionsDisabled(true);
   try {
     await watchScan(t("Scanning"));
   } finally {
-    rescanBtn.disabled = false;
-    fixallBtn.disabled = false;
+    setActionsDisabled(false);
+    fixallBtn.disabled = !(report && active(report.findings).some(isAuto));
   }
 }
 

@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/seolcu/hostveil/internal/core"
 	"github.com/seolcu/hostveil/internal/history"
 )
@@ -162,5 +164,43 @@ func TestTheFooterNamesTheExportKey(t *testing.T) {
 	}
 	if !strings.Contains(emptyListHint, "e export") {
 		t.Error("export must be reachable on a clean report too, so the empty-list footer names it as well")
+	}
+}
+
+func TestExportPathAcceptsSpaceAndPaste(t *testing.T) {
+	m := exportModel(t, 120, 34)
+	m.mode = modeExportPath
+	m.exportPath, m.exportPathCursor = []rune("my"), 2
+
+	next, _ := m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	am := next.(*appModel)
+	next, _ = am.Update(tea.KeyPressMsg(tea.Key{Text: "report.md"}))
+	am = next.(*appModel)
+	if got := string(am.exportPath); got != "my report.md" {
+		t.Fatalf("after space + multi-rune text: got %q, want %q", got, "my report.md")
+	}
+
+	next, _ = am.Update(tea.PasteMsg{Content: " copy\n"})
+	am = next.(*appModel)
+	if got := string(am.exportPath); got != "my report.md copy" {
+		t.Errorf("after paste: got %q, want %q", got, "my report.md copy")
+	}
+}
+
+func TestExportPathPansAroundCursorWhenLong(t *testing.T) {
+	m := exportModel(t, 40, 24)
+	m.mode = modeExportPath
+	long := "/very/long/directory/path/that/exceeds/forty/columns/hostveil-report.md"
+	m.exportPath = []rune(long)
+	m.exportPathCursor = len(m.exportPath)
+
+	atEnd := plain(m.View().Content)
+	if !strings.Contains(atEnd, "report.md") {
+		t.Errorf("cursor at end should pan the tail into view:\n%s", atEnd)
+	}
+	m.exportPathCursor = 0
+	atStart := plain(m.View().Content)
+	if !strings.Contains(atStart, "/very/long") {
+		t.Errorf("cursor at start should pan the head into view:\n%s", atStart)
 	}
 }

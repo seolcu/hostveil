@@ -104,7 +104,7 @@ func newToken() string {
 // asking.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.Handle("GET /", http.FileServer(http.FS(mustSub())))
+	mux.Handle("GET /", http.FileServer(http.FS(noDirListingFS{mustSub()})))
 	// Generated from internal/ui/theme, which is what keeps the dashboard's palette and the TUI's identical:
 	// there is one registry of hexes and both read from it.
 	mux.HandleFunc("GET /themes.css", s.handleThemesCSS)
@@ -228,7 +228,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
@@ -254,6 +254,9 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
 	}
 	if c, err := r.Cookie(sessionCookie); err == nil && tokenEqual(c.Value, s.token) {
 		return true
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
 	}
 	if !tokenEqual(r.URL.Query().Get("t"), s.token) {
 		return false
@@ -309,7 +312,7 @@ func hostAllowed(host string) bool {
 	case !isNumericPort(port):
 		return false
 	}
-	switch h {
+	switch strings.ToLower(h) {
 	case "127.0.0.1", "::1", "localhost", "":
 		return true
 	default:
@@ -336,6 +339,9 @@ func isNumericPort(p string) bool {
 // client (curl, a script) which cannot be steered by a hostile web page
 // and is the case the Origin/Referer fallback below is written for.
 func sameOrigin(r *http.Request) bool {
+	if r.Host == "" {
+		return false
+	}
 	switch r.Header.Get("Sec-Fetch-Site") {
 	case "same-origin", "none":
 		return true
@@ -343,10 +349,10 @@ func sameOrigin(r *http.Request) bool {
 		return false
 	}
 	if origin := r.Header.Get("Origin"); origin != "" {
-		return hostFromURL(origin) == r.Host
+		return strings.EqualFold(hostFromURL(origin), r.Host)
 	}
 	if ref := r.Header.Get("Referer"); ref != "" {
-		return hostFromURL(ref) == r.Host
+		return strings.EqualFold(hostFromURL(ref), r.Host)
 	}
 	// Neither header: not a browser request. It still had to present the
 	// access token to reach this point, which a cross-origin page cannot
@@ -354,7 +360,8 @@ func sameOrigin(r *http.Request) bool {
 	return true
 }
 
-// hostFromURL returns the host:port of a URL, or "" if it cannot be parsed.
+// hostFromURL returns the host:port of an HTTP(S) URL, or "" if it cannot be
+// parsed or uses another scheme.
 //
 // Hand-rolled prefix trimming was doing this, which credits the wrong host
 // for anything the URL grammar allows and it does not; "http://evil.com\@"
@@ -363,6 +370,9 @@ func sameOrigin(r *http.Request) bool {
 func hostFromURL(u string) string {
 	parsed, err := url.Parse(u)
 	if err != nil {
+		return ""
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
 		return ""
 	}
 	return parsed.Host
@@ -503,6 +513,7 @@ func (s *Server) handleRescan(w http.ResponseWriter, _ *http.Request) {
 	}
 	go s.runTrackedScan()
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusAccepted)
 	_, _ = w.Write([]byte("{\"started\":true}\n"))
 }
@@ -794,7 +805,7 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, out)
 }
 
-// lookup finds an active finding by ID (and optional service).
+// lookup finds an active finding by exact ID and service.
 func (s *Server) lookup(id, service string) (model.Finding, bool) {
 	report, _ := s.engine.Current()
 	// Active, not !Fixed: a pending finding is still on the page, so Explain
@@ -803,7 +814,7 @@ func (s *Server) lookup(id, service string) (model.Finding, bool) {
 		if !f.Active() || f.ID != id {
 			continue
 		}
-		if service == "" || f.Service == service {
+		if f.Service == service {
 			return f, true
 		}
 	}
@@ -824,7 +835,27 @@ func writeJSON(w http.ResponseWriter, v any) {
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(buf.Bytes())
+}
+
+// noDirListingFS wraps an fs.FS so only the root directory can be opened as a
+// directory (for index.html); opening any subdirectory returns fs.ErrNotExist,
+// blocking http.FileServer directory listings such as /i18n/.
+type noDirListingFS struct{ fs.FS }
+
+func (n noDirListingFS) Open(name string) (fs.File, error) {
+	f, err := n.FS.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	if name != "." && name != "" {
+		if info, err := f.Stat(); err == nil && info.IsDir() {
+			_ = f.Close()
+			return nil, fs.ErrNotExist
+		}
+	}
+	return f, nil
 }
 
 // mustSub returns the embedded assets rooted at the assets/ directory so

@@ -235,8 +235,13 @@ ul { list-style: none; margin: 0; padding: 0; }
 .chip.on { color: var(--ink); background: var(--accent); border-color: var(--accent); }
 .chip.c-high { color: var(--sev); }
 .chip.c-med { color: var(--sev); } .chip.c-low { color: var(--sev); }
-.chip.c-high.on, .chip.c-med.on, .chip.c-low.on {
+.chip.c-high.on, .chip.c-med.on {
   background: var(--sev); border-color: var(--sev); color: var(--ink); }
+/* Low sits at 3.5:1 on Ink, so inverting it as a chip ground with Ink text
+   fails 4.5:1 on five palettes; Line2 with Bone text clears 4.5:1 on every
+   palette (TestChromeIsDistinguishable). */
+.chip.c-low.on {
+  background: var(--line-2); border-color: var(--sev); color: var(--bone); }
 
 /* ── batch action bar ── */
 .batchbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 9px 14px;
@@ -253,7 +258,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .pick { accent-color: var(--safe); width: 14px; height: 14px; cursor: pointer; align-self: start; margin: 3px 0 0; }
 .pick-spacer { display: inline-block; width: 14px; }
 .finding:hover { background: var(--ink-2); }
-.finding.active { background: var(--ink-2); border-left-color: var(--bone); }
+.finding.active { background: var(--ink-2); }
 .sev { font-size: 10px; font-weight: 700; letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
 .finding.high, .finding.medium, .finding.low { border-left-color: var(--sev); }
 .finding.high .sev, .finding.medium .sev, .finding.low .sev { color: var(--sev); }
@@ -283,7 +288,7 @@ ul { list-style: none; margin: 0; padding: 0; }
 .over-jump-row .svc { color: var(--slate); font-size: 11px; white-space: nowrap;
   max-width: 24ch; overflow: hidden; text-overflow: ellipsis; }
 .clean { padding: 22px 18px; color: var(--safe); }
-.clean.muted { color: var(--slate); }
+.clean.muted, .muted { color: var(--slate); }
 
 /* ── detail / console ── */
 .detail .empty { color: var(--slate); }
@@ -386,6 +391,7 @@ pre.diff .ctx { color: var(--slate); }
 .modal-body .row { display: flex; gap: 8px; margin-top: 14px; }
 .modal-body .meta { color: var(--slate); font-size: 11px; }
 .modal-body .warn { color: var(--high); }
+.modal-body .error { color: var(--crit); }
 /* Export's format list; radios, so the whole
    row is one click target and the choice is visible without opening a
    second control inside the first one. */
@@ -436,6 +442,9 @@ pre.diff .ctx { color: var(--slate); }
    ground. Same ring as the buttons', so focus looks like one thing. */
 .pick:focus-visible,
 .alts input:focus-visible,
+.checkfirst input:focus-visible,
+.modal-fmt input:focus-visible,
+summary:focus-visible,
 .finding:focus-visible,
 .over-jump-row:focus-visible { outline: 2px solid var(--safe); outline-offset: 1px; }
 
@@ -503,6 +512,8 @@ pre.diff .ctx { color: var(--slate); }
 .rail .dom.na .n { color: var(--slate); }
 .rail .dom .s { font-size: 11px; text-align: right; }
 .rail .dom.na .s { color: var(--slate); }
+.rail .dom.na:hover .n, .rail .dom.na:hover .s,
+.rail .dom.na.on .n, .rail .dom.na.on .s { color: var(--bone); }
 .rail .dom.partial .s { color: var(--med); }
 /* 5px, not 3: the meter's fill is a repeating gradient with a 2px gap, and
    at 3px tall a part-filled bar stopped reading as a bar and started reading
@@ -515,6 +526,7 @@ pre.diff .ctx { color: var(--slate); }
 .rail .dom .c .high, .rail .dom .c .medium, .rail .dom .c .low { color: var(--sev); }
 
 .axes { display: none; }
+.axes:has(.scan-status) { display: grid; }
 
 /* Below the two-pane breakpoint the page is one column, so the rail gives way
    and the axes strip comes back: a phone still sees every domain's score and

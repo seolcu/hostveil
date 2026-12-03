@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	tea "charm.land/bubbletea/v2"
+
 	"github.com/seolcu/hostveil/internal/core"
 	"github.com/seolcu/hostveil/internal/history"
 )
@@ -111,5 +113,26 @@ func TestAIContextEditorEnterSavesAndRestartsAdvise(t *testing.T) {
 func TestTheFooterNamesTheAdviseKey(t *testing.T) {
 	if !strings.Contains(listHint, "v advise") {
 		t.Error("the list footer does not name the advise key")
+	}
+}
+
+func TestAIContextAcceptsSpaceMultiRuneAndWrapsPrompt(t *testing.T) {
+	m := adviceModel(t, 60, 24)
+	m.openAdvicePicker()
+	m.keyAdvice("c")
+
+	next, _ := m.Update(tea.KeyPressMsg(tea.Key{Text: "home"}))
+	am := next.(*appModel)
+	next, _ = am.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeySpace}))
+	am = next.(*appModel)
+	next, _ = am.Update(tea.PasteMsg{Content: "media server"})
+	am = next.(*appModel)
+	if got := string(am.aiContextText); got != "home media server" {
+		t.Fatalf("aiContextText = %q, want %q", got, "home media server")
+	}
+
+	view := plain(am.View().Content)
+	if !strings.Contains(view, "staying stable:") {
+		t.Errorf("prompt was clipped on a 60-column terminal:\n%s", view)
 	}
 }
