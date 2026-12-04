@@ -2,6 +2,38 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## [3.40.0](https://github.com/seolcu/hostveil/compare/v3.39.3...v3.40.0) (2026-12-05)
+
+### Features
+
+* **check:** added VPN overlay interface detection (Tailscale, WireGuard,
+  NetBird, ZeroTier) so sockets bound explicitly to VPN addresses are not
+  flagged as public exposure, and added Cloudflare Tunnel ingress inspection to
+  flag datastores or admin panels published without Cloudflare Access
+  (`ports.tunnel-exposed`) ([#924](https://github.com/seolcu/hostveil/pull/924)).
+* **check:** added Ollama, n8n, Coolify, Dokploy, Komodo, Nginx Proxy Manager,
+  Dockge, Arcane, and Dockhand to exposed admin panel checks, accepted
+  read-only `docker-socket-proxy` containers, and recognized CrowdSec alongside
+  fail2ban while flagging CrowdSec hosts missing an active bouncer
+  (`proxy.crowdsec-no-bouncer`) ([#925](https://github.com/seolcu/hostveil/pull/925)).
+* **check:** added Podman Quadlet (`.container`) auditing to the compose domain
+  (including hosts without Docker) and extended `firewall.docker-bypass`
+  detection and remediation to `firewalld` via `DOCKER-USER` direct rules
+  ([#926](https://github.com/seolcu/hostveil/pull/926)).
+* **cmd:** added Proxmox LXC guest configuration auditing under `/etc/pve/lxc/`
+  (`proxmox.lxc-privileged`, `proxmox.lxc-weak-isolation`) and `hostveil scan
+  --ssh <target>` for agentless remote scans over SSH
+  ([#927](https://github.com/seolcu/hostveil/pull/927)).
+* **cmd:** added opt-in webhook notifications (`--notify` and `--notify-on
+  drift|high|always`) to `hostveil scan` with automatic formatting for Discord,
+  Slack, Gotify, ntfy, and generic JSON endpoints
+  ([#928](https://github.com/seolcu/hostveil/pull/928)).
+* **check:** added the `backup` readiness detection domain
+  (`backup.none-configured` and `backup.credentials-exposed` with an Auto
+  `chmod 0600` fix) covering Restic, Backrest, Kopia, Borg, Proxmox Backup
+  Client, vzdump, and Duplicity
+  ([#929](https://github.com/seolcu/hostveil/pull/929)).
+
 ## [3.39.3](https://github.com/seolcu/hostveil/compare/v3.39.2...v3.39.3) (2026-12-03)
 
 ### Bug Fixes

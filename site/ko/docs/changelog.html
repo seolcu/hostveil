@@ -109,6 +109,28 @@
 
             <p>각 버전의 릴리스 아카이브, 체크섬, SBOM, 서명된 빌드 프로버넌스는 <a href="https://github.com/seolcu/hostveil/releases">릴리스 페이지</a>에 있습니다. 업그레이드는 <code>hostveil update</code>로 합니다.</p>
 
+          <h2 id="v3.40.0"><a href="https://github.com/seolcu/hostveil/compare/v3.39.3...v3.40.0">3.40.0</a> <span class="changelog-date">2026-12-05</span></h2>
+          <h3>새 기능</h3>
+          <ul class="changelog-entries">
+            <li>
+              <p><strong>check:</strong> Tailscale, WireGuard, NetBird, ZeroTier 같은 VPN 오버레이 인터페이스를 인식해 VPN 주소에만 묶인 소켓의 오탐을 없애고, Cloudflare Tunnel 설정을 읽어 Access 인증 없이 공개된 데이터스토어나 관리 패널을 잡아냅니다(<code>ports.tunnel-exposed</code>) (<a href="https://github.com/seolcu/hostveil/pull/924">#924</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> Ollama, n8n, Coolify, Dokploy, Komodo, Nginx Proxy Manager, Dockge, Arcane, Dockhand를 노출된 관리 패널 점검에 추가하고, 읽기 전용 <code>docker-socket-proxy</code>를 허용하며, fail2ban과 동등하게 CrowdSec을 인식하되 활성 바운서가 없으면 알립니다(<code>proxy.crowdsec-no-bouncer</code>) (<a href="https://github.com/seolcu/hostveil/pull/925">#925</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> Docker가 없는 호스트를 포함해 Podman Quadlet(<code>.container</code>) 유닛 감사를 추가하고, <code>firewall.docker-bypass</code> 탐지와 <code>DOCKER-USER</code> direct 규칙 수정을 <code>firewalld</code>까지 넓혔습니다 (<a href="https://github.com/seolcu/hostveil/pull/926">#926</a>).</p>
+            </li>
+            <li>
+              <p><strong>cmd:</strong> <code>/etc/pve/lxc/</code> 아래 Proxmox LXC 게스트의 특권 모드와 격리 해제 설정을 점검하고(<code>proxmox.lxc-privileged</code>, <code>proxmox.lxc-weak-isolation</code>), SSH로 원격 호스트를 스캔하는 <code>hostveil scan --ssh &lt;target&gt;</code>을 추가했습니다 (<a href="https://github.com/seolcu/hostveil/pull/927">#927</a>).</p>
+            </li>
+            <li>
+              <p><strong>cmd:</strong> <code>hostveil scan</code>에 선택형 알림 플래그(<code>--notify</code>, <code>--notify-on drift|high|always</code>)를 추가해 Discord, Slack, Gotify, ntfy, 일반 JSON webhook으로 드리프트나 HIGH 항목을 보낼 수 있습니다 (<a href="https://github.com/seolcu/hostveil/pull/928">#928</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> Restic, Backrest, Kopia, Borg, Proxmox Backup Client, vzdump, Duplicity의 백업 구성과 자격 증명 파일 권한을 점검하는 <code>backup</code> 준비도 영역(<code>backup.none-configured</code>, <code>backup.credentials-exposed</code> Auto 수정 포함)을 추가했습니다 (<a href="https://github.com/seolcu/hostveil/pull/929">#929</a>).</p>
+            </li>
+          </ul>
           <h2 id="v3.39.3"><a href="https://github.com/seolcu/hostveil/compare/v3.39.2...v3.39.3">3.39.3</a> <span class="changelog-date">2026-12-03</span></h2>
           <h3>버그 수정</h3>
           <ul class="changelog-entries">
