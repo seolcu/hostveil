@@ -60,6 +60,9 @@ COMMIT
 
 func buildUFWDocker(f model.Finding) (Fix, error) {
 	published := f.Evidence["published"]
+	if f.Evidence["firewall"] == "firewalld" {
+		return buildFirewalldDocker(published), nil
+	}
 	return Fix{
 		Label: "Make ufw govern published container ports", Kind: model.RemediationReview, IndividualOnly: true,
 		Actions: []Action{{
@@ -93,6 +96,26 @@ func buildUFWDocker(f model.Finding) (Fix, error) {
 			AfterRestore: [][]string{{"ufw", "reload"}, {"iptables", "-F", "DOCKER-USER"}},
 		}},
 	}, nil
+}
+
+func buildFirewalldDocker(published string) Fix {
+	return Fix{
+		Label: "Make firewalld govern published container ports", Kind: model.RemediationReview, IndividualOnly: true,
+		Actions: []Action{{
+			Label:   "Filter external traffic in DOCKER-USER with firewalld direct rules and reload",
+			Benefit: "Published container ports stop bypassing firewalld: established traffic and private ranges stay allowed while unsolicited external connections to container ports are dropped.",
+			Warning: "Every port a container publishes stops being reachable from the internet after firewalld reloads; " + published + " included. Traffic from 10/8, 172.16/12 and 192.168/16 and established connections remain allowed. There is no checkpoint: undo these direct rules with `firewall-cmd --permanent --direct --remove-rules ipv4 filter DOCKER-USER` and `firewall-cmd --reload`.",
+			Kind:    ActionExec,
+			Commands: [][]string{
+				{"firewall-cmd", "--permanent", "--direct", "--add-rule", "ipv4", "filter", "DOCKER-USER", "0", "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "RETURN"},
+				{"firewall-cmd", "--permanent", "--direct", "--add-rule", "ipv4", "filter", "DOCKER-USER", "1", "-s", "10.0.0.0/8", "-j", "RETURN"},
+				{"firewall-cmd", "--permanent", "--direct", "--add-rule", "ipv4", "filter", "DOCKER-USER", "1", "-s", "172.16.0.0/12", "-j", "RETURN"},
+				{"firewall-cmd", "--permanent", "--direct", "--add-rule", "ipv4", "filter", "DOCKER-USER", "1", "-s", "192.168.0.0/16", "-j", "RETURN"},
+				{"firewall-cmd", "--permanent", "--direct", "--add-rule", "ipv4", "filter", "DOCKER-USER", "10", "-j", "DROP"},
+				{"firewall-cmd", "--reload"},
+			},
+		}},
+	}
 }
 
 // buildTightenEnvFiles takes group and other access off a service's
