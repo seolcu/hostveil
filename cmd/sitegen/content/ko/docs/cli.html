@@ -18,6 +18,7 @@
                   <tr><td><code>--output FILE</code></td><td>—</td><td>선택한 형식 그대로 보고서를 파일에 씁니다(기본값: stdout). 종료 코드는 그대로이므로 CI 게이트는 계속 동작합니다.</td></tr>
                   <tr><td><code>--only LIST</code></td><td>—</td><td>지정한 도메인만 스캔합니다. 쉼표로 구분합니다 (예: <code>--only ssh,firewall</code>). 스캔하지 않은 도메인은 N/A로 표시되고 점수에서 빠집니다. 부분 스캔은 마지막 스캔 기준선으로 저장되지 않고 변화 요약도 만들지 않습니다. 저장하면 다음 전체 스캔이 건너뛴 도메인의 모든 발견 항목을 새로 생긴 것으로 보고하게 되기 때문입니다.</td></tr>
                   <tr><td><code>--skip LIST</code></td><td>—</td><td>지정한 도메인을 제외한 모든 도메인을 스캔합니다. <code>--only</code>와 함께 쓸 수 없으며, 같은 부분 스캔 규칙이 적용됩니다.</td></tr>
+                  <tr><td><code>--ssh TARGET</code></td><td>—</td><td>SSH로 원격 호스트(예: <code>user@host</code>)에서 <code>hostveil scan --json</code>을 실행하고 결과를 로컬에서 출력합니다.</td></tr>
                   <tr><td><code>--with LIST</code></td><td>&mdash;</td><td>기본으로 꺼진 선택 도메인을 함께 실행합니다(쉼표로 구분). 지금은 <code>forensic</code> 하나입니다.</td></tr>
                   <tr><td><code>--glyphs NAME</code></td><td><code>plain</code></td><td>상태 표시에 쓸 기호 세트입니다: <code>plain</code> 또는 <code>nerd</code>. <code>nerd</code>는 패치된 Nerd Font의 글리프를 씁니다. 폰트를 설치하고 <code>HOSTVEIL_GLYPHS=nerd</code>를 한 번 설정합니다. 터미널에 어떤 폰트를 쓰는지 물어볼 방법이 없어서 직접 켜야 하며, 기본값은 아무것도 바꾸지 않습니다.</td></tr>
                   <tr><td><code>--verbose</code>, <code>-v</code></td><td><code>false</code></td><td>설명과 수정 안내를 표시합니다.</td></tr>

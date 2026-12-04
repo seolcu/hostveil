@@ -154,9 +154,9 @@
               </table>
             </div>
             <p>Missing Docker or Trivy? Those domains are skipped cleanly and the score is <strong>renormalized</strong>, so you are never handed a misleadingly perfect result for a scan that did not run.</p>
-            <p>Across those domains Hostveil can report <strong data-counted="findings.total">196</strong> findings, and <strong data-counted="findings.fixable">181</strong> of them carry a fix: <span data-counted="findings.auto">77</span> it will apply unattended, <span data-counted="findings.review">104</span> only after you have read the diff. The rest are <strong>Manual</strong>, and every one is named in the register in <code>internal/fix/register.go</code> with the reason Hostveil will not act: a leaked secret has to be rotated by whoever issued it, and a healthcheck written without knowing what the service exposes marks a working container unhealthy. A fix that is risky but mechanical (removing a Docker socket mount, which breaks the tool that needs it) is a Review with a warning saying what it can break, applied only when you pick it, never by a batch. Every one is Manual by <em>decision</em>, with the reason written down. A test fails the build when one is missing, and the counts in this paragraph are computed from the registry.</p>
+            <p>Across those domains Hostveil can report <strong data-counted="findings.total">198</strong> findings, and <strong data-counted="findings.fixable">181</strong> of them carry a fix: <span data-counted="findings.auto">77</span> it will apply unattended, <span data-counted="findings.review">104</span> only after you have read the diff. The rest are <strong>Manual</strong>, and every one is named in the register in <code>internal/fix/register.go</code> with the reason Hostveil will not act: a leaked secret has to be rotated by whoever issued it, and a healthcheck written without knowing what the service exposes marks a working container unhealthy. A fix that is risky but mechanical (removing a Docker socket mount, which breaks the tool that needs it) is a Review with a warning saying what it can break, applied only when you pick it, never by a batch. Every one is Manual by <em>decision</em>, with the reason written down. A test fails the build when one is missing, and the counts in this paragraph are computed from the registry.</p>
             <div class="ledger-bar-group">
-              <p class="ledger-bar-title">How the <span data-counted="findings.total">196</span> findings resolve</p>
+              <p class="ledger-bar-title">How the <span data-counted="findings.total">198</span> findings resolve</p>
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Auto</span>
                 <div class="ledger-bar-track"><div class="ledger-bar-fill signal" style="--pct:39%"></div></div>
@@ -170,7 +170,7 @@
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Manual</span>
                 <div class="ledger-bar-track"><div class="ledger-bar-fill muted" style="--pct:8%"></div></div>
-                <span class="ledger-bar-value" data-counted="findings.manual">15</span>
+                <span class="ledger-bar-value" data-counted="findings.manual">17</span>
               </div>
             </div>
 
@@ -409,6 +409,8 @@
                   <tr><td><code>proxmox.webui-open</code></td><td>The web interface and API on 8006 accept a login from any address: no <code>LISTEN_IP</code>, and no allow-list that a deny rule or policy enforces</td><td><span class="sev medium">MEDIUM</span></td><td>Manual</td></tr>
                   <tr><td><code>proxmox.root-no-tfa</code></td><td>root@pam has no enabled second factor (TOTP, WebAuthn, U2F or Yubico); recovery keys alone do not count</td><td><span class="sev medium">MEDIUM</span></td><td>Manual</td></tr>
                   <tr><td><code>proxmox.enterprise-repo-unsubscribed</code></td><td>An enterprise repository (PVE or Ceph) is enabled without an active subscription, so <code>apt update</code> is refused and Proxmox's own packages stop receiving updates while Debian's keep arriving</td><td><span class="sev medium">MEDIUM</span></td><td><a href="#fix-proxmox.enterprise-repo-unsubscribed">Review</a></td></tr>
+                  <tr><td><code>proxmox.lxc-privileged</code></td><td>An LXC container in <code>/etc/pve/lxc/</code> runs without <code>unprivileged: 1</code>, mapping guest root directly to host UID 0</td><td><span class="sev high">HIGH</span></td><td>Manual</td></tr>
+                  <tr><td><code>proxmox.lxc-weak-isolation</code></td><td>An LXC container disables AppArmor confinement or enables risky nesting/mount features on a privileged guest</td><td><span class="sev medium">MEDIUM</span></td><td>Manual</td></tr>
                 </tbody>
               </table>
             </div>

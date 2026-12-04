@@ -1,0 +1,132 @@
+package proxmox
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/platform"
+)
+
+const pveLXCDir = "/etc/pve/lxc"
+
+// auditLXC inspects Proxmox LXC guest configuration files under /etc/pve/lxc.
+// A missing directory simply means no LXC containers are defined on this node.
+func (c *Checker) auditLXC() ([]model.Finding, string) {
+	dir := c.path(pveLXCDir)
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, ""
+		}
+		return nil, "could not read " + pveLXCDir + " (" + err.Error() + ")"
+	}
+
+	var names []string
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".conf") {
+			names = append(names, e.Name())
+		}
+	}
+	sort.Strings(names)
+
+	var out []model.Finding
+	for _, name := range names {
+		p := filepath.Join(dir, name)
+		data, err := platform.ReadFileBounded(p, 1<<20)
+		if err != nil {
+			continue
+		}
+		ctid := strings.TrimSuffix(name, ".conf")
+		out = append(out, auditLXCConfig(ctid, p, data)...)
+	}
+	return out, ""
+}
+
+func auditLXCConfig(ctid, path string, data []byte) []model.Finding {
+	unprivileged := false
+	var hostname string
+	var features string
+	var unconfinedAppArmor bool
+
+	for _, raw := range strings.Split(string(data), "\n") {
+		line := strings.TrimSpace(raw)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		// Stop at snapshot sections ([snapshot-name]); only current config counts.
+		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
+			break
+		}
+		key, val, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		val = strings.TrimSpace(val)
+		switch key {
+		case "unprivileged":
+			unprivileged = val == "1" || strings.EqualFold(val, "true")
+		case "hostname":
+			hostname = val
+		case "features":
+			features = val
+		case "lxc.apparmor.profile":
+			if strings.EqualFold(val, "unconfined") {
+				unconfinedAppArmor = true
+			}
+		}
+	}
+
+	subject := "lxc/" + ctid
+	if hostname != "" {
+		subject = "lxc/" + ctid + " (" + hostname + ")"
+	}
+
+	var out []model.Finding
+	if !unprivileged {
+		out = append(out, model.NewFinding(
+			"proxmox.lxc-privileged",
+			"Proxmox LXC container runs in privileged mode",
+			model.SeverityHigh,
+			model.SourceProxmox,
+			model.RemediationManual,
+			model.WithService(subject),
+			model.WithDescription("This LXC container does not set `unprivileged: 1`. Container root maps directly to UID 0 on the Proxmox host, so a container breakout grants full hypervisor root access."),
+			model.WithHowToFix("Back up container "+ctid+" (`vzdump "+ctid+"`) and restore it as an unprivileged container (`pct restore <newid> <archive> --unprivileged 1`), then test and retire the privileged copy."),
+			model.WithEvidence("ctid", ctid),
+			model.WithEvidence("config", path),
+		))
+	}
+
+	var risky []string
+	if !unprivileged && features != "" {
+		for _, part := range strings.Split(features, ",") {
+			k, v, _ := strings.Cut(strings.TrimSpace(part), "=")
+			if (k == "nesting" && v == "1") || (k == "mount" && v != "") {
+				risky = append(risky, strings.TrimSpace(part))
+			}
+		}
+	}
+	if unconfinedAppArmor {
+		risky = append(risky, "lxc.apparmor.profile=unconfined")
+	}
+	if len(risky) > 0 {
+		out = append(out, model.NewFinding(
+			"proxmox.lxc-weak-isolation",
+			"Proxmox LXC container disables isolation safeguards",
+			model.SeverityMedium,
+			model.SourceProxmox,
+			model.RemediationManual,
+			model.WithService(subject),
+			model.WithDescription("Container "+subject+" enables risky isolation overrides ("+strings.Join(risky, ", ")+"), widening the kernel and AppArmor surface reachable from inside the guest."),
+			model.WithHowToFix("Remove `lxc.apparmor.profile: unconfined` and avoid `nesting=1` or `mount=` on privileged containers; move workloads that need Docker or nested mounts into a VM or an unprivileged container."),
+			model.WithEvidence("ctid", ctid),
+			model.WithEvidence("config", path),
+			model.WithEvidence("settings", strings.Join(risky, ", ")),
+		))
+	}
+	return out
+}

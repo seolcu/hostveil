@@ -95,6 +95,13 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		out = append(out, f...)
 	}
 
+	if f, gap := c.auditLXC(); gap != "" {
+		cov.Missed(1, gap)
+	} else {
+		cov.Covered(1)
+		out = append(out, f...)
+	}
+
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out, cov.Err()
 }
