@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"sort"
 	"strconv"
@@ -22,11 +23,22 @@ import (
 
 // Checker reports host services listening on non-loopback addresses.
 type Checker struct {
-	RedisConfigPath string
+	RedisConfigPath        string
+	CloudflaredConfigPaths []string
 }
 
 // New returns a ports checker.
-func New() *Checker { return &Checker{RedisConfigPath: "/etc/redis/redis.conf"} }
+func New() *Checker {
+	return &Checker{
+		RedisConfigPath: "/etc/redis/redis.conf",
+		CloudflaredConfigPaths: []string{
+			"/etc/cloudflared/config.yml",
+			"/etc/cloudflared/config.yaml",
+			"/root/.cloudflared/config.yml",
+			"/root/.cloudflared/config.yaml",
+		},
+	}
+}
 
 // Source identifies the ports domain.
 func (*Checker) Source() model.Source { return model.SourcePorts }
@@ -84,12 +96,17 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	// only ufw reported ports a Fedora host's firewalld refused as reachable.
 	shield := firewall.ReadShield(ctx, env.Runner)
 
+	// Read VPN overlay interface addresses (Tailscale, WireGuard, NetBird,
+	// ZeroTier). A socket bound explicitly to a VPN address is reachable only
+	// over the overlay and is treated like loopback for public exposure.
+	vpnAddrs := platform.VPNAddresses(ctx, env.Runner)
+
 	var findings []model.Finding
 	generic := map[int]platform.Listener{} // exposed, non-sensitive; deduped by port
 	seenDS := map[int]bool{}               // avoid duplicate findings for v4+v6 of same port
 
 	for _, l := range listeners {
-		if l.Loopback() {
+		if l.Loopback() || isVPNBound(l.Addr, vpnAddrs) {
 			continue
 		}
 		switch {
@@ -153,10 +170,92 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			findings = append(findings, redisFindings(data, c.RedisConfigPath)...)
 		}
 	}
+	for _, cfgPath := range c.CloudflaredConfigPaths {
+		if data, err := platform.ReadFileBounded(cfgPath, 1<<20); err == nil {
+			findings = append(findings, cloudflaredFindings(data, cfgPath)...)
+		}
+	}
 	if partial != nil {
 		return findings, partial
 	}
 	return findings, nil
+}
+
+func isVPNBound(addr string, vpnAddrs map[string]string) bool {
+	if len(vpnAddrs) == 0 {
+		return false
+	}
+	if i := strings.IndexByte(addr, '%'); i >= 0 {
+		addr = addr[:i]
+	}
+	ip := net.ParseIP(strings.Trim(addr, "[]"))
+	if ip == nil {
+		return false
+	}
+	_, ok := vpnAddrs[ip.String()]
+	return ok
+}
+
+func cloudflaredFindings(data []byte, path string) []model.Finding {
+	routes, err := platform.ParseCloudflaredConfig(data)
+	if err != nil {
+		return nil
+	}
+	var out []model.Finding
+	seen := map[string]bool{}
+	for _, r := range routes {
+		if r.AccessRequired {
+			continue
+		}
+		port, ok := servicePort(r.Service)
+		if !ok {
+			continue
+		}
+		name := datastorePorts[port]
+		if name == "" {
+			name = adminPorts[port]
+		}
+		if name == "" {
+			continue
+		}
+		key := r.Hostname + ":" + strconv.Itoa(port)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, model.NewFinding(
+			"ports.tunnel-exposed",
+			"Sensitive service published through Cloudflare Tunnel without Access: "+name,
+			model.SeverityHigh,
+			model.SourcePorts,
+			model.RemediationManual,
+			model.WithService(r.Hostname),
+			model.WithDescription("Cloudflare Tunnel forwards public requests for "+r.Hostname+" to "+r.Service+" without originRequest.access.required enabled. Even when the service listens only on 127.0.0.1, anyone on the internet can reach it through the tunnel."),
+			model.WithHowToFix("Enable a Cloudflare Access application policy for "+r.Hostname+" and set originRequest.access.required: true with your teamName and audTag in "+path+", or remove this ingress rule and reach "+name+" over a VPN."),
+			model.WithWhyNoFix("Enabling Cloudflare Access requires a Zero Trust team name and application AUD tag from your Cloudflare account, which Hostveil cannot generate."),
+			model.WithEvidence("config", path),
+			model.WithEvidence("hostname", r.Hostname),
+			model.WithEvidence("service", r.Service),
+			model.WithEvidence("port", strconv.Itoa(port)),
+		))
+	}
+	return out
+}
+
+func servicePort(raw string) (int, bool) {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return 0, false
+	}
+	_, portStr, err := net.SplitHostPort(u.Host)
+	if err != nil {
+		return 0, false
+	}
+	p, err := strconv.Atoi(portStr)
+	if err != nil || p <= 0 {
+		return 0, false
+	}
+	return p, true
 }
 
 func redisFindings(data []byte, path string) []model.Finding {
