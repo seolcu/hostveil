@@ -12,6 +12,7 @@ import (
 	"github.com/seolcu/hostveil/internal/clirender"
 	"github.com/seolcu/hostveil/internal/core"
 	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/notify"
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
@@ -26,6 +27,8 @@ func cmdScan(ctx context.Context, args []string) int {
 		only      string
 		skip      string
 		sshTarget string
+		notifyURL string
+		notifyOn  string
 	)
 	fs.BoolVar(&jsonOut, "json", false, "output the report as JSON")
 	fs.BoolVar(&sarifOut, "sarif", false, "output the report as SARIF 2.1.0")
@@ -36,6 +39,8 @@ func cmdScan(ctx context.Context, args []string) int {
 	fs.StringVar(&only, "only", "", "scan only these domains (comma-separated); a partial scan is not saved as the last-scan baseline")
 	fs.StringVar(&skip, "skip", "", "scan every domain except these (comma-separated); a partial scan is not saved as the last-scan baseline")
 	fs.StringVar(&sshTarget, "ssh", "", "scan a remote host over SSH (e.g. user@host) where hostveil is installed")
+	fs.StringVar(&notifyURL, "notify", "", "send a webhook notification (Discord, Slack, Gotify, ntfy, or JSON) when --notify-on matches")
+	fs.StringVar(&notifyOn, "notify-on", "drift", "when to notify with --notify: drift, high, or always")
 	glyphSet := fs.String("glyphs", "", "symbol set ("+glyphList()+")")
 	addWithFlag(fs)
 	if code := parseAndElevate(fs, args); code >= 0 {
@@ -51,6 +56,11 @@ func cmdScan(ctx context.Context, args []string) int {
 		return 2
 	}
 	gl, err := resolveGlyphs(*glyphSet)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hostveil:", err)
+		return 2
+	}
+	notifyMode, err := notify.ParseMode(notifyOn)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
 		return 2
@@ -121,6 +131,15 @@ func cmdScan(ctx context.Context, args []string) int {
 		}
 	} else {
 		fmt.Print(rendered)
+	}
+	if notifyURL != "" && notify.ShouldSend(notifyMode, report, delta) {
+		host, _ := os.Hostname()
+		if sshTarget != "" {
+			host = sshTarget
+		}
+		if err := notify.Send(ctx, nil, notifyURL, host, report, delta); err != nil {
+			fmt.Fprintln(os.Stderr, "hostveil: notification failed:", err)
+		}
 	}
 	// The exit code is the CI contract and does not vary by output format
 	// or destination.
