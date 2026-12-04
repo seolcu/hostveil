@@ -154,9 +154,9 @@
               </table>
             </div>
             <p>Missing Docker or Trivy? Those domains are skipped cleanly and the score is <strong>renormalized</strong>, so you are never handed a misleadingly perfect result for a scan that did not run.</p>
-            <p>Across those domains Hostveil can report <strong data-counted="findings.total">195</strong> findings, and <strong data-counted="findings.fixable">181</strong> of them carry a fix: <span data-counted="findings.auto">77</span> it will apply unattended, <span data-counted="findings.review">104</span> only after you have read the diff. The rest are <strong>Manual</strong>, and every one is named in the register in <code>internal/fix/register.go</code> with the reason Hostveil will not act: a leaked secret has to be rotated by whoever issued it, and a healthcheck written without knowing what the service exposes marks a working container unhealthy. A fix that is risky but mechanical (removing a Docker socket mount, which breaks the tool that needs it) is a Review with a warning saying what it can break, applied only when you pick it, never by a batch. Every one is Manual by <em>decision</em>, with the reason written down. A test fails the build when one is missing, and the counts in this paragraph are computed from the registry.</p>
+            <p>Across those domains Hostveil can report <strong data-counted="findings.total">196</strong> findings, and <strong data-counted="findings.fixable">181</strong> of them carry a fix: <span data-counted="findings.auto">77</span> it will apply unattended, <span data-counted="findings.review">104</span> only after you have read the diff. The rest are <strong>Manual</strong>, and every one is named in the register in <code>internal/fix/register.go</code> with the reason Hostveil will not act: a leaked secret has to be rotated by whoever issued it, and a healthcheck written without knowing what the service exposes marks a working container unhealthy. A fix that is risky but mechanical (removing a Docker socket mount, which breaks the tool that needs it) is a Review with a warning saying what it can break, applied only when you pick it, never by a batch. Every one is Manual by <em>decision</em>, with the reason written down. A test fails the build when one is missing, and the counts in this paragraph are computed from the registry.</p>
             <div class="ledger-bar-group">
-              <p class="ledger-bar-title">How the <span data-counted="findings.total">195</span> findings resolve</p>
+              <p class="ledger-bar-title">How the <span data-counted="findings.total">196</span> findings resolve</p>
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Auto</span>
                 <div class="ledger-bar-track"><div class="ledger-bar-fill signal" style="--pct:39%"></div></div>
@@ -170,7 +170,7 @@
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Manual</span>
                 <div class="ledger-bar-track"><div class="ledger-bar-fill muted" style="--pct:8%"></div></div>
-                <span class="ledger-bar-value" data-counted="findings.manual">14</span>
+                <span class="ledger-bar-value" data-counted="findings.manual">15</span>
               </div>
             </div>
 
@@ -394,6 +394,7 @@
                   <tr><td><code>proxy.tls-deprecated-protocols</code></td><td><code>ssl_protocols</code> still offers TLS 1.0 or 1.1, which RFC 8996 deprecated and every current browser refuses</td><td><span class="sev medium">MEDIUM</span></td><td><a href="#fix-proxy.tls-deprecated-protocols">Review</a></td></tr>
                   <tr><td><code>proxy.directory-listing</code></td><td>nginx's <code>autoindex on</code> or Caddy's <code>file_server browse</code> makes every directory with no index file browsable</td><td><span class="sev medium">MEDIUM</span></td><td><a href="#fix-proxy.directory-listing">Review</a></td></tr>
                   <tr><td><code>proxy.no-scan-jail</code></td><td>fail2ban is installed but its nginx-botsearch jail, built to catch repeated requests for nonexistent or known-vulnerable paths, is not enabled</td><td><span class="sev medium">MEDIUM</span></td><td><a href="#fix-proxy.no-scan-jail">Review</a></td></tr>
+                  <tr><td><code>proxy.crowdsec-no-bouncer</code></td><td>CrowdSec is installed without a firewall or reverse-proxy bouncer, so detected attack sources are never blocked</td><td><span class="sev medium">MEDIUM</span></td><td>Manual</td></tr>
                 </tbody>
               </table>
             </div>

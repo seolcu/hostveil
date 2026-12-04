@@ -131,6 +131,9 @@ package fix
 //   - ports.tunnel-exposed: enabling Cloudflare Access requires a Zero Trust
 //     team name and application AUD tag from the operator's Cloudflare
 //     account, which Hostveil cannot generate.
+//   - proxy.crowdsec-no-bouncer: choosing between a firewall bouncer and a
+//     reverse-proxy bouncer depends on which firewall backend and proxy this
+//     host runs, and installing packages is an operator decision.
 //   - accounts.duplicate-uid: the remediation is giving one of the
 //     accounts a new UID, which means re-owning every file it holds across
 //     the filesystem. That is not one action and not one checkpoint, and a

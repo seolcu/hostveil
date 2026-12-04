@@ -78,6 +78,9 @@ var declineReasons = map[string]string{
 	"ports.exposed":        "The remediation is enabling a firewall, which can lock you out of a host reached over SSH; fixing the firewall clears this finding as a side effect.",
 	"ports.tunnel-exposed": "Enabling Cloudflare Access requires a Zero Trust team name and application AUD tag from your Cloudflare account, which Hostveil cannot generate.",
 
+	// proxy
+	"proxy.crowdsec-no-bouncer": "Choosing between a firewall bouncer and a reverse-proxy bouncer depends on which firewall backend and proxy this host runs, and installing packages is an operator decision.",
+
 	// accounts
 	"proxmox.webui-open":     "Which network is the management network is not written anywhere Hostveil can read, and a wrong guess locks you out of the hypervisor's interface; LISTEN_IP also breaks clusters across subnets.",
 	"proxmox.root-no-tfa":    "A second factor is a device a person holds, and Hostveil must never enrol a credential on anyone's behalf.",

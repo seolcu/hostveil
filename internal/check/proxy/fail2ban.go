@@ -34,6 +34,13 @@ func (c *Checker) fail2banDir() string {
 // updates.fail2ban already reports that case, so this stays silent instead
 // of duplicating it.
 func (c *Checker) auditScanProtection(ctx context.Context, r platform.CommandRunner, cov *check.Coverage) []model.Finding {
+	if crowdsecLoaded(ctx, r) {
+		if crowdsecHasBouncer(ctx, r) {
+			return nil
+		}
+		return []model.Finding{crowdsecNoBouncerFinding()}
+	}
+
 	installed, ok := fail2banInstalled(ctx, r)
 	if !ok {
 		cov.Missed(0, "cannot tell whether fail2ban is installed; systemctl did not answer")
@@ -55,6 +62,41 @@ func (c *Checker) auditScanProtection(ctx context.Context, r platform.CommandRun
 
 	accessLog, errorLog := nginxLogDirectives(c.root())
 	return []model.Finding{scanProtectionFinding(accessLog, errorLog)}
+}
+
+var crowdsecBouncerUnits = []string{
+	"crowdsec-firewall-bouncer.service",
+	"crowdsec-nftables-bouncer.service",
+	"crowdsec-iptables-bouncer.service",
+	"crowdsec-nginx-bouncer.service",
+}
+
+func crowdsecLoaded(ctx context.Context, r platform.CommandRunner) bool {
+	out, err := r.Run(ctx, "systemctl", "show", "crowdsec.service", "--property=LoadState")
+	return err == nil && strings.Contains(string(out), "LoadState=loaded")
+}
+
+func crowdsecHasBouncer(ctx context.Context, r platform.CommandRunner) bool {
+	for _, unit := range crowdsecBouncerUnits {
+		out, err := r.Run(ctx, "systemctl", "show", unit, "--property=LoadState")
+		if err == nil && strings.Contains(string(out), "LoadState=loaded") {
+			return true
+		}
+	}
+	return false
+}
+
+func crowdsecNoBouncerFinding() model.Finding {
+	return model.NewFinding(
+		"proxy.crowdsec-no-bouncer",
+		"CrowdSec is installed without an active bouncer",
+		model.SeverityMedium,
+		model.SourceProxy,
+		model.RemediationManual,
+		model.WithDescription("CrowdSec inspects logs and records attack decisions, and a bouncer enforces them. Without a firewall or reverse-proxy bouncer installed, detected scanners and brute-force sources are never blocked."),
+		model.WithHowToFix("Install a bouncer such as `apt install crowdsec-firewall-bouncer-nftables` (or `crowdsec-firewall-bouncer-iptables` / `crowdsec-nginx-bouncer`) and verify it is running with `cscli bouncers list`."),
+		model.WithWhyNoFix("Choosing between a firewall bouncer and a reverse-proxy bouncer depends on which firewall backend and proxy this host runs, and installing packages is an operator decision."),
+	)
 }
 
 // fail2banInstalled reports whether fail2ban.service exists as a systemd

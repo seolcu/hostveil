@@ -185,3 +185,35 @@ func TestFail2banPrecedenceAndDisableOverride(t *testing.T) {
 		t.Fatalf("jail.d/*.local enabled=true must override jail.local: enabled=%v unread=%v", enabled, unread)
 	}
 }
+
+func TestCrowdSecWithAndWithoutBouncer(t *testing.T) {
+	root := nginxRoot(t, map[string]string{
+		"nginx.conf": "user www-data;\n",
+	})
+	c := &Checker{NginxRoot: root, Fail2banConfDir: filepath.Join(t.TempDir(), "no-fail2ban-config")}
+
+	// CrowdSec with active firewall bouncer: clean.
+	envOK := checktest.New().Without("docker").
+		Script("LoadState=loaded\n", "systemctl", "show", "crowdsec.service", "--property=LoadState").
+		Script("LoadState=loaded\n", "systemctl", "show", "crowdsec-firewall-bouncer.service", "--property=LoadState").
+		Env()
+	fs, err := c.Check(context.Background(), envOK)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if has(fs, "proxy.crowdsec-no-bouncer") != nil || has(fs, "proxy.no-scan-jail") != nil {
+		t.Fatalf("CrowdSec with bouncer should not emit scan-protection findings, got %v", fs)
+	}
+
+	// CrowdSec without any bouncer: flag proxy.crowdsec-no-bouncer.
+	envNoBouncer := checktest.New().Without("docker").
+		Script("LoadState=loaded\n", "systemctl", "show", "crowdsec.service", "--property=LoadState").
+		Env()
+	fs, err = c.Check(context.Background(), envNoBouncer)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if has(fs, "proxy.crowdsec-no-bouncer") == nil {
+		t.Fatalf("expected proxy.crowdsec-no-bouncer, got %v", fs)
+	}
+}
