@@ -16,40 +16,63 @@ import (
 	"github.com/seolcu/hostveil/internal/secretkey"
 )
 
-// Checker audits discovered Docker Compose projects.
-type Checker struct{}
+// Checker audits discovered Docker Compose projects and Podman Quadlet units.
+type Checker struct {
+	// QuadletDirs overrides the systemd directories searched for Podman
+	// Quadlet .container units. nil uses the default system and user paths.
+	QuadletDirs []string
+}
 
 // New returns a compose Checker.
 func New() *Checker { return &Checker{} }
 
+func (c *Checker) quadletDirs() []string {
+	if c.QuadletDirs != nil {
+		return c.QuadletDirs
+	}
+	return defaultQuadletDirs()
+}
+
 // Source identifies the compose domain.
 func (*Checker) Source() model.Source { return model.SourceCompose }
 
-// Available requires a reachable Docker daemon; without one there is nothing
-// to audit. Probing the daemon turns an
+// Available requires a reachable Docker daemon or Podman Quadlet unit files;
+// without either there is nothing to audit. Probing the daemon turns an
 // unreachable socket into a clean skip with an actionable reason, instead of
 // a domain error reading "exit status 1".
-func (*Checker) Available(ctx context.Context, env platform.Env) (bool, string) {
+func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string) {
 	if ok, reason := platform.DockerReachable(ctx, env.Runner); !ok {
+		if len(discoverQuadlets(c.quadletDirs())) > 0 {
+			return true, ""
+		}
 		return false, reason + "; nothing to audit"
 	}
 	return true, ""
 }
 
 // Check audits every container on the host: those described by a compose
-// file, and those started directly with `docker run`.
+// file, those started directly with `docker run`, and Podman Quadlet units.
 //
 // Compose projects were the only thing this checker looked at, so a
 // hand-started container was invisible to all fifteen rules. Since compose
 // carries the largest single axis weight, that meant the most dangerous
 // object on the box could be published to 0.0.0.0, privileged, and mounting
 // the Docker socket while the axis scored it as if it were not there.
-func (*Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding, error) {
+func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding, error) {
+	var findings []model.Finding
+	quadlets := discoverQuadlets(c.quadletDirs())
+	for _, q := range quadlets {
+		findings = append(findings, auditQuadlet(q)...)
+	}
+
+	if ok, _ := platform.DockerReachable(ctx, env.Runner); !ok {
+		return findings, nil
+	}
+
 	projects, unparsed, err := compose.Discover(ctx, env.Runner)
 	if err != nil {
 		return nil, err
 	}
-	var findings []model.Finding
 	for _, p := range projects {
 		for _, name := range p.ServiceNames() {
 			svc := p.Services[name]

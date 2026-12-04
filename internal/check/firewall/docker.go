@@ -44,7 +44,7 @@ const defaultDaemonConfig = "/etc/docker/daemon.json"
 //     installed the ufw-docker rules that close this.
 //   - Docker is managing iptables at all. With "iptables": false in
 //     daemon.json it adds no rules and ufw governs normally.
-func checkDockerBypass(ctx context.Context, r platform.CommandRunner, daemonConfig string) ([]model.Finding, error) {
+func checkDockerBypass(ctx context.Context, r platform.CommandRunner, daemonConfig, fwName string) ([]model.Finding, error) {
 	if ok, _ := platform.DockerReachable(ctx, r); !ok {
 		return nil, nil
 	}
@@ -59,11 +59,11 @@ func checkDockerBypass(ctx context.Context, r platform.CommandRunner, daemonConf
 
 	// Whether the operator already closed this is the one thing we cannot
 	// guess. Claiming the bypass without reading DOCKER-USER would accuse
-	// every host that has already applied ufw-docker.
+	// every host that has already installed DOCKER-USER rules.
 	mitigated, err := dockerUserChainFiltered(ctx, r)
 	if err != nil {
 		return nil, &check.PartialError{
-			Reason: "cannot read the DOCKER-USER firewall chain; re-run with sudo to check whether published container ports bypass ufw",
+			Reason: "cannot read the DOCKER-USER firewall chain; re-run with sudo to check whether published container ports bypass " + fwName,
 		}
 	}
 	if mitigated {
@@ -71,13 +71,17 @@ func checkDockerBypass(ctx context.Context, r platform.CommandRunner, daemonConf
 	}
 
 	list := describePorts(published)
+	how := "Either publish only to loopback (`-p 127.0.0.1:6379:6379`, or `ports: [\"127.0.0.1:6379:6379\"]` in Compose) and reach the service over an SSH tunnel or VPN, or install the ufw-docker rules in /etc/ufw/after.rules so the DOCKER-USER chain enforces your ufw policy. Published ports: " + list + "."
+	if fwName == "firewalld" {
+		how = "Either publish only to loopback (`-p 127.0.0.1:6379:6379`, or `ports: [\"127.0.0.1:6379:6379\"]` in Compose) and reach the service over an SSH tunnel or VPN, or filter external traffic in the DOCKER-USER chain using firewalld direct rules. Published ports: " + list + "."
+	}
 	return []model.Finding{
-		model.NewFinding("firewall.docker-bypass", "Container ports bypass the ufw firewall",
+		model.NewFinding("firewall.docker-bypass", "Container ports bypass the "+fwName+" firewall",
 			model.SeverityHigh, model.SourceFirewall, model.RemediationReview,
-			model.WithDescription("ufw is active, but Docker publishes container ports by writing its own rules ahead of ufw's. Traffic to a published port is accepted before ufw ever sees it, so `ufw deny` on these ports does nothing and they are reachable from any network this host is on, including the internet, on a VPS. The firewall looks correct in `ufw status` while these ports are open."),
-			model.WithHowToFix("Either publish only to loopback (`-p 127.0.0.1:6379:6379`, or `ports: [\"127.0.0.1:6379:6379\"]` in Compose) and reach the service over an SSH tunnel or VPN, or install the ufw-docker rules in /etc/ufw/after.rules so the DOCKER-USER chain enforces your ufw policy. Published ports: "+list+"."),
+			model.WithDescription(fwName+" is active, but Docker publishes container ports by writing its own rules ahead of "+fwName+"'s. Traffic to a published port is accepted before "+fwName+" ever sees it, so host firewall rules on these ports do nothing and they are reachable from any network this host is on, including the internet, on a VPS."),
+			model.WithHowToFix(how),
 			model.WithEvidence("published", list),
-			model.WithEvidence("firewall", "ufw"),
+			model.WithEvidence("firewall", fwName),
 		),
 	}, nil
 }

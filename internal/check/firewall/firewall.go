@@ -117,11 +117,11 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			}
 		}
 
-		// Published container ports are accepted before ufw's rules are
-		// consulted. Scoring this case clean is what let a host with an open
-		// datastore outscore one running nothing at all.
-		if which == "ufw" {
-			fs, err := checkDockerBypass(ctx, env.Runner, c.daemonConfig())
+		// Published container ports are accepted before ufw's or firewalld's
+		// rules are consulted. Scoring this case clean is what let a host
+		// with an open datastore outscore one running nothing at all.
+		if which == "ufw" || which == "firewalld" {
+			fs, err := checkDockerBypass(ctx, env.Runner, c.daemonConfig(), which)
 			findings = append(findings, fs...)
 			// Both gaps are reported. A domain can have more
 			// than one blind spot, and deciding to keep only the earlier one

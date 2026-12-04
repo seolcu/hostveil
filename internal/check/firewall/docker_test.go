@@ -151,9 +151,9 @@ func TestNoDockerNoBypass(t *testing.T) {
 	}
 }
 
-// The finding names ufw and its remediation edits /etc/ufw/after.rules, so
-// it must not fire on a firewalld host where neither applies.
-func TestBypassScopedToUFW(t *testing.T) {
+// firewalld hosts also publish Docker ports ahead of host firewall rules, so
+// firewall.docker-bypass fires with firewall=firewalld evidence.
+func TestBypassOnFirewalld(t *testing.T) {
 	r := checktest.New().Only("firewall-cmd", "iptables", "docker").Outputs(map[string]string{
 		"firewall-cmd --state":            "running\n",
 		"firewall-cmd --get-default-zone": "public\n", "firewall-cmd --zone=public --list-all": "public (active)\n  target: default\n",
@@ -165,8 +165,8 @@ func TestBypassScopedToUFW(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fs) != 0 {
-		t.Errorf("the ufw-docker finding must not fire on firewalld, got %v", fs)
+	if len(fs) != 1 || fs[0].ID != "firewall.docker-bypass" || fs[0].Evidence["firewall"] != "firewalld" {
+		t.Errorf("expected firewall.docker-bypass with firewall=firewalld, got %v", fs)
 	}
 }
 
