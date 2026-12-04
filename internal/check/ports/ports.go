@@ -81,6 +81,9 @@ var adminPorts = map[int]string{
 	9443:  "Portainer (HTTPS)",
 	10000: "Webmin",
 	8006:  "Proxmox VE",
+	11434: "Ollama",
+	5678:  "n8n",
+	9120:  "Komodo",
 }
 
 // Check reads listening TCP sockets and flags non-loopback exposure.

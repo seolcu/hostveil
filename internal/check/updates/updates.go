@@ -193,6 +193,11 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 		if platform.Has(env.Runner, tool.command) {
 			continue
 		}
+		// CrowdSec provides equivalent automated authentication-failure
+		// blocking alongside fail2ban.
+		if tool.id == "updates.fail2ban" && platform.Has(env.Runner, "cscli") {
+			continue
+		}
 		findings = append(findings, packageFinding(tool.id, tool.title, tool.description, tool.pkg, tool.severity))
 	}
 	if len(c.PAMModulePaths) > 0 && !pamModulePresent(c.PAMModulePaths) {

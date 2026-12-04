@@ -418,3 +418,38 @@ func TestSecurityOptNormalizationRootImageHealthcheckAndRuntimeRules(t *testing.
 		}
 	}
 }
+
+func TestReadOnlySocketProxyAcceptedAndWritableFlagged(t *testing.T) {
+	ro := findingsFor(t, `services:
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    environment:
+      CONTAINERS: "1"
+      POST: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro`)
+	if _, ok := ro["compose.ds016"]; ok {
+		t.Errorf("read-only docker-socket-proxy should not flag compose.ds016")
+	}
+
+	rw := findingsFor(t, `services:
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    environment:
+      CONTAINERS: "1"
+      POST: "1"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro`)
+	if _, ok := rw["compose.ds016"]; !ok {
+		t.Errorf("writable docker-socket-proxy (POST=1) must flag compose.ds016")
+	}
+}
+
+func TestModernAdminPanelImagesFlagged(t *testing.T) {
+	for _, img := range []string{"ollama/ollama:latest", "n8nio/n8n:latest", "ghcr.io/moghtech/komodo-core:latest", "jc21/nginx-proxy-manager:latest"} {
+		got := findingsFor(t, "services:\n  svc:\n    image: "+img+"\n    ports:\n      - \"8080:8080\"")
+		if _, ok := got["compose.ds019"]; !ok {
+			t.Errorf("exposed %s should flag compose.ds019, got %v", img, keys(got))
+		}
+	}
+}

@@ -254,6 +254,9 @@ func rulePrivileged(s compose.Service) (model.Finding, bool) {
 }
 
 func ruleDockerSocket(s compose.Service) (model.Finding, bool) {
+	if isReadOnlySocketProxy(s) {
+		return model.Finding{}, false
+	}
 	for _, v := range s.Volumes {
 		src := strings.TrimSuffix(v.Source, "/")
 		if src == "/var/run/docker.sock" || src == "/run/docker.sock" {
@@ -265,6 +268,31 @@ func ruleDockerSocket(s compose.Service) (model.Finding, bool) {
 		}
 	}
 	return model.Finding{}, false
+}
+
+// socketProxyWriteEnv lists environment flags on tecnativa/docker-socket-proxy
+// (and compatible proxies) that enable mutating or secret-exposing Docker API
+// endpoints. A proxy with none of these enabled is read-only and accepted.
+var socketProxyWriteEnv = map[string]bool{
+	"POST": true, "EXEC": true, "AUTH": true, "BUILD": true, "COMMIT": true,
+	"CONFIGS": true, "GRPC": true, "PLUGINS": true, "SECRETS": true,
+	"SESSION": true, "SWARM": true, "SYSTEM": true, "VOLUMES": true,
+}
+
+func isReadOnlySocketProxy(s compose.Service) bool {
+	base := imageBasename(s.Image)
+	if base != "docker-socket-proxy" && base != "socket-proxy" {
+		return false
+	}
+	for k, v := range s.Environment {
+		if socketProxyWriteEnv[strings.ToUpper(k)] {
+			val := strings.TrimSpace(strings.ToLower(v))
+			if val == "1" || val == "true" || val == "yes" {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 var datastoreImages = map[string]bool{
@@ -282,6 +310,9 @@ func ruleExposedDatastore(s compose.Service) (model.Finding, bool) {
 var adminPanelImages = map[string]bool{
 	"portainer": true, "portainer-ce": true, "portainer-ee": true,
 	"phpmyadmin": true, "adminer": true, "mongo-express": true,
+	"ollama": true, "n8n": true, "coolify": true, "dokploy": true,
+	"komodo-core": true, "nginx-proxy-manager": true,
+	"dockge": true, "arcane": true, "dockhand": true,
 }
 
 func ruleExposedAdminPanel(s compose.Service) (model.Finding, bool) {

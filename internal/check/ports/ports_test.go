@@ -352,3 +352,21 @@ ingress:
 		t.Errorf("expected 1 tunnel-exposed finding (protected route must be skipped), got %d", count)
 	}
 }
+
+func TestModernSelfHostedAdminPortsFlagged(t *testing.T) {
+	ss := `LISTEN 0 128 0.0.0.0:11434 0.0.0.0:* users:(("ollama",pid=1,fd=5))
+LISTEN 0 128 0.0.0.0:5678 0.0.0.0:* users:(("node",pid=2,fd=6))`
+	fs, err := hermetic().Check(context.Background(), checktest.New().Listeners(ss).Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, f := range fs {
+		if f.ID == "ports.exposed-admin" {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Errorf("expected 2 exposed-admin findings for Ollama and n8n, got %d (%v)", count, fs)
+	}
+}
