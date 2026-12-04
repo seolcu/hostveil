@@ -7,6 +7,36 @@
 않았습니다. 없는 기록을 지어내는 것보다 어디서부터 있는지 밝히는 편이
 낫기 때문입니다.
 
+## [3.40.0](https://github.com/seolcu/hostveil/compare/v3.39.3...v3.40.0) (2026-12-05)
+
+### 새 기능
+
+* **check:** Tailscale, WireGuard, NetBird, ZeroTier 같은 VPN 오버레이
+  인터페이스를 인식해 VPN 주소에만 묶인 소켓의 오탐을 없애고, Cloudflare
+  Tunnel 설정을 읽어 Access 인증 없이 공개된 데이터스토어나 관리 패널을
+  잡아냅니다(`ports.tunnel-exposed`) ([#924](https://github.com/seolcu/hostveil/pull/924)).
+* **check:** Ollama, n8n, Coolify, Dokploy, Komodo, Nginx Proxy Manager,
+  Dockge, Arcane, Dockhand를 노출된 관리 패널 점검에 추가하고, 읽기 전용
+  `docker-socket-proxy`를 허용하며, fail2ban과 동등하게 CrowdSec을 인식하되
+  활성 바운서가 없으면 알립니다(`proxy.crowdsec-no-bouncer`)
+  ([#925](https://github.com/seolcu/hostveil/pull/925)).
+* **check:** Docker가 없는 호스트를 포함해 Podman Quadlet(`.container`) 유닛
+  감사를 추가하고, `firewall.docker-bypass` 탐지와 `DOCKER-USER` direct 규칙
+  수정을 `firewalld`까지 넓혔습니다
+  ([#926](https://github.com/seolcu/hostveil/pull/926)).
+* **cmd:** `/etc/pve/lxc/` 아래 Proxmox LXC 게스트의 특권 모드와 격리 해제
+  설정을 점검하고(`proxmox.lxc-privileged`, `proxmox.lxc-weak-isolation`),
+  SSH로 원격 호스트를 스캔하는 `hostveil scan --ssh <target>`을 추가했습니다
+  ([#927](https://github.com/seolcu/hostveil/pull/927)).
+* **cmd:** `hostveil scan`에 선택형 알림 플래그(`--notify`, `--notify-on
+  drift|high|always`)를 추가해 Discord, Slack, Gotify, ntfy, 일반 JSON
+  webhook으로 드리프트나 HIGH 항목을 보낼 수 있습니다
+  ([#928](https://github.com/seolcu/hostveil/pull/928)).
+* **check:** Restic, Backrest, Kopia, Borg, Proxmox Backup Client, vzdump,
+  Duplicity의 백업 구성과 자격 증명 파일 권한을 점검하는 `backup` 준비도
+  영역(`backup.none-configured`, `backup.credentials-exposed` Auto 수정 포함)을
+  추가했습니다 ([#929](https://github.com/seolcu/hostveil/pull/929)).
+
 ## [3.39.3](https://github.com/seolcu/hostveil/compare/v3.39.2...v3.39.3) (2026-12-03)
 
 ### 버그 수정

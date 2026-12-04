@@ -136,6 +136,28 @@
 
             <p>Release archives, checksums, SBOMs and the signed build provenance for each version are on the <a href="https://github.com/seolcu/hostveil/releases">releases page</a>. To upgrade, run <code>hostveil update</code>.</p>
 
+          <h2 id="v3.40.0"><a href="https://github.com/seolcu/hostveil/compare/v3.39.3...v3.40.0">3.40.0</a> <span class="changelog-date">2026-12-05</span></h2>
+          <h3>Features</h3>
+          <ul class="changelog-entries">
+            <li>
+              <p><strong>check:</strong> added VPN overlay interface detection (Tailscale, WireGuard, NetBird, ZeroTier) so sockets bound explicitly to VPN addresses are not flagged as public exposure, and added Cloudflare Tunnel ingress inspection to flag datastores or admin panels published without Cloudflare Access (<code>ports.tunnel-exposed</code>) (<a href="https://github.com/seolcu/hostveil/pull/924">#924</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> added Ollama, n8n, Coolify, Dokploy, Komodo, Nginx Proxy Manager, Dockge, Arcane, and Dockhand to exposed admin panel checks, accepted read-only <code>docker-socket-proxy</code> containers, and recognized CrowdSec alongside fail2ban while flagging CrowdSec hosts missing an active bouncer (<code>proxy.crowdsec-no-bouncer</code>) (<a href="https://github.com/seolcu/hostveil/pull/925">#925</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> added Podman Quadlet (<code>.container</code>) auditing to the compose domain (including hosts without Docker) and extended <code>firewall.docker-bypass</code> detection and remediation to <code>firewalld</code> via <code>DOCKER-USER</code> direct rules (<a href="https://github.com/seolcu/hostveil/pull/926">#926</a>).</p>
+            </li>
+            <li>
+              <p><strong>cmd:</strong> added Proxmox LXC guest configuration auditing under <code>/etc/pve/lxc/</code> (<code>proxmox.lxc-privileged</code>, <code>proxmox.lxc-weak-isolation</code>) and <code>hostveil scan --ssh &lt;target&gt;</code> for agentless remote scans over SSH (<a href="https://github.com/seolcu/hostveil/pull/927">#927</a>).</p>
+            </li>
+            <li>
+              <p><strong>cmd:</strong> added opt-in webhook notifications (<code>--notify</code> and <code>--notify-on drift|high|always</code>) to <code>hostveil scan</code> with automatic formatting for Discord, Slack, Gotify, ntfy, and generic JSON endpoints (<a href="https://github.com/seolcu/hostveil/pull/928">#928</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> added the <code>backup</code> readiness detection domain (<code>backup.none-configured</code> and <code>backup.credentials-exposed</code> with an Auto <code>chmod 0600</code> fix) covering Restic, Backrest, Kopia, Borg, Proxmox Backup Client, vzdump, and Duplicity (<a href="https://github.com/seolcu/hostveil/pull/929">#929</a>).</p>
+            </li>
+          </ul>
           <h2 id="v3.39.3"><a href="https://github.com/seolcu/hostveil/compare/v3.39.2...v3.39.3">3.39.3</a> <span class="changelog-date">2026-12-03</span></h2>
           <h3>Bug Fixes</h3>
           <ul class="changelog-entries">
