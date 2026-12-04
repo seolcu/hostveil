@@ -8,6 +8,7 @@ import (
 	"github.com/seolcu/hostveil/internal/check"
 	accountscheck "github.com/seolcu/hostveil/internal/check/accounts"
 	agentcheck "github.com/seolcu/hostveil/internal/check/agent"
+	backupcheck "github.com/seolcu/hostveil/internal/check/backup"
 	composecheck "github.com/seolcu/hostveil/internal/check/compose"
 	cvecheck "github.com/seolcu/hostveil/internal/check/cve"
 	dockerdcheck "github.com/seolcu/hostveil/internal/check/dockerd"
@@ -75,6 +76,7 @@ func buildRegistry() *check.Registry {
 		proxmoxcheck.New(),
 		kubecheck.New(),
 		forensiccheck.New(),
+		backupcheck.New(),
 	)
 }
 

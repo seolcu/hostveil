@@ -22,28 +22,29 @@
                   <tr><td>Proxmox VE host</td><td><code>proxmox.</code></td><td>a Proxmox VE host</td></tr>
                   <tr><td>Single-node Kubernetes</td><td><code>kube.</code></td><td>k3s or k0s</td></tr>
                   <tr><td>Forensic readiness <em>(opt-in)</em></td><td><code>forensic.</code></td><td><code>--with forensic</code></td></tr>
+                  <tr><td>Backup readiness</td><td><code>backup.</code></td><td>Linux host</td></tr>
                   <tr><td>Image CVEs <em>(optional)</em></td><td><code>cve.</code></td><td>Trivy</td></tr>
                 </tbody>
               </table>
             </div>
             <p>Missing Docker or Trivy? Those domains are skipped cleanly and the score is <strong>renormalized</strong>, so you are never handed a misleadingly perfect result for a scan that did not run.</p>
-            <p>Across those domains Hostveil can report <strong data-counted="findings.total">198</strong> findings, and <strong data-counted="findings.fixable">181</strong> of them carry a fix: <span data-counted="findings.auto">77</span> it will apply unattended, <span data-counted="findings.review">104</span> only after you have read the diff. The rest are <strong>Manual</strong>, and every one is named in the register in <code>internal/fix/register.go</code> with the reason Hostveil will not act: a leaked secret has to be rotated by whoever issued it, and a healthcheck written without knowing what the service exposes marks a working container unhealthy. A fix that is risky but mechanical (removing a Docker socket mount, which breaks the tool that needs it) is a Review with a warning saying what it can break, applied only when you pick it, never by a batch. Every one is Manual by <em>decision</em>, with the reason written down. A test fails the build when one is missing, and the counts in this paragraph are computed from the registry.</p>
+            <p>Across those domains Hostveil can report <strong data-counted="findings.total">200</strong> findings, and <strong data-counted="findings.fixable">182</strong> of them carry a fix: <span data-counted="findings.auto">78</span> it will apply unattended, <span data-counted="findings.review">104</span> only after you have read the diff. The rest are <strong>Manual</strong>, and every one is named in the register in <code>internal/fix/register.go</code> with the reason Hostveil will not act: a leaked secret has to be rotated by whoever issued it, and a healthcheck written without knowing what the service exposes marks a working container unhealthy. A fix that is risky but mechanical (removing a Docker socket mount, which breaks the tool that needs it) is a Review with a warning saying what it can break, applied only when you pick it, never by a batch. Every one is Manual by <em>decision</em>, with the reason written down. A test fails the build when one is missing, and the counts in this paragraph are computed from the registry.</p>
             <div class="ledger-bar-group">
-              <p class="ledger-bar-title">How the <span data-counted="findings.total">198</span> findings resolve</p>
+              <p class="ledger-bar-title">How the <span data-counted="findings.total">200</span> findings resolve</p>
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Auto</span>
                 <div class="ledger-bar-track"><div class="ledger-bar-fill signal" style="--pct:39%"></div></div>
-                <span class="ledger-bar-value" data-counted="findings.auto">77</span>
+                <span class="ledger-bar-value" data-counted="findings.auto">78</span>
               </div>
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Review</span>
-                <div class="ledger-bar-track"><div class="ledger-bar-fill warning" style="--pct:53%"></div></div>
+                <div class="ledger-bar-track"><div class="ledger-bar-fill warning" style="--pct:52%"></div></div>
                 <span class="ledger-bar-value" data-counted="findings.review">104</span>
               </div>
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Manual</span>
-                <div class="ledger-bar-track"><div class="ledger-bar-fill muted" style="--pct:8%"></div></div>
-                <span class="ledger-bar-value" data-counted="findings.manual">17</span>
+                <div class="ledger-bar-track"><div class="ledger-bar-fill muted" style="--pct:9%"></div></div>
+                <span class="ledger-bar-value" data-counted="findings.manual">18</span>
               </div>
             </div>
 
@@ -75,12 +76,12 @@
               <table>
                 <thead><tr><th>Axis</th><th>Weight</th></tr></thead>
                 <tbody>
-                  <tr><td>SSH hardening</td><td>9</td></tr>
+                  <tr><td>SSH hardening</td><td>8</td></tr>
                   <tr><td>Container exposure</td><td>8</td></tr>
-                  <tr><td>Account hygiene</td><td>7</td></tr>
-                  <tr><td>Auto-updates</td><td>7</td></tr>
-                  <tr><td>Docker daemon</td><td>7</td></tr>
                   <tr><td>Vulnerabilities</td><td>7</td></tr>
+                  <tr><td>Account hygiene</td><td>6</td></tr>
+                  <tr><td>Auto-updates</td><td>6</td></tr>
+                  <tr><td>Docker daemon</td><td>6</td></tr>
                   <tr><td>Host firewall</td><td>6</td></tr>
                   <tr><td>Exposed services</td><td>6</td></tr>
                   <tr><td>AI agent runtimes</td><td>6</td></tr>
@@ -91,6 +92,7 @@
                   <tr><td>File permissions</td><td>5</td></tr>
                   <tr><td>Kernel hardening</td><td>5</td></tr>
                   <tr><td>Forensic readiness</td><td>4</td></tr>
+                  <tr><td>Backup readiness</td><td>4</td></tr>
                 </tbody>
               </table>
             </div>
@@ -324,6 +326,18 @@
               </table>
             </div>
             <p>The three journal and rotation fixes write a drop-in or raise a rotate count and restart journald where needed; the audit fix writes one rule file under <code>/etc/audit/rules.d/</code> tagged <code>hostveil-svc-exec</code> and reloads the rules. All are Review because each has a cost only you can weigh: disk, and an audit log that fills if your web application does start programs. The other four are Manual: a daemon to install, a time server to choose, a log format other tools parse, and a second machine to send logs to.</p>
+
+            <h2 id="backup">Backup readiness <code>backup.</code></h2>
+            <p>Checks whether the host has recognized backup tooling or configuration (Restic, Backrest, Kopia, Borg, Proxmox Backup Client, vzdump, or Duplicity) and whether backup repository credential files are restricted to their owner.</p>
+            <div class="docs-table-wrap">
+              <table>
+                <thead><tr><th>ID</th><th>What it flags</th><th>Severity</th><th>Fix</th></tr></thead>
+                <tbody>
+                  <tr><td><code>backup.none-configured</code></td><td>No recognized backup binary or configuration directory was found on the host</td><td><span class="sev medium">MEDIUM</span></td><td>Manual</td></tr>
+                  <tr><td><code>backup.credentials-exposed</code></td><td>A backup configuration or credential file (Restic, Borgmatic, Kopia, Backrest, or Proxmox Backup) is readable by group or other accounts</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
+                </tbody>
+              </table>
+            </div>
 
             <h2 id="fileperms">File permissions <code>fileperms.</code></h2>
             <p>Stats a curated set of security-critical files and flags any whose permission bits are looser than they should ever be.</p>

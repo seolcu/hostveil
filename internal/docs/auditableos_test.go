@@ -34,6 +34,8 @@ var osGated = map[string]string{
 		"the prefix, so the domain would report a clean proxy on a Mac that is running one, and " +
 		"the Traefik half would be deciding from a Docker daemon on a host whose own reverse " +
 		"proxy it never opened",
+	"backup": "probes Linux backup paths under /etc and /home and ignores macOS Time Machine, so " +
+		"without the gate it would report 'no backup configured' on every Mac",
 }
 
 // TestTheOSGateIsWhereItHasToBe pins which checkers consult platform.Auditable
