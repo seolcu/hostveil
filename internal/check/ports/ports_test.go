@@ -292,3 +292,63 @@ func TestRedisConfigParsingAndPartialFirewallOrder(t *testing.T) {
 		t.Errorf("redis findings must be included alongside PartialError; got %v", got)
 	}
 }
+
+func TestVPNBoundListenerNotFlagged(t *testing.T) {
+	ipOut := "1: lo    inet 127.0.0.1/8 scope host lo\n" +
+		"2: eth0    inet 192.168.1.50/24 scope global eth0\n" +
+		"3: tailscale0    inet 100.64.10.20/32 scope global tailscale0\n"
+	ss := `LISTEN 0 128 100.64.10.20:5432 0.0.0.0:* users:(("postgres",pid=1,fd=5))
+LISTEN 0 128 100.64.10.20:9000 0.0.0.0:* users:(("portainer",pid=2,fd=6))`
+	r := checktest.New().Listeners(ss).
+		Script(ipOut, platform.VPNAddressesArgv()...)
+	fs, err := hermetic().Check(context.Background(), r.Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := findByID(fs, "ports.exposed-datastore"); ok {
+		t.Fatalf("VPN-bound datastore must not be flagged; got %v", fs)
+	}
+	if _, ok := findByID(fs, "ports.exposed-admin"); ok {
+		t.Fatalf("VPN-bound admin panel must not be flagged; got %v", fs)
+	}
+}
+
+func TestCloudflaredTunnelExposedFlagged(t *testing.T) {
+	dir := t.TempDir()
+	cfPath := filepath.Join(dir, "config.yml")
+	cfg := `tunnel: 1234
+ingress:
+  - hostname: db.example.com
+    service: tcp://127.0.0.1:5432
+  - hostname: protected.example.com
+    service: http://127.0.0.1:9000
+    originRequest:
+      access:
+        required: true
+  - service: http_status:404
+`
+	if err := os.WriteFile(cfPath, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c := &Checker{CloudflaredConfigPaths: []string{cfPath}}
+	fs, err := c.Check(context.Background(), checktest.New().Listeners("").Env())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, ok := findByID(fs, "ports.tunnel-exposed")
+	if !ok {
+		t.Fatalf("expected ports.tunnel-exposed, got %v", fs)
+	}
+	if f.Severity != model.SeverityHigh || f.Service != "db.example.com" {
+		t.Errorf("unexpected finding: %+v", f)
+	}
+	count := 0
+	for _, x := range fs {
+		if x.ID == "ports.tunnel-exposed" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("expected 1 tunnel-exposed finding (protected route must be skipped), got %d", count)
+	}
+}

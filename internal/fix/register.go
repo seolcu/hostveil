@@ -128,6 +128,9 @@ package fix
 //     default-deny on a box reached over SSH can lock the operator out
 //     irrecoverably, and exec fixes have no checkpoint. Fixing the firewall
 //     resolves this finding as a side effect, which is the right order.
+//   - ports.tunnel-exposed: enabling Cloudflare Access requires a Zero Trust
+//     team name and application AUD tag from the operator's Cloudflare
+//     account, which Hostveil cannot generate.
 //   - accounts.duplicate-uid: the remediation is giving one of the
 //     accounts a new UID, which means re-owning every file it holds across
 //     the filesystem. That is not one action and not one checkpoint, and a

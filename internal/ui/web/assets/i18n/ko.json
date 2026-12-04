@@ -622,6 +622,7 @@
 "The next login as {user} stops at a password change. An account that only logs in non-interactively (a script using a password over SSH, an FTP account) fails instead of prompting. The weak hash stays in /etc/shadow until the change happens, and the new one is only strong if the system's ENCRYPT_METHOD is SHA512 or yescrypt. There is no checkpoint: exec fixes are not file-backed, so Hostveil cannot undo this.": "다음에 {user}(으)로 로그인하면 비밀번호 변경 화면에서 멈춥니다. 대화형이 아닌 방식으로만 로그인하는 계정(SSH로 비밀번호를 쓰는 스크립트, FTP 계정)은 변경을 묻지 못하고 실패합니다. 약한 해시는 비밀번호를 바꿀 때까지 /etc/shadow에 남고, 새 해시는 시스템의 ENCRYPT_METHOD가 SHA512나 yescrypt일 때만 강합니다. 체크포인트는 없습니다. 명령 실행 수정은 파일 백업을 남기지 않으므로 Hostveil이 되돌릴 수 없습니다.",
 "The no-subscription repository is the one Proxmox describes as less tested than enterprise and not recommended for production. The next `apt full-upgrade` may bring a lot of Proxmox packages at once, after months of none: run it while you can reboot. If you have a subscription, add the key instead (`pvesubscription set <key>`) and roll this back. The edit has a checkpoint.": "no-subscription 저장소는 Proxmox가 enterprise보다 테스트가 덜 되었고 운영 환경에는 권하지 않는다고 설명하는 저장소입니다. 몇 달 동안 업데이트가 없었으므로 다음 `apt full-upgrade`에서 Proxmox 패키지가 한꺼번에 많이 들어올 수 있습니다. 재부팅할 수 있을 때 실행하세요. 구독이 있다면 대신 키를 등록하고(`pvesubscription set <key>`) 이 수정을 되돌리세요. 이 편집에는 체크포인트가 있습니다.",
 "The remediation is enabling a firewall, which can lock you out of a host reached over SSH; fixing the firewall clears this finding as a side effect.": "해결 방법은 방화벽을 켜는 것인데, SSH로 접속하는 호스트라면 접속이 끊길 수 있습니다. 방화벽 항목을 고치면 이 항목도 함께 해결됩니다.",
+"Enabling Cloudflare Access requires a Zero Trust team name and application AUD tag from your Cloudflare account, which Hostveil cannot generate.": "Cloudflare Access를 켜려면 Cloudflare 계정의 Zero Trust 팀 이름과 애플리케이션 AUD 태그가 필요하며, Hostveil이 임의로 만들 수 없습니다.",
 "The right healthcheck depends on what the service exposes, and a guessed probe marks a working container unhealthy and stalls whatever waits on it.": "알맞은 헬스체크는 서비스가 무엇을 열어 두는지에 따라 다릅니다. 추측한 검사는 잘 동작하는 컨테이너를 비정상으로 표시하고, 그 컨테이너를 기다리는 것들을 멈춰 세웁니다.",
 "The service comes back on its own after a crash, an OOM kill, or a host reboot instead of silently staying down until someone notices.": "서비스가 충돌, OOM 종료, 호스트 재부팅 뒤에 저절로 다시 올라옵니다. 누군가 알아챌 때까지 꺼진 채로 있지 않습니다.",
 "The unauthenticated dashboard, and the map of every router and backend it shows, stops being served to anyone who reaches port 8080.": "인증 없는 대시보드와, 거기에 보이는 모든 라우터와 백엔드 정보가 8080번 포트에 닿는 누구에게도 제공되지 않습니다.",
@@ -1152,6 +1153,11 @@
   "title": "Redis 보호 모드가 꺼져 있음",
   "description": "보호 모드는 인증과 바인딩 설정이 불완전할 때 안전하지 않은 원격 접근을 거부합니다.",
   "how_to_fix": "Redis 설정에 `protected-mode yes`를 설정하세요."
+},
+"ports.tunnel-exposed": {
+  "title": "민감한 서비스가 Cloudflare Tunnel로 Access 인증 없이 공개됨",
+  "description": "Cloudflare Tunnel이 originRequest.access.required 설정 없이 외부 요청을 로컬 데이터 저장소나 관리 패널로 전달합니다. 서비스가 127.0.0.1에만 묶여 있어도 터널을 통해 인터넷에서 닿습니다.",
+  "how_to_fix": "해당 호스트명에 Cloudflare Access 정책을 켜고 cloudflared 설정에 originRequest.access.required: true와 teamName, audTag를 넣거나, 이 인그레스 규칙을 제거하고 VPN으로 접속하세요."
 },
 "proxmox.enterprise-repo-unsubscribed": {
   "title": "Proxmox 업데이트가 이 호스트가 쓸 수 없는 저장소에서 옴",
