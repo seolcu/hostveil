@@ -625,6 +625,8 @@
 "Enabling Cloudflare Access requires a Zero Trust team name and application AUD tag from your Cloudflare account, which Hostveil cannot generate.": "Cloudflare Access를 켜려면 Cloudflare 계정의 Zero Trust 팀 이름과 애플리케이션 AUD 태그가 필요하며, Hostveil이 임의로 만들 수 없습니다.",
 "Choosing between a firewall bouncer and a reverse-proxy bouncer depends on which firewall backend and proxy this host runs, and installing packages is an operator decision.": "방화벽 바운서와 리버스 프록시 바운서 중 무엇을 쓸지는 이 호스트의 방화벽과 프록시 구성에 따라 달라지며, 패키지 설치는 운영자가 결정해야 합니다.",
 "This container is defined in a Podman Quadlet unit file, which Hostveil does not edit automatically.": "이 컨테이너는 Podman Quadlet 유닛 파일에 정의되어 있어 Hostveil이 자동으로 편집하지 않습니다.",
+"Converting a privileged LXC container to unprivileged requires backing up and restoring it with UID remapping, which cannot be done as a single file edit.": "특권 LXC 컨테이너를 비특권으로 바꾸려면 UID 재매핑을 포함해 백업 후 복원해야 하므로 파일 한 곳을 편집해 처리할 수 없습니다.",
+"Removing LXC nesting, mount, or AppArmor overrides can break workloads running inside the guest until migrated to an unprivileged container or VM.": "LXC의 nesting, mount, AppArmor 예외 설정을 제거하면 비특권 컨테이너나 VM으로 옮기기 전까지 게스트 내부 서비스가 중단될 수 있습니다.",
 "Make firewalld govern published container ports": "firewalld가 공개된 컨테이너 포트를 제어하도록 설정",
 "Filter external traffic in DOCKER-USER with firewalld direct rules and reload": "firewalld direct 규칙으로 DOCKER-USER 체인의 외부 트래픽을 필터링하고 다시 불러오기",
 "Published container ports stop bypassing firewalld: established traffic and private ranges stay allowed while unsolicited external connections to container ports are dropped.": "공개된 컨테이너 포트가 firewalld를 우회하지 않습니다. 기존 연결과 사설 대역 트래픽은 유지되면서 외부에서 컨테이너 포트로 들어오는 새 연결은 차단됩니다.",
@@ -1174,6 +1176,16 @@
   "title": "root@pam이 비밀번호만으로 Proxmox VE에 로그인함",
   "description": "root@pam에 켜진 2단계 인증(TOTP, WebAuthn, U2F, Yubico)이 없습니다. 이 계정은 하이퍼바이저에서 무엇이든 할 수 있고, 이름을 바꿀 수 없으며, 비밀번호가 호스트의 root 비밀번호와 같습니다. 추측하거나 재사용하거나 피싱당한 비밀번호 하나가 호스트와 모든 게스트를 넘겨줍니다.",
   "how_to_fix": "root@pam으로 로그인해 Datacenter → Permissions → Two Factor에서 2단계 인증(TOTP나 WebAuthn 키)을 추가하고, 복구 키를 만들어 호스트 밖에 보관하세요. 더 좋은 방법은 평소 작업을 pve 영역의 별도 관리자 계정(2단계 인증 포함)으로 하고, root@pam은 비상용으로 남기는 것입니다."
+},
+"proxmox.lxc-privileged": {
+  "title": "Proxmox LXC 컨테이너가 특권 모드로 실행됨",
+  "description": "이 LXC 컨테이너에 `unprivileged: 1` 설정이 없습니다. 컨테이너의 root가 Proxmox 호스트의 UID 0에 직접 매핑되므로 컨테이너 탈출 시 하이퍼바이저 root 권한이 넘어갑니다.",
+  "how_to_fix": "컨테이너를 백업(`vzdump`)한 뒤 비특권 컨테이너로 복원(`pct restore <newid> <archive> --unprivileged 1`)하고 기존 특권 컨테이너를 정리하세요."
+},
+"proxmox.lxc-weak-isolation": {
+  "title": "Proxmox LXC 컨테이너가 격리 보호 장치를 해제함",
+  "description": "게스트 설정에서 AppArmor 격리가 해제되었거나 특권 컨테이너에 nesting 또는 mount 기능이 켜져 있어 호스트 커널 노출 면적이 넓어졌습니다.",
+  "how_to_fix": "`lxc.apparmor.profile: unconfined`를 제거하고 특권 컨테이너의 `nesting=1`이나 `mount=` 설정을 끄세요. Docker 등 중첩 격리가 필요하면 VM이나 비특권 컨테이너로 옮기세요."
 },
 "proxmox.webui-open": {
   "title": "Proxmox VE 웹 인터페이스가 어느 주소에서든 로그인을 받음",

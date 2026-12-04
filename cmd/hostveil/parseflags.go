@@ -46,6 +46,9 @@ func parseAndElevate(fs *flag.FlagSet, args []string) int {
 	if code := parseFlags(fs, args); code >= 0 {
 		return code
 	}
+	if f := fs.Lookup("ssh"); f != nil && f.Value.String() != "" {
+		return -1
+	}
 	maybeElevate(fs.Name()) // on success the process is replaced and does not return
 	return -1
 }

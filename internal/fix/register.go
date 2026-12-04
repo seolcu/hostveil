@@ -149,6 +149,12 @@ package fix
 //   - proxmox.root-no-tfa: enrolling a second factor is a person holding a
 //     device, and writing tfa.cfg on their behalf would be Hostveil inventing
 //     a credential.
+//   - proxmox.lxc-privileged: converting a privileged LXC container to
+//     unprivileged requires backing up and restoring the guest with UID
+//     remapping, which is a full container migration.
+//   - proxmox.lxc-weak-isolation: removing nesting, mount, or AppArmor
+//     overrides can stop workloads inside the guest from starting until
+//     migrated to an unprivileged container or VM.
 //   - accounts.sudo-nopasswd: the blocker is not the lockout risk alone;
 //     accounts.emptypassword carries a comparable one and is registered
 //     below, disclosed through a Warning instead of declined. What

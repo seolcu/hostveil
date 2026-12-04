@@ -18,13 +18,14 @@ import (
 func cmdScan(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	var (
-		jsonOut  bool
-		sarifOut bool
-		verbose  bool
-		noColor  bool
-		output   string
-		only     string
-		skip     string
+		jsonOut   bool
+		sarifOut  bool
+		verbose   bool
+		noColor   bool
+		output    string
+		only      string
+		skip      string
+		sshTarget string
 	)
 	fs.BoolVar(&jsonOut, "json", false, "output the report as JSON")
 	fs.BoolVar(&sarifOut, "sarif", false, "output the report as SARIF 2.1.0")
@@ -34,6 +35,7 @@ func cmdScan(ctx context.Context, args []string) int {
 	fs.StringVar(&output, "output", "", "write the report to a file instead of stdout")
 	fs.StringVar(&only, "only", "", "scan only these domains (comma-separated); a partial scan is not saved as the last-scan baseline")
 	fs.StringVar(&skip, "skip", "", "scan every domain except these (comma-separated); a partial scan is not saved as the last-scan baseline")
+	fs.StringVar(&sshTarget, "ssh", "", "scan a remote host over SSH (e.g. user@host) where hostveil is installed")
 	glyphSet := fs.String("glyphs", "", "symbol set ("+glyphList()+")")
 	addWithFlag(fs)
 	if code := parseAndElevate(fs, args); code >= 0 {
@@ -54,12 +56,26 @@ func cmdScan(ctx context.Context, args []string) int {
 		return 2
 	}
 
-	engine := newEngine()
-	// Fired before the scan and read after it, so it costs the scan nothing:
-	// whatever it learns is picked up by this run if it came back in time and
-	// by the next one otherwise.
-	startUpdateCheck(ctx)
-	report := scanWithProgress(ctx, engine, scanOpts)
+	var (
+		report model.Report
+		delta  model.Delta
+	)
+	if sshTarget != "" {
+		var rerr error
+		report, rerr = runRemoteScan(ctx, sshTarget, only, skip)
+		if rerr != nil {
+			fmt.Fprintln(os.Stderr, "hostveil:", rerr)
+			return 1
+		}
+	} else {
+		engine := newEngine()
+		// Fired before the scan and read after it, so it costs the scan nothing:
+		// whatever it learns is picked up by this run if it came back in time and
+		// by the next one otherwise.
+		startUpdateCheck(ctx)
+		report = scanWithProgress(ctx, engine, scanOpts)
+		delta = engine.LastDelta()
+	}
 
 	var rendered string
 	switch {
@@ -84,7 +100,7 @@ func cmdScan(ctx context.Context, args []string) int {
 			Color: output == "" && !noColor && colorEnabled(), Verbose: verbose, Glyphs: gl,
 		}
 		rendered = clirender.Text(report, opts)
-		if delta := engine.LastDelta(); delta.HasChanges() {
+		if delta.HasChanges() {
 			rendered += clirender.DeltaSummary(delta, opts)
 		}
 		// Human output only, and never to a file. --json and --sarif are read

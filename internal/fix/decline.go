@@ -82,10 +82,12 @@ var declineReasons = map[string]string{
 	"proxy.crowdsec-no-bouncer": "Choosing between a firewall bouncer and a reverse-proxy bouncer depends on which firewall backend and proxy this host runs, and installing packages is an operator decision.",
 
 	// accounts
-	"proxmox.webui-open":     "Which network is the management network is not written anywhere Hostveil can read, and a wrong guess locks you out of the hypervisor's interface; LISTEN_IP also breaks clusters across subnets.",
-	"proxmox.root-no-tfa":    "A second factor is a device a person holds, and Hostveil must never enrol a credential on anyone's behalf.",
-	"accounts.sudo-nopasswd": "The grant comes from sudo -l, so nothing says which file, line, or group rule to edit; there is nowhere for an edit to point.",
-	"accounts.duplicate-uid": "Changing a UID requires migrating every file it owns across filesystems, which cannot be represented or rolled back as one action.",
+	"proxmox.webui-open":         "Which network is the management network is not written anywhere Hostveil can read, and a wrong guess locks you out of the hypervisor's interface; LISTEN_IP also breaks clusters across subnets.",
+	"proxmox.root-no-tfa":        "A second factor is a device a person holds, and Hostveil must never enrol a credential on anyone's behalf.",
+	"proxmox.lxc-privileged":     "Converting a privileged LXC container to unprivileged requires backing up and restoring it with UID remapping, which cannot be done as a single file edit.",
+	"proxmox.lxc-weak-isolation": "Removing LXC nesting, mount, or AppArmor overrides can break workloads running inside the guest until migrated to an unprivileged container or VM.",
+	"accounts.sudo-nopasswd":     "The grant comes from sudo -l, so nothing says which file, line, or group rule to edit; there is nowhere for an edit to point.",
+	"accounts.duplicate-uid":     "Changing a UID requires migrating every file it owns across filesystems, which cannot be represented or rolled back as one action.",
 
 	// fileperms
 
