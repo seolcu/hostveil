@@ -217,6 +217,9 @@ Scan flags:
   --skip LIST     Scan every domain except these (comma-separated)
   --ssh TARGET    Scan a remote host over SSH (e.g. user@host) where hostveil
                   is installed and render the report locally
+  --notify URL    Send a webhook alert (Discord, Slack, Gotify, ntfy, or JSON)
+                  when --notify-on matches
+  --notify-on M   When to send --notify alerts: drift (default), high, or always
   --with LIST     Also run these opt-in domains (today: forensic). tui,
                   serve, fix, explain and export take it too.
   --no-color      Disable colored output
