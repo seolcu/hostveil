@@ -262,6 +262,7 @@ column is what you pass to `hostveil fix` and `hostveil explain`.
 | Proxmox VE host | `proxmox.*` | Read only on a host with `/etc/pve`: a web interface on 8006 that accepts a login from any address, root@pam logging in with a password alone, and an enterprise repository enabled without a subscription, which stops Proxmox's own packages from updating. The datacenter firewall is counted once, by the firewall domain | a Proxmox VE host |
 | Single-node Kubernetes | `kube.*` | One k3s or k0s node, with k3s settings resolved across config.yaml, its drop-ins, the service environment file and the command line: a cluster-admin kubeconfig or join token readable by every account, `anonymous-auth=true` on the API server or kubelet, and Secrets stored unencrypted | k3s or k0s |
 | Forensic readiness *(opt-in)* | `forensic.*` | Whether the host keeps the evidence an investigation would need: a journal that survives reboots and keeps 90 days, auth and web logs rotated for 90 days, auditd recording what the web server's account executes, a synchronised clock, request sizes in the access log, and a copy of the logs on another machine | `--with forensic` |
+| Backup readiness | `backup.*` | Whether a recognized backup tool or schedule (Restic, Backrest, Kopia, Borg, Proxmox Backup Client, vzdump, Duplicity) is present, and whether backup credential files are protected against local account disclosure | — |
 | Image CVEs *(optional)* | `cve.*` | Known vulnerabilities in the images your Compose services run and in host packages your distribution has not fixed | Trivy |
 
 Forensic readiness is off by default. It asks whether the host keeps the
@@ -273,8 +274,8 @@ renormalized over the ones that ran. A partial scan never comes back with a
 perfect score for the domains it could not see.
 
 <!-- hostveil:counts -->
-Hostveil can report 198 findings across those domains. 181 of them carry a
-fix: Hostveil applies 77 unattended and 104 only after you have read the diff.
+Hostveil can report 200 findings across those domains. 182 of them carry a
+fix: Hostveil applies 78 unattended and 104 only after you have read the diff.
 <!-- /hostveil:counts -->
 
 The remaining findings are Manual or Unavailable. Each Manual one is listed in

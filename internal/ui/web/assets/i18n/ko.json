@@ -300,6 +300,8 @@
 "Force {user} to choose a new password": "{user}이(가) 새 비밀번호를 정하게 하기",
 "Forces credentials to expire and blocks changing a password back to itself immediately, so a leaked password has a shelf life instead of being valid forever.": "비밀번호가 만료되게 하고, 같은 비밀번호로 바로 되돌리지 못하게 합니다. 유출된 비밀번호를 영원히 쓸 수는 없게 됩니다.",
 "Forensics": "포렌식",
+"Backup": "백업",
+"Backup readiness": "백업 준비도",
 "From then on these repositories update the host unattended, so you are trusting them as much as the distribution. If one ships a kernel and Unattended-Upgrade::Automatic-Reboot is on, its kernel updates will reboot the machine.": "이때부터 이 저장소가 무인으로 호스트를 업데이트하므로, 배포판만큼 이 저장소를 믿게 됩니다. 저장소가 커널을 배포하고 Unattended-Upgrade::Automatic-Reboot가 켜져 있다면, 그 커널 업데이트가 기계를 재부팅합니다.",
 "Give {path} back to root": "{path}의 소유자를 root로 되돌리기",
 "Gives the container a memory ceiling, so a leak or a runaway process inside it gets OOM-killed and restarted instead of exhausting the host's memory and taking every other service down with it.": "컨테이너에 메모리 상한을 둡니다. 안에서 메모리 누수나 폭주가 일어나면 그 컨테이너만 OOM으로 종료되고 다시 시작합니다. 호스트 메모리를 다 써서 다른 서비스까지 멈추게 하지 않습니다.",
@@ -627,6 +629,9 @@
 "This container is defined in a Podman Quadlet unit file, which Hostveil does not edit automatically.": "이 컨테이너는 Podman Quadlet 유닛 파일에 정의되어 있어 Hostveil이 자동으로 편집하지 않습니다.",
 "Converting a privileged LXC container to unprivileged requires backing up and restoring it with UID remapping, which cannot be done as a single file edit.": "특권 LXC 컨테이너를 비특권으로 바꾸려면 UID 재매핑을 포함해 백업 후 복원해야 하므로 파일 한 곳을 편집해 처리할 수 없습니다.",
 "Removing LXC nesting, mount, or AppArmor overrides can break workloads running inside the guest until migrated to an unprivileged container or VM.": "LXC의 nesting, mount, AppArmor 예외 설정을 제거하면 비특권 컨테이너나 VM으로 옮기기 전까지 게스트 내부 서비스가 중단될 수 있습니다.",
+"Choosing a backup tool, off-host storage destination, and encryption passphrase is an operator decision Hostveil cannot invent.": "백업 도구, 외부 저장소 위치, 암호화 비밀번호는 운영자가 직접 결정해야 합니다.",
+"Restrict backup credential file to owner only": "백업 자격 증명 파일을 소유자 전용으로 제한",
+"Removes group and world access from the backup credential file so other local accounts cannot read repository passphrases or storage keys.": "백업 자격 증명 파일에서 그룹과 기타 사용자 권한을 제거해 다른 로컬 계정이 저장소 비밀번호나 키를 읽지 못하게 합니다.",
 "Make firewalld govern published container ports": "firewalld가 공개된 컨테이너 포트를 제어하도록 설정",
 "Filter external traffic in DOCKER-USER with firewalld direct rules and reload": "firewalld direct 규칙으로 DOCKER-USER 체인의 외부 트래픽을 필터링하고 다시 불러오기",
 "Published container ports stop bypassing firewalld: established traffic and private ranges stay allowed while unsolicited external connections to container ports are dropped.": "공개된 컨테이너 포트가 firewalld를 우회하지 않습니다. 기존 연결과 사설 대역 트래픽은 유지되면서 외부에서 컨테이너 포트로 들어오는 새 연결은 차단됩니다.",
@@ -1186,6 +1191,16 @@
   "title": "Proxmox LXC 컨테이너가 격리 보호 장치를 해제함",
   "description": "게스트 설정에서 AppArmor 격리가 해제되었거나 특권 컨테이너에 nesting 또는 mount 기능이 켜져 있어 호스트 커널 노출 면적이 넓어졌습니다.",
   "how_to_fix": "`lxc.apparmor.profile: unconfined`를 제거하고 특권 컨테이너의 `nesting=1`이나 `mount=` 설정을 끄세요. Docker 등 중첩 격리가 필요하면 VM이나 비특권 컨테이너로 옮기세요."
+},
+"backup.none-configured": {
+  "title": "백업 도구나 일정이 감지되지 않음",
+  "description": "이 호스트에서 알려진 백업 도구(restic, kopia, borg, borgmatic, proxmox-backup-client, vzdump, duplicity, backrest)나 표준 백업 설정 디렉터리를 찾지 못했습니다. 암호화된 외부 백업이 없으면 랜섬웨어나 업그레이드 실패 시 데이터를 영구적으로 잃을 수 있습니다.",
+  "how_to_fix": "Restic(Backrest 포함)이나 Kopia 같은 암호화 백업 도구를 설치해 외부 저장소로 주기적 스냅샷을 예약하고 복원 테스트를 진행하세요."
+},
+"backup.credentials-exposed": {
+  "title": "백업 설정이나 자격 증명 파일을 다른 사용자가 읽을 수 있음",
+  "description": "백업 설정 파일에는 저장소 암호화 비밀번호와 S3 등 외부 저장소 키가 들어 있는 경우가 많아, 그룹이나 기타 사용자에게 읽기 권한이 열려 있으면 다른 로컬 계정이 외부 백업을 탈취하거나 삭제할 수 있습니다.",
+  "how_to_fix": "해당 파일 권한을 소유자 전용(`chmod 0600`)으로 제한하세요."
 },
 "proxmox.webui-open": {
   "title": "Proxmox VE 웹 인터페이스가 어느 주소에서든 로그인을 받음",

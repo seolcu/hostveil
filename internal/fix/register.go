@@ -155,6 +155,8 @@ package fix
 //   - proxmox.lxc-weak-isolation: removing nesting, mount, or AppArmor
 //     overrides can stop workloads inside the guest from starting until
 //     migrated to an unprivileged container or VM.
+//   - backup.none-configured: choosing a backup tool, off-host destination,
+//     and encryption passphrase is an operator decision Hostveil cannot invent.
 //   - accounts.sudo-nopasswd: the blocker is not the lockout risk alone;
 //     accounts.emptypassword carries a comparable one and is registered
 //     below, disclosed through a Warning instead of declined. What
@@ -479,6 +481,7 @@ func Default() *Registry {
 	registerSystemd(r)
 	registerProxy(r)
 	registerForensic(r)
+	registerBackup(r)
 	r.floorReview()
 	return r
 }

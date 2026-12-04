@@ -62,6 +62,9 @@ var declineReasons = map[string]string{
 	"forensic.weblog-no-size": "Every parser of this log (fail2ban filters, log shippers, traffic reports) expects its current format, and Hostveil cannot see which of them read it.",
 	"forensic.no-remote-log":  "Remote logging needs a second machine to receive it, which no change on this one can create.",
 
+	// backup
+	"backup.none-configured": "Choosing a backup tool, off-host storage destination, and encryption passphrase is an operator decision Hostveil cannot invent.",
+
 	// compose
 	"compose.dr005": "Moving the value into an env_file is a two-file change one action cannot make, and a secret already in backups and git history needs rotating instead.",
 	"compose.ds012": "The right healthcheck depends on what the service exposes, and a guessed probe marks a working container unhealthy and stalls whatever waits on it.",

@@ -28,6 +28,7 @@ const (
 	SourceProxmox
 	SourceKube
 	SourceForensic
+	SourceBackup
 
 	sourceCount // sentinel; keep last
 )
@@ -95,21 +96,22 @@ type sourceDef struct {
 // user as "everything on this host is new and everything old is fixed".
 var sourceDefs = []sourceDef{
 	{SourceCompose, "compose", "Container", "container", "Container exposure", 8, false},
-	{SourceSSH, "ssh", "SSH", "ssh", "SSH hardening", 9, false},
+	{SourceSSH, "ssh", "SSH", "ssh", "SSH hardening", 8, false},
 	{SourceFirewall, "firewall", "Firewall", "firewall", "Host firewall", 6, false},
-	{SourceUpdates, "updates", "Updates", "updates", "Auto-updates", 7, false},
+	{SourceUpdates, "updates", "Updates", "updates", "Auto-updates", 6, false},
 	{SourceCVE, "cve", "CVEs", "cve", "Vulnerabilities", 7, false},
 	{SourcePorts, "ports", "Ports", "ports", "Exposed services", 6, false},
-	{SourceAccounts, "accounts", "Accounts", "accounts", "Account hygiene", 7, false},
+	{SourceAccounts, "accounts", "Accounts", "accounts", "Account hygiene", 6, false},
 	{SourceFilePerms, "fileperms", "File perms", "fileperms", "File permissions", 5, false},
 	{SourceAgent, "agent", "AI agents", "agent", "AI agent runtimes", 6, false},
 	{SourceSysctl, "sysctl", "Kernel", "sysctl", "Kernel hardening", 5, false},
-	{SourceDockerd, "dockerd", "Dockerd", "dockerd", "Docker daemon", 7, false},
+	{SourceDockerd, "dockerd", "Dockerd", "dockerd", "Docker daemon", 6, false},
 	{SourceSystemd, "systemd", "Services", "systemd", "Service hardening", 6, false},
 	{SourceProxy, "proxy", "Proxy", "proxy", "Reverse proxy", 6, false},
 	{SourceProxmox, "proxmox", "Proxmox", "proxmox", "Proxmox VE host", 6, false},
 	{SourceKube, "kube", "Kubernetes", "kube", "Single-node Kubernetes", 5, false},
 	{SourceForensic, "forensic", "Forensics", "forensic", "Forensic readiness", 4, true},
+	{SourceBackup, "backup", "Backup", "backup", "Backup readiness", 4, false},
 }
 
 var sourceIndex = indexBy(sourceDefs, func(d sourceDef) Source { return d.source })
