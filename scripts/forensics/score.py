@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Score the forensics experiments in results/ against truth.json.
 
+Pass --extended to include truth-extended.json (S7 independent persistence
+traces, 22 elements total). Also runs `hostveil triage diff --json` between
+e1-clean and e1-attacked when both bundles exist.
+
 Writes results/summary.json (every number the paper quotes) and
 results/summary.md (the same, as tables). Nothing is typed by hand: each
 figure is computed here from the tools' own output.
@@ -13,8 +17,12 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "results")
+EXTENDED = "--extended" in sys.argv[1:]
 with open(os.path.join(HERE, "truth.json")) as _f:
     TRUTH = json.load(_f)["elements"]
+if EXTENDED and os.path.exists(os.path.join(HERE, "truth-extended.json")):
+    with open(os.path.join(HERE, "truth-extended.json")) as _f:
+        TRUTH = TRUTH + json.load(_f)["elements"]
 TOOLS = ["triage", "rkhunter", "chkrootkit", "lynis", "uac"]
 
 # Files every run touches whatever the tool does: the system's own logging
@@ -144,6 +152,25 @@ def verify_bundles():
     return out
 
 
+def diff_bundles():
+    """Run offline baseline comparison between e1-clean and e1-attacked."""
+    hv = os.path.join(HERE, ".bin", "hostveil")
+    base = os.path.join(RES, "e1-clean", "triage", "bundle")
+    curr = os.path.join(RES, "e1-attacked", "triage", "bundle")
+    if not (os.path.isfile(hv) and os.path.isdir(base) and os.path.isdir(curr)):
+        return None
+    r = subprocess.run([hv, "triage", "diff", "--json", base, curr], capture_output=True, text=True)
+    if not r.stdout.strip():
+        return {"exit": r.returncode, "changes": []}
+    data = json.loads(r.stdout)
+    changes = data.get("changes") or []
+    counts = {}
+    for ch in changes:
+        v = ch.get("verdict", "attempt")
+        counts[v] = counts.get(v, 0) + 1
+    return {"exit": r.returncode, "total": len(changes), "counts": counts, "changes": changes}
+
+
 # --- experiment 2 --------------------------------------------------------
 
 def e2(label):
@@ -190,11 +217,12 @@ def main():
     if not os.path.isdir(RES):
         sys.exit("no results/ yet")
     summary = {"tools": [tool_row(t) for t in TOOLS], "elements": TRUTH, "verify": verify_bundles(),
+               "diff": diff_bundles(), "extended": EXTENDED,
                "e2": {"default": e2("e2-default"), "ready": e2("e2-ready")}, "noise_excluded": NOISE}
     with open(os.path.join(RES, "summary.json"), "w") as f:
         json.dump(summary, f, indent=2, ensure_ascii=False)
 
-    md = ["# Forensics testbed results", "", "## Experiment 1: detection (18 planted traces)", "",
+    md = ["# Forensics testbed results", "", f"## Experiment 1: detection ({len(TRUTH)} planted traces)", "",
           "| Tool | Detected | Clean-host warnings | Seconds (attacked) | Output | Host files changed |", "|---|---|---|---|---|---|"]
     for r in summary["tools"]:
         a = r["e1-attacked"]
@@ -216,6 +244,10 @@ def main():
             v = r["per_element"][e["id"]]
             cells.append(("✓" if v["detected"] else "–") + ("" if r["tool"] != "triage" or v.get("verdict_ok") or not v["detected"] else " (verdict)"))
         md.append(f'| {e["id"]} {e["what"]} | ' + " | ".join(cells) + " |")
+    if summary.get("diff"):
+        df = summary["diff"]
+        md += ["", "## Baseline diff (e1-clean -> e1-attacked)", "",
+               f'Exit status: `{df["exit"]}`, total changes: **{df["total"]}** (`{json.dumps(df["counts"])}`).']
     md += ["", "## Bundle verification", "", "```", json.dumps(summary["verify"], indent=2, ensure_ascii=False), "```", "",
            "## Experiment 2: questions answerable from the bundle after a reboot", "",
            "| Question | Stock | Readied |", "|---|---|---|"]

@@ -83,9 +83,14 @@ func Collect(ctx context.Context, opts Options) (*Manifest, error) {
 	c.command(ctx, 1, "ps", "ps", "-eo", "pid=,ppid=,user:32=,etimes=,args=")
 	c.procExe(1)
 	c.command(ctx, 1, "ss", "ss", "-tunapH")
+	c.command(ctx, 1, "ip-addr", "ip", "-br", "addr")
+	c.command(ctx, 1, "ip-route", "ip", "route")
 	c.command(ctx, 1, "who", "who", "-a")
 	c.command(ctx, 1, "last", "last", "-F", "-w")
 	c.command(ctx, 1, "lsmod", "lsmod")
+	c.files(1, "kernel-taint", "/proc/sys/kernel/tainted")
+	runtime := c.containerRuntime(ctx)
+	containers := c.collectContainersVolatile(ctx, runtime)
 
 	// Phase 2: persistence. What makes something survive a reboot, and
 	// whether the system's own files are still the ones it installed.
@@ -93,11 +98,14 @@ func Collect(ctx context.Context, opts Options) (*Manifest, error) {
 	c.files(2, "group", "/etc/group")
 	c.shadowSummary(2)
 	c.files(2, "sudoers", "/etc/sudoers", "/etc/sudoers.d/*")
+	c.files(2, "sshd-dropin", "/etc/ssh/sshd_config.d/*.conf")
 	c.files(2, "preload", "/etc/ld.so.preload")
 	c.files(2, "cron", "/etc/crontab", "/etc/cron.d/*", "/etc/cron.hourly/*", "/etc/cron.daily/*",
 		"/etc/cron.weekly/*", "/etc/cron.monthly/*", "/var/spool/cron/*", "/var/spool/cron/crontabs/*")
 	c.files(2, "unit", "/etc/systemd/system/*.service", "/etc/systemd/system/*.timer",
 		"/etc/systemd/system/*/*.service", "/etc/systemd/system/*/*.timer", "/etc/rc.local")
+	c.files(2, "user-unit", c.homeGlobs(".config/systemd/user/*.service", ".config/systemd/user/*.timer")...)
+	c.files(2, "profile", append([]string{"/etc/profile.d/*"}, c.homeGlobs(".bashrc", ".profile", ".bash_profile")...)...)
 	c.files(2, "authorized_keys", c.homeGlobs(".ssh/authorized_keys", ".ssh/authorized_keys2")...)
 	c.homeLinks(2)
 	c.command(ctx, 2, "auditctl", "auditctl", "-l")
@@ -124,9 +132,11 @@ func Collect(ctx context.Context, opts Options) (*Manifest, error) {
 	// included, so the bundle holds the bytes and not a reading of them.
 	c.files(3, "auth-log", "/var/log/auth.log*", "/var/log/secure*")
 	c.files(3, "web-log", "/var/log/apache2/*access*.log*", "/var/log/apache2/access.log*",
-		"/var/log/nginx/*access*.log*", "/var/log/httpd/*access*")
+		"/var/log/nginx/*access*.log*", "/var/log/httpd/*access*",
+		"/var/log/caddy/*access*", "/var/log/traefik/*access*")
 	c.files(3, "audit-log", "/var/log/audit/audit.log*")
 	c.files(3, "fail2ban-log", "/var/log/fail2ban.log*")
+	c.collectContainerLogs(ctx, runtime, containers)
 	c.command(ctx, 3, "journal-sshd", "journalctl", "-q", "--no-pager", "-o", "short-iso",
 		"--since", c.since.Format("2006-01-02 15:04:05"), "-t", "sshd", "-t", "sshd-session")
 	c.command(ctx, 3, "journal-boots", "journalctl", "-q", "--no-pager", "--list-boots")
