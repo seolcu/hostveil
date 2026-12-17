@@ -2,6 +2,7 @@ package forensic
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -391,4 +392,34 @@ func (c *Checker) checkRemoteLog(ctx context.Context, env platform.Env) ([]model
 		model.WithHowToFix("Forward at least the authentication log to another machine you control: an rsyslog "+
 			"`*.* @@logs.example:514` line, or systemd-journal-upload to a systemd-journal-remote host."),
 	)}, true
+}
+
+// checkDockerLog reports when Docker's daemon.json disables container logging
+// via "log-driver": "none". Without container logs, `docker logs` and
+// `hostveil triage` have no record of requests or errors inside containers.
+func (c *Checker) checkDockerLog() ([]model.Finding, bool) {
+	raw, ok := c.read("/etc/docker/daemon.json")
+	if !ok {
+		return nil, true
+	}
+	var cfg struct {
+		LogDriver string `json:"log-driver"`
+	}
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		return nil, true
+	}
+	if strings.EqualFold(strings.TrimSpace(cfg.LogDriver), "none") {
+		return []model.Finding{model.NewFinding("forensic.docker-log-disabled",
+			"Docker discards all container logs",
+			model.SeverityLow, model.SourceForensic, model.RemediationManual,
+			model.WithService("docker"),
+			model.WithDescription("/etc/docker/daemon.json sets `log-driver` to `none`, so Docker drops standard output "+
+				"and standard error from every container. If a containerized web app or proxy is compromised, no "+
+				"container log remains to inspect."),
+			model.WithHowToFix("Change `log-driver` in `/etc/docker/daemon.json` to `json-file` (with `max-size` and "+
+				"`max-file` options) or `local`, then restart the Docker daemon during a maintenance window."),
+			model.WithEvidence("log-driver", cfg.LogDriver),
+		)}, true
+	}
+	return nil, true
 }

@@ -22,6 +22,7 @@ func registerForensic(r *Registry) {
 	r.Register("forensic.journald-volatile", buildJournaldPersistent)
 	r.Register("forensic.journald-retention", buildJournaldRetention)
 	r.Register("forensic.service-exec-unaudited", buildServiceExecAudit)
+	r.Register("forensic.audit-identity-unaudited", buildIdentityAudit)
 	r.Register("forensic.logrotate-short", buildLogrotateLonger)
 }
 
@@ -111,9 +112,53 @@ func setINIKey(section, key, value string) func([]byte) ([]byte, error) {
 // These match internal/check/forensic, which names the same file and key in
 // its how-to-fix text, and the key is what hostveil triage searches for.
 const (
-	auditRulesPath = "/etc/audit/rules.d/90-hostveil-service-exec.rules"
-	auditKey       = "hostveil-svc-exec"
+	auditRulesPath         = "/etc/audit/rules.d/90-hostveil-service-exec.rules"
+	auditKey               = "hostveil-svc-exec"
+	identityAuditRulesPath = "/etc/audit/rules.d/91-hostveil-identity.rules"
+	identityAuditKey       = "hostveil-identity"
 )
+
+var identityAuditRules = []string{
+	"-w /etc/passwd -p wa -k " + identityAuditKey,
+	"-w /etc/shadow -p wa -k " + identityAuditKey,
+	"-w /etc/sudoers -p wa -k " + identityAuditKey,
+	"-w /etc/ssh/sshd_config -p wa -k " + identityAuditKey,
+}
+
+func buildIdentityAudit(f model.Finding) (Fix, error) {
+	return Fix{
+		FindingID: f.ID,
+		Label:     "Audit changes to accounts, sudoers, and sshd_config",
+		Kind:      model.RemediationReview,
+		Actions: []Action{{
+			Label: "Write identity watch rules to " + identityAuditRulesPath + " and load them",
+			Benefit: "Writes to /etc/passwd, /etc/shadow, /etc/sudoers, and /etc/ssh/sshd_config are recorded by the " +
+				"kernel with the user and process that made them.",
+			Warning: "These four files change rarely, so audit log volume stays small. Review records with `ausearch -k " +
+				identityAuditKey + " -i`. The rule file is a checkpoint; rolling it back removes the rules and reloads.",
+			Kind:            ActionEdit,
+			Path:            identityAuditRulesPath,
+			CreateIfMissing: true,
+			Transform: func(in []byte) ([]byte, error) {
+				out := string(in)
+				if out == "" {
+					out = "# Written by Hostveil: watch core account, sudo, and SSH configuration files.\n"
+				}
+				if !strings.HasSuffix(out, "\n") {
+					out += "\n"
+				}
+				for _, r := range identityAuditRules {
+					if !strings.Contains(out, r) {
+						out += r + "\n"
+					}
+				}
+				return []byte(out), nil
+			},
+			AfterWrite:   augenrulesLoad,
+			AfterRestore: augenrulesLoad,
+		}},
+	}, nil
+}
 
 var augenrulesLoad = [][]string{{"augenrules", "--load"}}
 

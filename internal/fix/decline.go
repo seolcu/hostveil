@@ -57,10 +57,11 @@ func DeclinedIDs() []string {
 // what the shared sentence had been hiding.
 var declineReasons = map[string]string{
 	// forensic
-	"forensic.auditd-missing": "Installing and enabling a new daemon is a package decision, and auditd's default rules and disk use are yours to accept.",
-	"forensic.time-unsynced":  "Which time server to trust is not written anywhere on this host, and a wrong one moves every timestamp in every log.",
-	"forensic.weblog-no-size": "Every parser of this log (fail2ban filters, log shippers, traffic reports) expects its current format, and Hostveil cannot see which of them read it.",
-	"forensic.no-remote-log":  "Remote logging needs a second machine to receive it, which no change on this one can create.",
+	"forensic.auditd-missing":      "Installing and enabling a new daemon is a package decision, and auditd's default rules and disk use are yours to accept.",
+	"forensic.time-unsynced":       "Which time server to trust is not written anywhere on this host, and a wrong one moves every timestamp in every log.",
+	"forensic.weblog-no-size":      "Every parser of this log (fail2ban filters, log shippers, traffic reports) expects its current format, and Hostveil cannot see which of them read it.",
+	"forensic.no-remote-log":       "Remote logging needs a second machine to receive it, which no change on this one can create.",
+	"forensic.docker-log-disabled": "Changing Docker's log driver requires restarting the Docker daemon, which stops every running container.",
 
 	// backup
 	"backup.none-configured": "Choosing a backup tool, off-host storage destination, and encryption passphrase is an operator decision Hostveil cannot invent.",

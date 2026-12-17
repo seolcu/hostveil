@@ -318,3 +318,35 @@ func TestExecRuleForNeverAndUnfiltered(t *testing.T) {
 		t.Error("auid>=1000 rule does not cover daemon user www-data")
 	}
 }
+
+func TestAuditIdentityAndDockerLogDisabled(t *testing.T) {
+	h := newHost(t)
+	h.write("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\n")
+	h.write("/etc/shadow", "root:*:19000:0:99999:7:::\n")
+	h.write("/etc/sudoers", "root ALL=(ALL:ALL) ALL\n")
+	h.write("/etc/ssh/sshd_config", "Port 22\n")
+	h.r.Script("No rules\n", auditctlListArgv...)
+
+	fs, _ := h.scan()
+	if _, ok := ids(fs)["forensic.audit-identity-unaudited"]; !ok {
+		t.Error("expected forensic.audit-identity-unaudited when identity watches are missing")
+	}
+
+	h.r.Script("-w /etc/passwd -p wa -k id\n-w /etc/shadow -p wa -k id\n-w /etc/sudoers -p wa -k id\n-w /etc/ssh/sshd_config -p wa -k id\n", auditctlListArgv...)
+	fs, _ = h.scan()
+	if _, ok := ids(fs)["forensic.audit-identity-unaudited"]; ok {
+		t.Error("flagged forensic.audit-identity-unaudited despite all four watch rules")
+	}
+
+	h.write("/etc/docker/daemon.json", `{"log-driver": "none"}`)
+	fs, _ = h.scan()
+	if _, ok := ids(fs)["forensic.docker-log-disabled"]; !ok {
+		t.Error("expected forensic.docker-log-disabled when daemon.json sets log-driver=none")
+	}
+
+	h.write("/etc/docker/daemon.json", `{"log-driver": "json-file"}`)
+	fs, _ = h.scan()
+	if _, ok := ids(fs)["forensic.docker-log-disabled"]; ok {
+		t.Error("flagged forensic.docker-log-disabled when log-driver=json-file")
+	}
+}
