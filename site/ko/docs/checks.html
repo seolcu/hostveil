@@ -128,9 +128,9 @@
               </table>
             </div>
             <p>Docker나 Trivy가 없다면 해당 영역은 깔끔하게 건너뛰어지고 점수가 <strong>재정규화</strong>되므로, 실행되지도 않은 스캔에 대해 오해를 살 만큼 완벽한 결과를 받는 일은 없습니다.</p>
-            <p>Hostveil은 이 영역들에서 발견 항목 <strong data-counted="findings.total">200</strong>개를 보고할 수 있고, 그중 <strong data-counted="findings.fixable">182</strong>개에 수정이 붙어 있습니다. <span data-counted="findings.auto">78</span>개는 무인으로 적용하고, <span data-counted="findings.review">104</span>개는 차이를 읽은 뒤에만 적용합니다. 나머지는 판단을 거쳐 <strong>Manual</strong>로 둔 것이고, 하나하나 <code>internal/fix/register.go</code>의 목록에 Hostveil이 손대지 않는 이유와 함께 적혀 있습니다. 유출된 비밀값은 그것을 발급한 쪽에서 바꿔야 하고, 서비스가 무엇을 내놓는지 모른 채 쓴 healthcheck는 멀쩡한 컨테이너를 unhealthy로 만듭니다. 위험하지만 기계적으로 할 수 있는 수정은 Manual로 두지 않습니다. Docker 소켓 마운트를 떼는 수정이 그렇습니다. 이런 수정은 무엇이 망가질 수 있는지 경고를 붙인 Review로 제공하고, 직접 골랐을 때만 적용합니다. 일괄 적용에는 들어가지 않습니다. 모두 <em>판단</em>을 거쳐 Manual로 남긴 것이고, 이유가 빠진 항목이 생기면 테스트가 빌드를 깨뜨립니다. 이 문단의 개수도 레지스트리에서 계산한 값입니다.</p>
+            <p>Hostveil은 이 영역들에서 발견 항목 <strong data-counted="findings.total">202</strong>개를 보고할 수 있고, 그중 <strong data-counted="findings.fixable">183</strong>개에 수정이 붙어 있습니다. <span data-counted="findings.auto">78</span>개는 무인으로 적용하고, <span data-counted="findings.review">105</span>개는 차이를 읽은 뒤에만 적용합니다. 나머지는 판단을 거쳐 <strong>Manual</strong>로 둔 것이고, 하나하나 <code>internal/fix/register.go</code>의 목록에 Hostveil이 손대지 않는 이유와 함께 적혀 있습니다. 유출된 비밀값은 그것을 발급한 쪽에서 바꿔야 하고, 서비스가 무엇을 내놓는지 모른 채 쓴 healthcheck는 멀쩡한 컨테이너를 unhealthy로 만듭니다. 위험하지만 기계적으로 할 수 있는 수정은 Manual로 두지 않습니다. Docker 소켓 마운트를 떼는 수정이 그렇습니다. 이런 수정은 무엇이 망가질 수 있는지 경고를 붙인 Review로 제공하고, 직접 골랐을 때만 적용합니다. 일괄 적용에는 들어가지 않습니다. 모두 <em>판단</em>을 거쳐 Manual로 남긴 것이고, 이유가 빠진 항목이 생기면 테스트가 빌드를 깨뜨립니다. 이 문단의 개수도 레지스트리에서 계산한 값입니다.</p>
             <div class="ledger-bar-group">
-              <p class="ledger-bar-title"><span data-counted="findings.total">200</span>개 발견 항목의 처리 방식</p>
+              <p class="ledger-bar-title"><span data-counted="findings.total">202</span>개 발견 항목의 처리 방식</p>
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Auto</span>
                 <div class="ledger-bar-track"><div class="ledger-bar-fill signal" style="--pct:39%"></div></div>
@@ -139,12 +139,12 @@
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Review</span>
                 <div class="ledger-bar-track"><div class="ledger-bar-fill warning" style="--pct:52%"></div></div>
-                <span class="ledger-bar-value" data-counted="findings.review">104</span>
+                <span class="ledger-bar-value" data-counted="findings.review">105</span>
               </div>
               <div class="ledger-bar">
                 <span class="ledger-bar-label">Manual</span>
                 <div class="ledger-bar-track"><div class="ledger-bar-fill muted" style="--pct:9%"></div></div>
-                <span class="ledger-bar-value" data-counted="findings.manual">18</span>
+                <span class="ledger-bar-value" data-counted="findings.manual">19</span>
               </div>
             </div>
 
@@ -419,13 +419,15 @@
                   <tr><td><code>forensic.logrotate-short</code></td><td>인증 로그나 웹 접근 로그의 logrotate 설정이 90일보다 짧게 보관합니다(회전 수 &times; 주기, 현재 파일 포함)</td><td><span class="sev low">LOW</span></td><td><a href="#fix-forensic.logrotate-short">Review</a></td></tr>
                   <tr><td><code>forensic.auditd-missing</code></td><td>리눅스 감사 데몬이 설치되지 않았거나 실행 중이 아니라서, 어떤 프로그램이 실행됐는지에 대한 커널의 기록이 어디에도 남지 않습니다</td><td><span class="sev low">LOW</span></td><td>Manual</td></tr>
                   <tr><td><code>forensic.service-exec-unaudited</code></td><td>웹 서버가 설치되어 있는데, 그 계정(<code>www-data</code>, <code>apache</code>, <code>nginx</code>, <code>http</code>)이 실행하는 프로그램을 기록하는 감사 규칙이 없습니다. 웹 애플리케이션은 프로그램을 거의 실행하지 않으므로, 정상 호스트에서는 이 규칙이 조용하고 침해된 호스트에서는 웹셸의 첫 명령을 기록합니다</td><td><span class="sev low">LOW</span></td><td><a href="#fix-forensic.service-exec-unaudited">Review</a></td></tr>
+                  <tr><td><code>forensic.audit-identity-unaudited</code></td><td><code>auditd</code>가 실행 중이지만 <code>/etc/passwd</code>, <code>/etc/shadow</code>, <code>/etc/sudoers</code>, <code>/etc/ssh/sshd_config</code> 쓰기를 기록하는 감시 규칙이 없습니다</td><td><span class="sev low">LOW</span></td><td><a href="#fix-forensic.audit-identity-unaudited">Review</a></td></tr>
                   <tr><td><code>forensic.time-unsynced</code></td><td>시계가 시간 서버와 동기화되지 않아, 로그 시각을 서로 맞추거나 다른 곳의 로그와 맞출 수 없습니다</td><td><span class="sev low">LOW</span></td><td>Manual</td></tr>
                   <tr><td><code>forensic.weblog-no-size</code></td><td>Apache나 nginx 접근 로그 형식에 요청 크기(<code>%I</code> / <code>$request_length</code>)가 없어, 요청 본문에 실린 익스플로잇이 같은 페이지로 가는 다른 요청과 똑같아 보입니다</td><td><span class="sev low">LOW</span></td><td>Manual</td></tr>
                   <tr><td><code>forensic.no-remote-log</code></td><td>rsyslog도 systemd-journal-upload도 로그를 다른 기계로 보내지 않아, 여기서 root를 얻은 사람은 그 방법에 대한 기록을 모두 지울 수 있습니다</td><td><span class="sev low">LOW</span></td><td>Manual</td></tr>
+                  <tr><td><code>forensic.docker-log-disabled</code></td><td><code>/etc/docker/daemon.json</code>에서 <code>log-driver</code>가 <code>none</code>으로 설정되어 모든 컨테이너의 표준 출력과 표준 오류를 버립니다</td><td><span class="sev low">LOW</span></td><td>Manual</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>저널과 로그 회전에 대한 세 수정은 드롭인을 쓰거나 회전 수를 늘리고, 필요하면 journald를 재시작합니다. 감사 수정은 <code>/etc/audit/rules.d/</code>에 <code>hostveil-svc-exec</code> 태그를 단 규칙 파일 하나를 쓰고 규칙을 다시 읽습니다. 모두 Review인 이유는 각각 사용자만 판단할 수 있는 비용이 있어서입니다. 디스크 사용량, 그리고 웹 애플리케이션이 실제로 프로그램을 실행한다면 가득 차는 감사 로그입니다. 나머지 넷은 Manual입니다. 설치할 데몬, 고를 시간 서버, 다른 도구가 파싱하는 로그 형식, 로그를 받을 두 번째 기계가 필요하기 때문입니다.</p>
+            <p>저널과 로그 회전 수정은 드롭인을 쓰거나 회전 수를 늘리고, 필요하면 journald를 재시작합니다. 감사 수정은 <code>/etc/audit/rules.d/</code>에 <code>hostveil-svc-exec</code>이나 <code>hostveil-identity</code> 태그를 단 규칙 파일을 쓰고 규칙을 다시 읽습니다. 다섯 항목이 Review인 이유는 각각 사용자만 판단할 수 있는 비용이 있어서입니다. 디스크 사용량, 그리고 웹 애플리케이션이 실제로 프로그램을 실행한다면 가득 차는 감사 로그입니다. 나머지 다섯은 Manual입니다. 설치할 데몬, 고를 시간 서버, 다른 도구가 파싱하는 로그 형식, 로그를 받을 두 번째 기계, Docker 데몬 재시작이 필요하기 때문입니다.</p>
 
             <h2 id="backup">백업 준비도 <code>backup.</code></h2>
             <p>호스트에 Restic, Backrest, Kopia, Borg, Proxmox Backup Client, vzdump, Duplicity 같은 백업 도구나 설정이 있는지, 그리고 백업 저장소 자격 증명 파일 권한이 소유자에게만 제한되어 있는지 확인합니다.</p>
@@ -1826,6 +1828,12 @@
           </dl>
           <h3>포렌식</h3>
           <dl class="fix-actions">
+            <dt id="fix-forensic.audit-identity-unaudited"><code>forensic.audit-identity-unaudited</code> <span class="fix-kind review">Review</span></dt>
+            <dd>
+              <p lang="en">Write identity watch rules to /etc/audit/rules.d/91-hostveil-identity.rules and load them</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Writes to /etc/passwd, /etc/shadow, /etc/sudoers, and /etc/ssh/sshd_config are recorded by the kernel with the user and process that made them.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> These four files change rarely, so audit log volume stays small. Review records with <code>ausearch -k hostveil-identity -i</code>. The rule file is a checkpoint; rolling it back removes the rules and reloads.</p>
+            </dd>
             <dt id="fix-forensic.journald-retention"><code>forensic.journald-retention</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">Set MaxRetentionSec=90day in /etc/systemd/journald.conf.d/90-hostveil-forensic.conf and restart journald</p>

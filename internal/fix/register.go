@@ -297,7 +297,7 @@ package fix
 // finding never reaches it: the checker declares Manual, and the more
 // cautious of the two kinds wins.
 //
-// The forensic-readiness domain declines four. forensic.auditd-missing is
+// The forensic-readiness domain declines five. forensic.auditd-missing is
 // a package to install and a daemon to start, with default rules and disk use
 // the operator has to accept. forensic.time-unsynced needs a time source, and
 // which one to trust is not written anywhere on the host. forensic.weblog-no-size
@@ -305,6 +305,8 @@ package fix
 // log shipper, a traffic report) expects the old one; Hostveil cannot see
 // which of them read it. forensic.no-remote-log needs a second machine to send
 // to, which is not something a fix on this one can create.
+// forensic.docker-log-disabled requires restarting the Docker daemon, which
+// stops every running container.
 //
 // # The kernel-hardening fixes, and why they stopped being declined
 //

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -17,34 +18,64 @@ import (
 
 // cmdTriage collects a read-only evidence bundle and says whether it shows
 // a compromise. `triage verify DIR` re-hashes a bundle; `triage analyze DIR`
-// re-derives its conclusions without touching it.
+// re-derives its conclusions without touching it; `triage diff BASE CURR`
+// compares a current bundle against a baseline bundle offline.
 func cmdTriage(ctx context.Context, args []string) int {
 	if len(args) > 0 && (args[0] == "verify" || args[0] == "analyze") {
 		sub := args[0]
+		fs := flag.NewFlagSet("triage "+sub, flag.ContinueOnError)
+		var asJSON bool
+		fs.BoolVar(&asJSON, "json", false, "output structured JSON")
+		fs.SetOutput(os.Stderr)
+		fs.Usage = func() {
+			fmt.Fprintf(fs.Output(), "usage: hostveil triage %s [--json] <bundle-dir>\n", sub)
+		}
 		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
-			fmt.Printf("usage: hostveil triage %s <bundle-dir>\n", sub)
+			fmt.Printf("usage: hostveil triage %s [--json] <bundle-dir>\n", sub)
 			return 0
 		}
-		if len(args) != 2 || strings.HasPrefix(args[1], "-") {
-			fmt.Fprintf(os.Stderr, "usage: hostveil triage %s <bundle-dir>\n", sub)
+		if err := fs.Parse(args[1:]); err != nil {
+			if err == flag.ErrHelp {
+				return 0
+			}
 			return 2
 		}
-		if sub == "verify" {
-			return triageVerify(args[1])
+		if fs.NArg() != 1 {
+			fs.Usage()
+			return 2
 		}
-		res, m, err := triage.Analyze(args[1])
+		dir := fs.Arg(0)
+		if sub == "verify" {
+			return triageVerify(dir, asJSON)
+		}
+		res, m, err := triage.Analyze(dir)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "hostveil:", err)
 			return 1
+		}
+		if asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(struct {
+				Manifest *triage.Manifest `json:"manifest"`
+				Result   *triage.Result   `json:"result"`
+			}{Manifest: m, Result: res})
+			return 0
 		}
 		fmt.Print(triage.Report(res, m))
 		return 0
 	}
 
+	if len(args) > 0 && args[0] == "diff" {
+		return cmdTriageDiff(args[1:])
+	}
+
 	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
 	var out, since string
+	var asJSON bool
 	fs.StringVar(&out, "out", "", "write the evidence bundle to DIR (default ./hostveil-triage-<host>-<time>); put it on another disk if you can")
 	fs.StringVar(&since, "since", "30d", "how far back to read logs and file changes, e.g. 7d, 90d, 48h")
+	fs.BoolVar(&asJSON, "json", false, "output summary as structured JSON")
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
 	}
@@ -82,6 +113,21 @@ func cmdTriage(ctx context.Context, args []string) int {
 		return 1
 	}
 	c := res.Counts()
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(struct {
+			Bundle       string           `json:"bundle"`
+			ManifestHash string           `json:"manifest_sha256"`
+			Artifacts    int              `json:"artifacts"`
+			Result       *triage.Result   `json:"result"`
+			Manifest     *triage.Manifest `json:"manifest"`
+		}{Bundle: out, ManifestHash: seal, Artifacts: len(m.Artifacts), Result: res, Manifest: m})
+		if c[triage.Compromise] > 0 {
+			return 3
+		}
+		return 0
+	}
 	fmt.Printf("Bundle: %s (%d artifacts)\n", out, len(m.Artifacts))
 	fmt.Printf("Compromise: %d   Suspicious: %d   Attempt: %d   Evidence gaps: %d\n",
 		c[triage.Compromise], c[triage.Suspicious], c[triage.Attempt], len(res.Gaps))
@@ -99,11 +145,67 @@ func cmdTriage(ctx context.Context, args []string) int {
 	return 0
 }
 
-func triageVerify(dir string) int {
+func cmdTriageDiff(args []string) int {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		fmt.Println("usage: hostveil triage diff [--json] <baseline-dir> <current-dir>")
+		return 0
+	}
+	fs := flag.NewFlagSet("triage diff", flag.ContinueOnError)
+	var asJSON bool
+	fs.BoolVar(&asJSON, "json", false, "output structured JSON")
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "usage: hostveil triage diff [--json] <baseline-dir> <current-dir>")
+	}
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 2 {
+		fs.Usage()
+		return 2
+	}
+	res, err := triage.Diff(fs.Arg(0), fs.Arg(1))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hostveil:", err)
+		return 1
+	}
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(res)
+	} else {
+		fmt.Print(triage.DiffReport(res))
+	}
+	if res.Counts()[triage.Compromise] > 0 {
+		return 3
+	}
+	return 0
+}
+
+func triageVerify(dir string, asJSON bool) int {
 	v, err := triage.Verify(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
 		return 1
+	}
+	if asJSON {
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		_ = enc.Encode(struct {
+			OK       bool     `json:"ok"`
+			Checked  int      `json:"checked"`
+			Seal     string   `json:"manifest_sha256"`
+			Mismatch []string `json:"mismatch,omitempty"`
+			Missing  []string `json:"missing,omitempty"`
+			Extra    []string `json:"extra,omitempty"`
+		}{OK: v.OK(), Checked: v.Checked, Seal: v.Seal, Mismatch: v.Mismatch, Missing: v.Missing, Extra: v.Extra})
+		if !v.OK() {
+			return 1
+		}
+		return 0
 	}
 	fmt.Printf("Checked %d files. Manifest SHA-256: %s\n", v.Checked, v.Seal)
 	for _, p := range v.Mismatch {

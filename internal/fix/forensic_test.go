@@ -132,3 +132,26 @@ func TestLogrotateFixPreservesHigherDefaultAndYearlyBlocks(t *testing.T) {
 		t.Errorf("must not shorten monthly block when default_rotate=12:\n%s", got)
 	}
 }
+
+func TestIdentityAuditFixIsIdempotent(t *testing.T) {
+	fx, ok, err := Default().Build(forensicFinding("forensic.audit-identity-unaudited", nil))
+	if err != nil || !ok {
+		t.Fatalf("ok=%v err=%v", ok, err)
+	}
+	out, err := fx.Actions[0].Transform(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"/etc/passwd", "/etc/shadow", "/etc/sudoers", "/etc/ssh/sshd_config"} {
+		if !strings.Contains(string(out), "-w "+want+" -p wa -k hostveil-identity") {
+			t.Errorf("missing watch rule for %s:\n%s", want, out)
+		}
+	}
+	same, err := fx.Actions[0].Transform(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(same) != string(out) {
+		t.Errorf("identity audit fix is not idempotent")
+	}
+}

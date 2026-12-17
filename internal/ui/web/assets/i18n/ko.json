@@ -453,6 +453,11 @@
 "Refuse unauthenticated requests to Kubernetes": "Kubernetes의 인증 없는 요청 거부",
 "Refuses to honor login files (keys, config) with loose ownership or permissions, closing a local tampering vector.": "소유권이나 권한이 느슨한 로그인 파일(키, 설정)을 따르지 않습니다. 로컬에서 파일을 조작하는 경로가 막힙니다.",
 "Remote logging needs a second machine to receive it, which no change on this one can create.": "원격 로그를 받을 두 번째 기계가 있어야 합니다. 이 기계에서 무엇을 바꿔도 그 기계를 만들 수는 없습니다.",
+"Audit changes to accounts, sudoers, and sshd_config": "계정, sudoers, sshd_config 변경 감사",
+"Write identity watch rules to /etc/audit/rules.d/91-hostveil-identity.rules and load them": "/etc/audit/rules.d/91-hostveil-identity.rules에 계정·권한 감시 규칙을 쓰고 불러오기",
+"Writes to /etc/passwd, /etc/shadow, /etc/sudoers, and /etc/ssh/sshd_config are recorded by the kernel with the user and process that made them.": "/etc/passwd, /etc/shadow, /etc/sudoers, /etc/ssh/sshd_config에 대한 쓰기가 변경한 사용자와 프로세스 정보와 함께 커널에 기록됩니다.",
+"These four files change rarely, so audit log volume stays small. Review records with `ausearch -k hostveil-identity -i`. The rule file is a checkpoint; rolling it back removes the rules and reloads.": "이 네 파일은 자주 바뀌지 않아 감사 로그 용량이 적습니다. 기록은 `ausearch -k hostveil-identity -i`로 확인합니다. 규칙 파일에는 체크포인트가 있으며, 되돌리면 규칙을 지우고 다시 불러옵니다.",
+"Changing Docker's log driver requires restarting the Docker daemon, which stops every running container.": "Docker의 로그 드라이버를 바꾸려면 Docker 데몬을 재시작해야 하며, 이때 실행 중인 모든 컨테이너가 멈춥니다.",
 "Remove --api.insecure=true and recreate {svc} now": "--api.insecure=true를 제거하고 {svc}을(를) 지금 다시 만들기",
 "Remove --api.insecure=true; recreate {svc} yourself": "--api.insecure=true 제거. {svc}은(는) 직접 다시 만들기",
 "Remove `apparmor:unconfined` from security_opt": "security_opt에서 `apparmor:unconfined` 제거",
@@ -1077,10 +1082,20 @@
   "description": "방화벽이 없으면 서비스가 0.0.0.0에 연 모든 포트가 호스트가 연결된 모든 네트워크에서 닿습니다. 컨테이너나 서비스가 실수로 노출되었을 때 방화벽이 마지막 방어선입니다.",
   "how_to_fix": "SSH 포트를 먼저 허용한 뒤 기본 수신 거부 정책으로 방화벽을 켜세요. 예: `ufw allow 22/tcp && ufw default deny incoming && ufw enable`."
 },
+"forensic.audit-identity-unaudited": {
+  "title": "계정, sudo, SSH 설정 파일 변경이 감사되지 않음",
+  "description": "auditd가 실행 중이지만 /etc/passwd, /etc/shadow, /etc/sudoers, /etc/ssh/sshd_config 쓰기를 기록하는 감시 규칙이 없습니다. 침입자가 계정을 추가하거나 sudoers 또는 sshd_config를 바꿀 때, 이 규칙이 어느 프로세스와 사용자가 변경했는지 남깁니다.",
+  "how_to_fix": "/etc/audit/rules.d/91-hostveil-identity.rules에 각 경로의 `-w <경로> -p wa -k hostveil-identity` 규칙을 추가하고 `augenrules --load`를 실행하세요."
+},
 "forensic.auditd-missing": {
   "title": "이 호스트에서 어떤 프로그램이 실행되는지 아무것도 기록하지 않음",
   "description": "Linux 감사 데몬이 설치되지 않았거나 실행되지 않아서, 누가 무엇을 실행했는지에 대한 커널의 기록이 어디에도 남지 않습니다. 웹 애플리케이션이 공격당하면 공격자의 첫 명령은 웹 서버 계정으로 실행되는데, 감사 기록이 없으면 공격자가 지우지 않고 남긴 것만 흔적으로 남습니다.",
   "how_to_fix": "auditd를 설치하고 시작한 뒤(`apt-get install auditd` 또는 `dnf install audit`, 그다음 `systemctl enable --now auditd`) Hostveil을 다시 실행하세요. 웹 서버 계정이 실행하는 것을 기록하는 규칙을 제안합니다."
+},
+"forensic.docker-log-disabled": {
+  "title": "Docker가 모든 컨테이너 로그를 버림",
+  "description": "/etc/docker/daemon.json에서 `log-driver`가 `none`으로 설정되어 Docker가 모든 컨테이너의 표준 출력과 표준 오류를 버립니다. 컨테이너로 띄운 웹 앱이나 프록시가 침해되어도 확인할 컨테이너 로그가 남지 않습니다.",
+  "how_to_fix": "/etc/docker/daemon.json의 `log-driver`를 `json-file`(`max-size`, `max-file` 옵션 포함)이나 `local`로 바꾸고 점검 시간에 Docker 데몬을 재시작하세요."
 },
 "forensic.journald-retention": {
   "title": "시스템 저널이 90일이 되기 전에 항목을 지움",

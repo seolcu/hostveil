@@ -274,8 +274,8 @@ renormalized over the ones that ran. A partial scan never comes back with a
 perfect score for the domains it could not see.
 
 <!-- hostveil:counts -->
-Hostveil can report 200 findings across those domains. 182 of them carry a
-fix: Hostveil applies 78 unattended and 104 only after you have read the diff.
+Hostveil can report 202 findings across those domains. 183 of them carry a
+fix: Hostveil applies 78 unattended and 105 only after you have read the diff.
 <!-- /hostveil:counts -->
 
 The remaining findings are Manual or Unavailable. Each Manual one is listed in

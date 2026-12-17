@@ -19,6 +19,22 @@ const AuditRulesPath = "/etc/audit/rules.d/90-hostveil-service-exec.rules"
 // hostveil triage can find them.
 const AuditKey = "hostveil-svc-exec"
 
+// IdentityAuditRulesPath is where the fix writes watch rules for account,
+// sudoers, and SSH daemon configuration files.
+const IdentityAuditRulesPath = "/etc/audit/rules.d/91-hostveil-identity.rules"
+
+// IdentityAuditKey tags records produced by the identity watch rules.
+const IdentityAuditKey = "hostveil-identity"
+
+// identityWatchedPaths are the core identity and privilege files whose
+// modifications should always leave an audit record.
+var identityWatchedPaths = []string{
+	"/etc/passwd",
+	"/etc/shadow",
+	"/etc/sudoers",
+	"/etc/ssh/sshd_config",
+}
+
 var auditdShowArgv = []string{"systemctl", "show", "auditd.service", "--property=LoadState,ActiveState"}
 
 var auditctlListArgv = []string{"auditctl", "-l"}
@@ -92,6 +108,23 @@ func execRuleFor(listing string, u serviceUser) bool {
 	return false
 }
 
+// identityWatchFor reports whether an auditctl -l listing watches path for
+// write or attribute changes (-w <path> -p ...w... or -F path=<path>).
+func identityWatchFor(listing, path string) bool {
+	q := regexp.QuoteMeta(path)
+	watchRe := regexp.MustCompile(`(?:-w\s+|-F\s+path=)` + q + `(?:\s|$)`)
+	permRe := regexp.MustCompile(`(?:-p\s+|-F\s+perm=)\S*[wa]\S*`)
+	for _, line := range strings.Split(listing, "\n") {
+		if auditNeverRule.MatchString(line) {
+			continue
+		}
+		if watchRe.MatchString(line) && permRe.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Checker) checkAudit(ctx context.Context, env platform.Env) ([]model.Finding, bool) {
 	if env.ServiceManager != platform.SMSystemd {
 		return nil, true
@@ -120,18 +153,34 @@ func (c *Checker) checkAudit(ctx context.Context, env platform.Env) ([]model.Fin
 		)}, true
 	}
 
-	users := c.serviceUsers()
-	if len(users) == 0 {
-		return nil, true
-	}
 	listing, err := env.Runner.Run(ctx, auditctlListArgv[0], auditctlListArgv[1:]...)
 	if err != nil {
 		// auditctl needs root; a non-root scan cannot see the rules.
 		return nil, false
 	}
+	listingText := string(listing)
 	var findings []model.Finding
+
+	var missingIdentity []string
+	for _, p := range identityWatchedPaths {
+		if c.exists(p) && !identityWatchFor(listingText, p) {
+			missingIdentity = append(missingIdentity, p)
+		}
+	}
+	if len(missingIdentity) > 0 {
+		findings = append(findings, model.NewFinding("forensic.audit-identity-unaudited",
+			"Changes to account, sudo, or SSH config files are not audited",
+			model.SeverityLow, model.SourceForensic, model.RemediationReview,
+			model.WithDescription("auditd is running, and no watch rule records writes to "+strings.Join(missingIdentity, ", ")+
+				". When an intruder adds an account, edits sudoers, or alters sshd_config, these watches record which process and user made the change."),
+			model.WithHowToFix("Create "+IdentityAuditRulesPath+" with `-w <path> -p wa -k "+IdentityAuditKey+"` for each path and run `augenrules --load`."),
+			model.WithEvidence("unwatched", strings.Join(missingIdentity, ", ")),
+		))
+	}
+
+	users := c.serviceUsers()
 	for _, u := range users {
-		if execRuleFor(string(listing), u) {
+		if execRuleFor(listingText, u) {
 			continue
 		}
 		findings = append(findings, model.NewFinding("forensic.service-exec-unaudited",

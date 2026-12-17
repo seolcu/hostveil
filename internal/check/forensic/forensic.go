@@ -82,6 +82,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	run("logrotate", func() ([]model.Finding, bool) { return c.checkLogrotate() })
 	run("web logs", func() ([]model.Finding, bool) { return c.checkWebLogs() })
 	run("remote logging", func() ([]model.Finding, bool) { return c.checkRemoteLog(ctx, env) })
+	run("docker logging", func() ([]model.Finding, bool) { return c.checkDockerLog() })
 
 	if len(gaps) > 0 {
 		return findings, &check.PartialError{

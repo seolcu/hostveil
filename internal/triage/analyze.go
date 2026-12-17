@@ -198,10 +198,15 @@ func Analyze(dir string) (*Result, *Manifest, error) {
 	an.fail2ban()
 	an.web()
 	an.processes()
+	an.network()
+	an.kernel()
 	an.audit()
 	an.persistence()
+	an.persistenceExtended()
+	an.containers()
 	an.integrity()
 	an.antiForensics()
+	an.timelineBoots()
 	an.gaps()
 
 	sort.SliceStable(an.res.Indicators, func(i, j int) bool {
@@ -549,6 +554,9 @@ func (an *analysis) fail2ban() {
 				continue
 			}
 			j.bans++
+			if !t.IsZero() {
+				an.event(t, "fail2ban", fmt.Sprintf("banned %s in jail %s", m[3], m[1]), a.Path)
+			}
 			e := Evidence{Artifact: a.Path, Line: i + 1, Text: line}
 			if len(ev) < 3 {
 				ev = append(ev, e)
@@ -606,14 +614,23 @@ var (
 type hit struct {
 	ip, method, path string
 	status           int
+	reqSize          int64
 	t                time.Time
 	at               located
 }
 
 func (an *analysis) webHits() []hit {
 	var out []hit
-	for _, a := range an.b.all("web-log") {
+	sources := append(an.b.all("web-log"), an.b.all("container-log")...)
+	for _, a := range sources {
 		for i, l := range lines(an.b.text(a)) {
+			if jh, ok := parseJSONWebHit(l, a, i+1, an.since); ok {
+				if u, err := url.PathUnescape(jh.path); err == nil {
+					jh.path = u
+				}
+				out = append(out, jh)
+				continue
+			}
 			m := accessLine.FindStringSubmatch(l)
 			if m == nil {
 				continue
@@ -627,7 +644,15 @@ func (an *analysis) webHits() []hit {
 			if u, err := url.PathUnescape(p); err == nil {
 				p = u
 			}
-			out = append(out, hit{ip: m[1], method: m[3], path: p, status: st, t: t.UTC(), at: located{a, i + 1, l, t.UTC()}})
+			out = append(out, hit{
+				ip:      m[1],
+				method:  m[3],
+				path:    p,
+				status:  st,
+				reqSize: parseTrailingReqSize(l),
+				t:       t.UTC(),
+				at:      located{a, i + 1, l, t.UTC()},
+			})
 		}
 	}
 	return out
@@ -640,7 +665,7 @@ func (an *analysis) web() {
 	}
 	errs := map[string]int{}
 	exports := map[string][]hit{}
-	var probeHits, uploads []hit
+	var probeHits, uploads, largeReqs []hit
 	for _, h := range hits {
 		if h.status >= 400 && h.status < 500 {
 			errs[h.ip]++
@@ -654,6 +679,9 @@ func (an *analysis) web() {
 		}
 		if ok && h.method == "GET" && exportPath.MatchString(h.path) {
 			exports[h.ip] = append(exports[h.ip], h)
+		}
+		if (h.method == "POST" || h.method == "PUT") && h.reqSize >= 65536 && (ok || h.status >= 500) {
+			largeReqs = append(largeReqs, h)
 		}
 	}
 
@@ -707,6 +735,23 @@ func (an *analysis) web() {
 				"Applications do not keep code there; an uploaded webshell does.", len(uploads)),
 			Count: len(uploads), First: uploads[0].t, Last: uploads[len(uploads)-1].t, Evidence: ev})
 	}
+	if len(largeReqs) > 0 {
+		var ev []Evidence
+		for _, h := range largeReqs {
+			ev = append(ev, Evidence{Artifact: h.at.art.Path, Line: h.at.line, Text: h.at.text})
+			an.event(h.t, "web", fmt.Sprintf("large %s (%d bytes) to %s answered %d from %s", h.method, h.reqSize, h.path, h.status, h.ip), h.at.art.Path)
+		}
+		an.add(Indicator{
+			ID:       "web.large-request",
+			Verdict:  Suspicious,
+			Title:    "Unusually large POST or PUT requests were recorded",
+			Detail:   fmt.Sprintf("%d POST/PUT requests carried 64 KiB or more and returned 2xx or 5xx. File uploads produce these legitimately; exploit payloads and webshell uploads also stand out by request size.", len(largeReqs)),
+			Count:    len(largeReqs),
+			First:    largeReqs[0].t,
+			Last:     largeReqs[len(largeReqs)-1].t,
+			Evidence: ev,
+		})
+	}
 	exportIPs := make([]string, 0, len(exports))
 	for ip := range exports {
 		exportIPs = append(exportIPs, ip)
@@ -749,6 +794,13 @@ func (an *analysis) processes() {
 			if !ok {
 				continue
 			}
+			if strings.HasPrefix(exe, "/memfd:") {
+				an.add(Indicator{ID: "process.memfd-exec", Verdict: Compromise,
+					Title:    "A process is running directly from anonymous memory (memfd)",
+					Detail:   "Process " + pid + " runs " + exe + ". Executing an ELF binary from an anonymous memory file descriptor (memfd_create) leaves no file on disk and is a standard fileless malware technique.",
+					Evidence: []Evidence{{Artifact: a.Path, Line: i + 1, Text: l}}})
+				continue
+			}
 			if scratchPath(exe) || strings.HasSuffix(exe, " (deleted)") {
 				an.add(Indicator{ID: "process.exe-unusual", Verdict: Compromise,
 					Title:    "A program is running from a temporary directory or was deleted after it started",
@@ -781,8 +833,11 @@ var (
 )
 
 func (an *analysis) audit() {
+	cmds := an.auditCommands()
 	var ev []Evidence
 	var first, last time.Time
+	var sampleCmds []string
+	seenCmd := map[string]bool{}
 	n := 0
 	for _, a := range an.b.all("audit-log") {
 		for i, l := range lines(an.b.text(a)) {
@@ -804,18 +859,37 @@ func (an *analysis) audit() {
 				first = t
 			}
 			last = t
-			an.event(t, "audit", fmt.Sprintf("%s executed %s (%s)", who, m[5], m[4]), a.Path)
+			cmdline := ""
+			if idm := auditMsgIDRe.FindStringSubmatch(l); idm != nil {
+				cmdline = cmds[idm[1]]
+			}
+			what := fmt.Sprintf("%s executed %s (%s)", who, m[5], m[4])
+			if cmdline != "" {
+				what = fmt.Sprintf("%s executed %s: %s", who, m[5], cmdline)
+				if !seenCmd[cmdline] && len(sampleCmds) < 5 {
+					seenCmd[cmdline] = true
+					sampleCmds = append(sampleCmds, cmdline)
+				}
+			}
+			an.event(t, "audit", what, a.Path)
 			if len(ev) < 10 {
 				ev = append(ev, Evidence{Artifact: a.Path, Line: i + 1, Text: l})
 			}
 		}
 	}
 	if n > 0 {
+		detail := fmt.Sprintf("The audit log recorded %d programs started by a web server account. Unless your web application is known to run programs, "+
+			"these are commands run through it: the first ones an attacker types after a remote-code-execution bug.", n)
+		if len(sampleCmds) > 0 {
+			detail += " Recorded command lines: " + strings.Join(sampleCmds, "; ") + "."
+		}
 		an.add(Indicator{ID: "audit.webuser-exec", Verdict: Compromise,
-			Title: "The web server's account started programs",
-			Detail: fmt.Sprintf("The audit log recorded %d programs started by a web server account. Unless your web application is known to run programs, "+
-				"these are commands run through it: the first ones an attacker types after a remote-code-execution bug.", n),
-			Count: n, First: first, Last: last, Evidence: ev})
+			Title:    "The web server's account started programs",
+			Detail:   detail,
+			Count:    n,
+			First:    first,
+			Last:     last,
+			Evidence: ev})
 	}
 }
 
@@ -1016,14 +1090,16 @@ func (an *analysis) antiForensics() {
 // readinessGaps maps each forensic-readiness finding to the investigation
 // question it leaves unanswerable.
 var readinessGaps = map[string]string{
-	"forensic.journald-volatile":      "What happened before the last reboot?",
-	"forensic.journald-retention":     "Does the journal reach back 90 days?",
-	"forensic.logrotate-short":        "Do the authentication and web logs reach back 90 days?",
-	"forensic.auditd-missing":         "What programs did the web server's account run?",
-	"forensic.service-exec-unaudited": "What programs did the web server's account run?",
-	"forensic.time-unsynced":          "Can the times in these logs be trusted and lined up with anyone else's?",
-	"forensic.weblog-no-size":         "Did a request carry an unusually large body, as exploit payloads do?",
-	"forensic.no-remote-log":          "If the logs here were edited, is there an untouched copy?",
+	"forensic.journald-volatile":        "What happened before the last reboot?",
+	"forensic.journald-retention":       "Does the journal reach back 90 days?",
+	"forensic.logrotate-short":          "Do the authentication and web logs reach back 90 days?",
+	"forensic.auditd-missing":           "What programs did the web server's account run?",
+	"forensic.service-exec-unaudited":   "What programs did the web server's account run?",
+	"forensic.audit-identity-unaudited": "Who modified accounts, sudo rules, or SSH configuration, and when?",
+	"forensic.time-unsynced":            "Can the times in these logs be trusted and lined up with anyone else's?",
+	"forensic.weblog-no-size":           "Did a request carry an unusually large body, as exploit payloads do?",
+	"forensic.no-remote-log":            "If the logs here were edited, is there an untouched copy?",
+	"forensic.docker-log-disabled":      "What happened inside running containers?",
 }
 
 func (an *analysis) gaps() {
