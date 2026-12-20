@@ -2,6 +2,33 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## [3.41.0](https://github.com/seolcu/hostveil/compare/v3.40.0...v3.41.0) (2026-12-20)
+
+### Features
+
+* **forensic:** expanded the forensic-readiness domain from 8 to 10 checks with
+  identity/SSH audit watch rules (`forensic.audit-identity-unaudited`, reversible
+  Review fix) and Docker log-driver inspection (`forensic.docker-log-disabled`),
+  and extended `hostveil triage` with container-aware collection
+  (`ps`/`inspect`/`diff`/`top`/`logs`), Caddy and Traefik JSON log parsing,
+  offline baseline comparison (`hostveil triage diff`), and `--json` output
+  ([#932](https://github.com/seolcu/hostveil/pull/932)).
+* **triage:** mapped every triage indicator to MITRE ATT&CK for Linux and
+  Containers technique IDs and added cross-artifact attack-chain correlation by
+  source IP, host account, and container name
+  ([#933](https://github.com/seolcu/hostveil/pull/933)).
+* **triage:** added detached Ed25519 bundle signing and verification
+  (`triage keygen`, `--sign-key`, `verify --pub-key`), CASE/UCO 1.3 JSON-LD
+  export (`triage export --format case-uco`), volatile SHA-256 preservation of
+  deleted and `memfd:` executables, cross-view `/sys/module` vs `lsmod` hidden
+  kernel module detection, and `bpftool` syscall-hooking eBPF program inventory
+  ([#934](https://github.com/seolcu/hostveil/pull/934)).
+* **triage:** added RFC 3161 trusted timestamping (`--tsa <url>`, `manifest.tsr`,
+  automatic verification and host clock-skew reporting in `triage verify`) and
+  userland rootkit cross-view detection (`triage.process.hidden-pid` and
+  `triage.process.ld-preload-env`)
+  ([#936](https://github.com/seolcu/hostveil/pull/936)).
+
 ## [3.40.0](https://github.com/seolcu/hostveil/compare/v3.39.3...v3.40.0) (2026-12-05)
 
 ### Features

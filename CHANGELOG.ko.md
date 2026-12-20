@@ -7,6 +7,33 @@
 않았습니다. 없는 기록을 지어내는 것보다 어디서부터 있는지 밝히는 편이
 낫기 때문입니다.
 
+## [3.41.0](https://github.com/seolcu/hostveil/compare/v3.40.0...v3.41.0) (2026-12-20)
+
+### 새 기능
+
+* **forensic:** 포렌식 준비도 점검을 8개에서 10개 항목으로 늘려 주요 계정·SSH
+  파일 감시(`forensic.audit-identity-unaudited`, 가역 Review 수정)와 Docker 로그
+  드라이버 비활성화 점검(`forensic.docker-log-disabled`)을 추가했습니다.
+  `hostveil triage`에 컨테이너 수집(`ps`·`inspect`·`diff`·`top`·`logs`),
+  Caddy·Traefik JSON 로그 분석, 오프라인 기준선 비교(`hostveil triage diff`),
+  `--json` 출력을 더했습니다
+  ([#932](https://github.com/seolcu/hostveil/pull/932)).
+* **triage:** 모든 triage 지표를 MITRE ATT&CK for Linux 및 Containers 기법 ID에
+  매핑하고, 출발지 IP·호스트 계정·컨테이너 이름 단위의 교차 증거 공격 사슬
+  상관분석을 추가했습니다
+  ([#933](https://github.com/seolcu/hostveil/pull/933)).
+* **triage:** Ed25519 분리 서명 및 검증(`triage keygen`, `--sign-key`,
+  `verify --pub-key`), CASE/UCO 1.3 JSON-LD 내보내기(`triage export --format
+  case-uco`), 삭제·`memfd:` 실행 파일의 실시간 SHA-256 보존, `/sys/module`과
+  `lsmod` 교차 관점 은닉 커널 모듈 탐지, `bpftool` 기반 eBPF 후킹 프로그램
+  목록화를 추가했습니다
+  ([#934](https://github.com/seolcu/hostveil/pull/934)).
+* **triage:** RFC 3161 신뢰 시점 확인(`--tsa <url>`, `manifest.tsr`,
+  `triage verify` 자동 검증 및 호스트 시계 오차 보고)과 유저랜드 루트킷 교차
+  관점 탐지(`triage.process.hidden-pid`, `triage.process.ld-preload-env`)를
+  추가했습니다
+  ([#936](https://github.com/seolcu/hostveil/pull/936)).
+
 ## [3.40.0](https://github.com/seolcu/hostveil/compare/v3.39.3...v3.40.0) (2026-12-05)
 
 ### 새 기능
