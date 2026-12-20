@@ -74,10 +74,16 @@ func (an *analysis) network() {
 
 // --- kernel taint ----------------------------------------------------------
 
-// kernel inspects /proc/sys/kernel/tainted for out-of-tree (bit 12) or
-// unsigned (bit 13) kernel modules, which can indicate a loadable kernel
-// module rootkit or unsigned third-party driver.
+// kernel inspects /proc/sys/kernel/tainted, cross-views /sys/module against
+// lsmod for hidden loadable kernel modules, and inspects eBPF programs from
+// bpftool for syscall/kernel hooking probes.
 func (an *analysis) kernel() {
+	an.kernelTaint()
+	an.kernelModuleHidden()
+	an.kernelEBPF()
+}
+
+func (an *analysis) kernelTaint() {
 	a, text, ok := an.b.one("kernel-taint")
 	if !ok {
 		return
@@ -116,6 +122,99 @@ func (an *analysis) kernel() {
 		Verdict:  Suspicious,
 		Title:    "The kernel is tainted by an out-of-tree or unsigned module",
 		Detail:   fmt.Sprintf("/proc/sys/kernel/tainted is %d (%s). DKMS drivers (ZFS, WireGuard, VirtualBox, NVIDIA) set these bits legitimately; kernel rootkits also do. Confirm the modules in lsmod match drivers you installed.", val, strings.Join(reasons, ", ")),
+		Evidence: ev,
+	})
+}
+
+func (an *analysis) kernelModuleHidden() {
+	sysArt, sysText, okSys := an.b.one("sys-modules")
+	_, lmText, okLM := an.b.one("lsmod")
+	if !okSys || !okLM {
+		return
+	}
+	visible := map[string]bool{}
+	for i, l := range lines(lmText) {
+		if i == 0 {
+			continue
+		}
+		f := strings.Fields(l)
+		if len(f) > 0 {
+			visible[strings.ReplaceAll(f[0], "-", "_")] = true
+		}
+	}
+	if len(visible) == 0 {
+		return
+	}
+	var ev []Evidence
+	var hidden []string
+	for i, l := range lines(sysText) {
+		f := strings.Split(l, "\t")
+		if len(f) < 2 || f[1] != "live" {
+			continue
+		}
+		name := strings.ReplaceAll(f[0], "-", "_")
+		if !visible[name] {
+			hidden = append(hidden, f[0])
+			ev = append(ev, Evidence{Artifact: sysArt.Path, Line: i + 1, Text: l})
+		}
+	}
+	if len(hidden) == 0 {
+		return
+	}
+	an.add(Indicator{
+		ID:       "kernel.module-hidden",
+		Verdict:  Compromise,
+		Title:    "A live kernel module in /sys/module is missing from lsmod",
+		Detail:   fmt.Sprintf("Cross-view check found live module(s) %s under /sys/module/*/initstate that do not appear in lsmod (/proc/modules). Loadable kernel module rootkits hide themselves from /proc/modules.", strings.Join(hidden, ", ")),
+		Evidence: ev,
+	})
+}
+
+var hookBPFType = map[string]bool{
+	"kprobe": true, "kretprobe": true, "tracepoint": true,
+	"raw_tracepoint": true, "tracing": true, "lsm": true,
+}
+
+func (an *analysis) kernelEBPF() {
+	a, text, ok := an.b.one("bpftool-prog")
+	if !ok || strings.TrimSpace(text) == "" {
+		return
+	}
+	var progs []struct {
+		ID   int    `json:"id"`
+		Type string `json:"type"`
+		Name string `json:"name"`
+		Tag  string `json:"tag"`
+		UID  int    `json:"uid"`
+	}
+	if err := json.Unmarshal([]byte(text), &progs); err != nil {
+		return
+	}
+	var ev []Evidence
+	for _, p := range progs {
+		if !hookBPFType[p.Type] {
+			continue
+		}
+		name := p.Name
+		if name == "" {
+			name = "(unnamed)"
+		}
+		ev = append(ev, Evidence{
+			Artifact: a.Path,
+			Text:     fmt.Sprintf("id=%d type=%s name=%s tag=%s uid=%d", p.ID, p.Type, name, p.Tag, p.UID),
+		})
+	}
+	if len(ev) == 0 {
+		return
+	}
+	if len(ev) > 10 {
+		ev = ev[:10]
+	}
+	an.add(Indicator{
+		ID:       "kernel.ebpf-suspicious",
+		Verdict:  Suspicious,
+		Title:    "Kernel-hooking eBPF programs are loaded",
+		Detail:   fmt.Sprintf("bpftool reported %d eBPF program(s) of tracing/kprobe/lsm type. Observability agents (Falco, Cilium, bpftrace) use these hooks; eBPF rootkits also attach to syscalls and tracepoints. Verify each loaded program belongs to an installed agent.", len(ev)),
 		Evidence: ev,
 	})
 }

@@ -22,6 +22,8 @@ var mitreTechniques = map[string][]string{
 	"process.webuser-shell":           {"T1505.003", "T1059.004"},
 	"network.reverse-shell":           {"T1059.004", "T1071.001"},
 	"kernel.tainted":                  {"T1014", "T1547.006"},
+	"kernel.module-hidden":            {"T1014"},
+	"kernel.ebpf-suspicious":          {"T1014"},
 	"audit.webuser-exec":              {"T1505.003", "T1059.004"},
 	"persistence.download-and-run":    {"T1053.003", "T1543.002", "T1105"},
 	"persistence.ld-preload":          {"T1574.006"},

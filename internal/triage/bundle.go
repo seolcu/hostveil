@@ -59,6 +59,11 @@ func Run(ctx context.Context, opts Options, env platform.Env) (*Result, *Manifes
 	if err := writeManifest(opts.Out, m); err != nil {
 		return nil, nil, "", err
 	}
+	if opts.SignKey != "" {
+		if _, err := SignBundle(opts.Out, opts.SignKey); err != nil {
+			return nil, nil, "", err
+		}
+	}
 	seal, err := hashFile(filepath.Join(opts.Out, "manifest.json"))
 	return res, m, seal, err
 }
@@ -241,7 +246,7 @@ func Verify(dir string) (VerifyResult, error) {
 		return v, err
 	}
 	v.Seal, _ = hashFile(filepath.Join(b.dir, "manifest.json"))
-	listed := map[string]bool{"manifest.json": true}
+	listed := map[string]bool{"manifest.json": true, SignatureFile: true}
 	for _, a := range b.m.Artifacts {
 		full, err := b.artifactPath(a.Path)
 		if err != nil {
