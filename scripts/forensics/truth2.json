@@ -1,5 +1,5 @@
 {
-  "_comment": "What containers.sh (e7) and workload.sh (e8) leave behind, fixed before the first run. A tool finds an element when a line or indicator it printed after the attack, and did not print on the clean host, contains one of the tokens. Elements no rule was written for are in the list on purpose.",
+  "_comment": "What containers.sh (e7) and workload.sh (e8) leave behind, fixed before the first run. A tool finds an element when a line or indicator it printed after the attack, and did not print on the clean host, contains one of the tokens. Some elements have no rule written for them.",
   "e7": [
     {"id": "C1", "mitre": "T1505.003", "what": "a webshell uploaded into the photo container and run", "tokens": ["photos/uploads/shell.php"]},
     {"id": "C2", "mitre": "T1059.004", "what": "a reverse shell running inside the container as www-data", "tokens": ["/dev/tcp/203.0.113.5", "bash -i"]},

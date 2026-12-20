@@ -352,7 +352,7 @@ on. These checks stand behind it:
   drifts from the code. Every domain table, every finding ID in a screenshot
   and every figure on the measured-results page is checked against the
   program.
-- 5 fuzz targets run nightly, five minutes each, over the config editors and
+- 6 fuzz targets run nightly, five minutes each, over the config editors and
   parsers that rewrite your files.
 - Every pull request runs the real binary through scan, fix, history, rollback
   and rescan inside a seeded Debian container.

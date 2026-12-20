@@ -14,6 +14,19 @@ against tools that already exist, on a throwaway Ubuntu 24.04 web server.
 Needs Vagrant with vagrant-libvirt and the `cloud-image/ubuntu-24.04` box,
 and Go on the host.
 
+`lab.sh` runs the same two experiments and six more on QEMU/KVM alone:
+
+```bash
+./lab.sh images  # download the Ubuntu cloud image and prepare the two disks
+./lab.sh all     # every experiment, each from a fresh copy of its disk, then both scorers
+./lab.sh e7      # or one of them
+```
+
+It needs `qemu-kvm`, `genisoimage`, `podman` (experiment 4), PyYAML
+(experiment 3) and Go. `web` is the disk of experiments 1, 2, 3 and 6.
+`stack.sh` adds nginx, MariaDB, fail2ban and Docker with three containers for
+experiments 5, 7 and 8.
+
 ## Experiment 1
 
 `seed.sh all` plants the traces of six scenarios, eighteen elements in all,
@@ -53,6 +66,23 @@ Manual steps one host can carry out (installing auditd, adding `%I %D` to
 the Apache log format). Each arm gets the S2 + S3 scenarios, is rebooted,
 and is triaged. `score.py` asks ten investigation questions of each bundle
 and counts how many the evidence answers.
+
+## Experiments 3 to 8
+
+| | What runs | Script |
+|---|---|---|
+| 3 | Atomic Red Team's own Linux tests for nineteen persistence and hiding techniques, at a pinned commit, each from the same live snapshot | `atomic.py` |
+| 4 | Triage inside the base images of four distributions, which checks the dpkg, rpm and apk rules | `distros.py` |
+| 5 | A preloaded library that hides a process, memory-only and deleted programs, then four ways to forge the bundle | `tamper.sh` |
+| 6 | Time and memory against web logs of up to a million lines | `scale.py` |
+| 7 | An attack on a container service, with real Docker | `containers.sh` |
+| 8 | A server in use, then the same server broken into over the network | `workload.sh` |
+
+`score2.py` scores them. In 7 and 8 the elements are fixed in `truth2.json`,
+and a tool finds one when a line it printed after the attack, and did not
+print on the clean host, names it. Every alarm on the clean host counts
+against the tool that raised it. Some elements have no Hostveil rule, and
+stay in the table as misses.
 
 ## Measured results
 
