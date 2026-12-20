@@ -139,6 +139,14 @@ func Report(res *Result, m *Manifest) string {
 	}
 	fmt.Fprintf(&b, "| Verdict | Count |\n|---|---|\n| compromise | %d |\n| suspicious | %d |\n| attempt | %d |\n\n", c[Compromise], c[Suspicious], c[Attempt])
 
+	if len(res.Chains) > 0 {
+		b.WriteString("## Correlated attack chains\n\n")
+		for _, ch := range res.Chains {
+			fmt.Fprintf(&b, "- **%s** (`%s` %s): %s\n", ch.MaxVerdict, ch.EntityType, ch.Entity, ch.Summary)
+		}
+		b.WriteString("\n")
+	}
+
 	for _, v := range []Verdict{Compromise, Suspicious, Attempt} {
 		var ins []Indicator
 		for _, in := range res.Indicators {
@@ -151,7 +159,11 @@ func Report(res *Result, m *Manifest) string {
 		}
 		fmt.Fprintf(&b, "## %s\n\n", strings.ToUpper(string(v[:1]))+string(v[1:]))
 		for _, in := range ins {
-			fmt.Fprintf(&b, "### %s (`%s`)\n\n%s\n\n", in.Title, in.ID, in.Detail)
+			mitreTag := ""
+			if len(in.MITRE) > 0 {
+				mitreTag = " [" + strings.Join(in.MITRE, ", ") + "]"
+			}
+			fmt.Fprintf(&b, "### %s (`%s`%s)\n\n%s\n\n", in.Title, in.ID, mitreTag, in.Detail)
 			for _, e := range in.Evidence {
 				loc := e.Artifact
 				if e.Line > 0 {

@@ -208,6 +208,7 @@ func Analyze(dir string) (*Result, *Manifest, error) {
 	an.antiForensics()
 	an.timelineBoots()
 	an.gaps()
+	an.correlate()
 
 	sort.SliceStable(an.res.Indicators, func(i, j int) bool {
 		if an.res.Indicators[i].Verdict.rank() != an.res.Indicators[j].Verdict.rank() {
@@ -237,6 +238,9 @@ func Analyze(dir string) (*Result, *Manifest, error) {
 const IDPrefix = "triage."
 
 func (an *analysis) add(in Indicator) {
+	if len(in.MITRE) == 0 {
+		in.MITRE = LookupMITRE(in.ID)
+	}
 	in.ID = IDPrefix + in.ID
 	if len(in.Evidence) > 10 {
 		in.Evidence = in.Evidence[:10]
