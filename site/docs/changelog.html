@@ -136,6 +136,22 @@
 
             <p>Release archives, checksums, SBOMs and the signed build provenance for each version are on the <a href="https://github.com/seolcu/hostveil/releases">releases page</a>. To upgrade, run <code>hostveil update</code>.</p>
 
+          <h2 id="v3.41.0"><a href="https://github.com/seolcu/hostveil/compare/v3.40.0...v3.41.0">3.41.0</a> <span class="changelog-date">2026-12-20</span></h2>
+          <h3>Features</h3>
+          <ul class="changelog-entries">
+            <li>
+              <p><strong>forensic:</strong> expanded the forensic-readiness domain from 8 to 10 checks with identity/SSH audit watch rules (<code>forensic.audit-identity-unaudited</code>, reversible Review fix) and Docker log-driver inspection (<code>forensic.docker-log-disabled</code>), and extended <code>hostveil triage</code> with container-aware collection (<code>ps</code>/<code>inspect</code>/<code>diff</code>/<code>top</code>/<code>logs</code>), Caddy and Traefik JSON log parsing, offline baseline comparison (<code>hostveil triage diff</code>), and <code>--json</code> output (<a href="https://github.com/seolcu/hostveil/pull/932">#932</a>).</p>
+            </li>
+            <li>
+              <p><strong>triage:</strong> mapped every triage indicator to MITRE ATT&amp;CK for Linux and Containers technique IDs and added cross-artifact attack-chain correlation by source IP, host account, and container name (<a href="https://github.com/seolcu/hostveil/pull/933">#933</a>).</p>
+            </li>
+            <li>
+              <p><strong>triage:</strong> added detached Ed25519 bundle signing and verification (<code>triage keygen</code>, <code>--sign-key</code>, <code>verify --pub-key</code>), CASE/UCO 1.3 JSON-LD export (<code>triage export --format case-uco</code>), volatile SHA-256 preservation of deleted and <code>memfd:</code> executables, cross-view <code>/sys/module</code> vs <code>lsmod</code> hidden kernel module detection, and <code>bpftool</code> syscall-hooking eBPF program inventory (<a href="https://github.com/seolcu/hostveil/pull/934">#934</a>).</p>
+            </li>
+            <li>
+              <p><strong>triage:</strong> added RFC 3161 trusted timestamping (<code>--tsa &lt;url&gt;</code>, <code>manifest.tsr</code>, automatic verification and host clock-skew reporting in <code>triage verify</code>) and userland rootkit cross-view detection (<code>triage.process.hidden-pid</code> and <code>triage.process.ld-preload-env</code>) (<a href="https://github.com/seolcu/hostveil/pull/936">#936</a>).</p>
+            </li>
+          </ul>
           <h2 id="v3.40.0"><a href="https://github.com/seolcu/hostveil/compare/v3.39.3...v3.40.0">3.40.0</a> <span class="changelog-date">2026-12-05</span></h2>
           <h3>Features</h3>
           <ul class="changelog-entries">

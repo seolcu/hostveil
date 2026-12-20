@@ -11,7 +11,7 @@
 
 ### 새 기능
 
-* **forensic:** 포렌식 준비도 점검을 8개에서 10개 항목으로 늘려 핵심 계정·SSH
+* **forensic:** 포렌식 준비도 점검을 8개에서 10개 항목으로 늘려 주요 계정·SSH
   파일 감시(`forensic.audit-identity-unaudited`, 가역 Review 수정)와 Docker 로그
   드라이버 비활성화 점검(`forensic.docker-log-disabled`)을 추가했습니다.
   `hostveil triage`에 컨테이너 수집(`ps`·`inspect`·`diff`·`top`·`logs`),
@@ -19,12 +19,12 @@
   `--json` 출력을 더했습니다
   ([#932](https://github.com/seolcu/hostveil/pull/932)).
 * **triage:** 모든 triage 지표를 MITRE ATT&CK for Linux 및 Containers 기법 ID에
-  매핑하고, 출발지 IP·호스트 계정·컨테이너 이름 단위의 교차 아티팩트 공격 사슬
+  매핑하고, 출발지 IP·호스트 계정·컨테이너 이름 단위의 교차 증거 공격 사슬
   상관분석을 추가했습니다
   ([#933](https://github.com/seolcu/hostveil/pull/933)).
 * **triage:** Ed25519 분리 서명 및 검증(`triage keygen`, `--sign-key`,
   `verify --pub-key`), CASE/UCO 1.3 JSON-LD 내보내기(`triage export --format
-  case-uco`), 삭제·`memfd:` 실행 파일의 휘발성 SHA-256 보존, `/sys/module`과
+  case-uco`), 삭제·`memfd:` 실행 파일의 실시간 SHA-256 보존, `/sys/module`과
   `lsmod` 교차 관점 은닉 커널 모듈 탐지, `bpftool` 기반 eBPF 후킹 프로그램
   목록화를 추가했습니다
   ([#934](https://github.com/seolcu/hostveil/pull/934)).
