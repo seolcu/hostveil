@@ -90,7 +90,11 @@ def scenario(name):
 
 
 def atomic():
-    rows = [r for p in sorted(glob.glob(os.path.join(RES, "e3", "shard-*.json"))) for r in load("e3", os.path.basename(p))]
+    # A redo-*.json holds tests run again by name, and replaces their rows.
+    by = {}
+    for p in sorted(glob.glob(os.path.join(RES, "e3", "shard-*.json"))) + sorted(glob.glob(os.path.join(RES, "e3", "redo-*.json"))):
+        by |= {(r["technique"], r["test"]): r for r in load("e3", os.path.basename(p))}
+    rows = [by[k] for k in sorted(by)]
     if not rows:
         return None
     ran = [r for r in rows if "excluded" not in r]

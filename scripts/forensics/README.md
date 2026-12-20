@@ -86,4 +86,7 @@ stay in the table as misses.
 
 ## Measured results
 
-`measurements/2026-10-25-summary.{json,md}` is the run the report quotes, scored by `score.py` against `truth.json`. The two earlier runs that found the false positives fixed in c7c7f83 are described in that commit.
+`measurements/2026-12-20-summary.{json,md}` holds experiments 1 and 2, and
+`measurements/2026-12-20-summary2.json` experiments 3 to 8, all with v3.41.1.
+`2026-12-20-first-run.json` holds experiments 7 and 8 before the two reporting
+fixes they led to. `measurements/2026-10-25-summary.{json,md}` is the older run, scored by `score.py` against `truth.json`.
