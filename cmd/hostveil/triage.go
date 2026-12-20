@@ -286,7 +286,7 @@ func triageVerify(dir, pubKey string, asJSON bool) int {
 	var tsaOK *bool
 	var tsaInfo *triage.TimestampInfo
 	var tsaErr string
-	if _, err := os.Stat(filepath.Join(dir, triage.TimestampFile)); err == nil {
+	if _, err := os.Stat(filepath.Join(dir, triage.TimestampFile)); err == nil { //nolint:gosec // bundle directory chosen by CLI caller
 		ok := true
 		info, err := triage.VerifyTimestamp(dir)
 		if err != nil {
