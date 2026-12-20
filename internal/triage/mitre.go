@@ -20,6 +20,8 @@ var mitreTechniques = map[string][]string{
 	"process.memfd-exec":              {"T1620"},
 	"process.exe-unusual":             {"T1059.004", "T1070.004"},
 	"process.webuser-shell":           {"T1505.003", "T1059.004"},
+	"process.hidden-pid":              {"T1014"},
+	"process.ld-preload-env":          {"T1574.006"},
 	"network.reverse-shell":           {"T1059.004", "T1071.001"},
 	"kernel.tainted":                  {"T1014", "T1547.006"},
 	"kernel.module-hidden":            {"T1014"},

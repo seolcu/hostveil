@@ -278,6 +278,7 @@ Triage flags:
   --since SPAN    How far back to read logs and file changes (default 30d)
   --sign-key FILE Ed25519 private key PEM to sign manifest.json (writes manifest.sig)
   --pub-key FILE  Ed25519 public key PEM for "triage verify" to check manifest.sig
+  --tsa URL       RFC 3161 TSA URL to timestamp manifest.json (writes manifest.tsr)
 
 TUI and dashboard flags:
   --theme NAME    Color theme: hostveil (default), onedark, gruvbox,
