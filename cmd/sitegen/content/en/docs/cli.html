@@ -51,7 +51,7 @@
             <p>A finding also carries <code>fixed</code> and, once something has been applied in the same run, <code>pending</code>. <code>fixed</code> means Hostveil applied a fix for it; <code>pending</code> means the host has not read that fix yet, so the finding is still charged in the score and still counts toward the exit status. A consumer deciding whether a risk is standing should read <code>fixed &amp;&amp; !pending</code>. <code>fixed</code> alone is also true while the change waits to take effect. Both are omitted when false, and neither survives a fresh scan, because a scan re-derives everything from the checkers.</p>
             <div class="callout">
               <span class="callout-label">Changed in 3.11</span>
-              <p>These fields used to be integers, so every consumer had to keep its own copy of the ordering. Hostveil still <em>reads</em> the integer form, so a scan snapshot written by an older version is not lost, but it only writes names.</p>
+              <p>These fields used to be integers, so every consumer had to keep its own copy of the ordering. Hostveil still <em>reads</em> the integer form, so a scan snapshot written by an older version still loads; new output writes only names.</p>
             </div>
 
             <h3 id="sarif-levels">What SARIF export does with severity</h3>

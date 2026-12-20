@@ -35,7 +35,7 @@
                 </tbody>
               </table>
             </div>
-            <p>파이프를 통해 옵션을 전달하려면 <code>bash -s --</code>를 사용합니다. 예:</p>
+            <p>파이프로 옵션을 전달하려면 <code>bash -s --</code>를 사용합니다. 예:</p>
             <div class="code-block"><pre><code>curl -fsSL https://hostveil.seolcu.com/install.sh | bash -s -- --no-trivy</code></pre></div>
 
             <h2>자동 권한 상승</h2>
@@ -48,7 +48,7 @@
             <p>해당 도구가 없으면 각 영역은 깔끔하게 건너뛰어집니다. 추가 범위를 원한다면 다음을 설치합니다.</p>
             <div class="docs-table-wrap">
               <table>
-                <thead><tr><th>도구</th><th>열어 주는 기능</th><th>참고</th></tr></thead>
+                <thead><tr><th>도구</th><th>추가되는 기능</th><th>참고</th></tr></thead>
                 <tbody>
                   <tr><td><strong>Docker</strong></td><td>Docker / Compose 점검</td><td>Hostveil은 Compose 파일을 읽어 서비스를 점검합니다.</td></tr>
                   <tr><td><strong>Trivy</strong></td><td>이미지·호스트 OS 패키지 CVE 스캔</td><td>있으면 사용되며 Docker 실행 시 컨테이너 이미지를, Docker가 없어도 호스트 OS 패키지를 스캔합니다. 설치 스크립트가 함께 설치할 수 있습니다.</td></tr>
@@ -89,7 +89,7 @@ sudo dnf install ./hostveil-&lt;version&gt;.x86_64.rpm</code></pre></div>
                 </tbody>
               </table>
             </div>
-            <p>두 도메인은 실행됩니다. <strong>SSH</strong>는 <code>/etc/ssh/sshd_config</code>를 읽는데, 이 파일은 원격 로그인이 켜져 있든 아니든 macOS가 싣고 있습니다. 그리고 그 발견 항목들은 OpenSSH 자체에 관한 것입니다. <code>PasswordAuthentication</code>은 Darwin에서도 같은 뜻입니다. <strong>파일 권한</strong>은 아는 파일만 확인하고 나머지는 건너뜁니다. 기본 상태의 macOS에서는 대개 둘 다 깨끗합니다.</p>
+            <p>두 도메인은 실행됩니다. <strong>SSH</strong>는 <code>/etc/ssh/sshd_config</code>를 읽는데, 이 파일은 원격 로그인이 켜져 있든 아니든 macOS가 싣고 있으며, 그 발견 항목들은 OpenSSH 자체에 관한 것입니다. <code>PasswordAuthentication</code>은 Darwin에서도 같은 뜻입니다. <strong>파일 권한</strong>은 아는 파일만 확인하고 나머지는 건너뜁니다. 기본 상태의 macOS에서는 대개 둘 다 깨끗합니다.</p>
             <div class="callout warn">
               <span class="callout-label">macOS에서의 수정은 실제 파일을 씁니다</span>
               <p>SSH 도메인은 읽기 전용 시늉이 아닙니다. Mac에서 <code>hostveil fix ssh.passwordauth</code>를 실행하면 서버에서와 똑같이 <code>/etc/ssh/sshd_config</code>를 백업하고 다시 씁니다. <code>hostveil history</code>에서 되돌리는 것도 똑같습니다. 이건 올바른 동작이고, 노트북에서 실행하기 전에 알아 둘 값어치가 있습니다.</p>

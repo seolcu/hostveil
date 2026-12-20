@@ -1184,7 +1184,7 @@
 },
 "ports.tunnel-exposed": {
   "title": "민감한 서비스가 Cloudflare Tunnel로 Access 인증 없이 공개됨",
-  "description": "Cloudflare Tunnel이 originRequest.access.required 설정 없이 외부 요청을 로컬 데이터 저장소나 관리 패널로 전달합니다. 서비스가 127.0.0.1에만 묶여 있어도 터널을 통해 인터넷에서 닿습니다.",
+  "description": "Cloudflare Tunnel이 originRequest.access.required 설정 없이 외부 요청을 로컬 데이터 저장소나 관리 패널로 전달합니다. 서비스가 127.0.0.1에만 묶여 있어도 터널로 인터넷에서 닿습니다.",
   "how_to_fix": "해당 호스트명에 Cloudflare Access 정책을 켜고 cloudflared 설정에 originRequest.access.required: true와 teamName, audTag를 넣거나, 이 인그레스 규칙을 제거하고 VPN으로 접속하세요."
 },
 "proxmox.enterprise-repo-unsubscribed": {
