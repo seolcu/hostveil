@@ -32,10 +32,10 @@ systemctl reload apache2
 scan > /root/readiness-before.json || true
 jq -r '.findings[] | select(.source == "forensic" or (.id | startswith("forensic."))) | select(.remediation == "auto" or .remediation == "review") | [.id, .service] | @tsv' /root/readiness-before.json |
 while IFS=$'\t' read -r id svc; do
-  args=(fix "$id" --yes)
+  args=(fix --with forensic --yes)
   [[ -n $svc ]] && args+=(--service "$svc")
   echo "applying $id ${svc:+($svc)}"
-  HOSTVEIL_NO_SUDO=1 "$HV" "${args[@]}" || echo "fix_failed $id"
+  HOSTVEIL_NO_SUDO=1 "$HV" "${args[@]}" "$id" || { echo "fix_failed $id"; exit 1; }
 done
 scan > /root/readiness-after.json || true
 echo "readiness_done"

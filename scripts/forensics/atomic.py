@@ -33,6 +33,9 @@ TECHNIQUES = ["T1014", "T1037.004", "T1053.002", "T1053.003", "T1053.006", "T107
 ART, PORT, KEY, MON, OUT = sys.argv[1:6]
 SHARD, SHARDS = (int(x) for x in (sys.argv[6] if len(sys.argv) > 6 else "0/1").split("/"))
 
+# HOSTVEIL_FX_ONLY="T1014-3 T1569.003-1" runs those tests alone.
+CHOSEN = os.environ.get("HOSTVEIL_FX_ONLY", "").split()
+
 
 def vm(script, timeout=600):
     cmd = ["ssh", "-i", KEY, "-p", PORT, "-o", "StrictHostKeyChecking=no", "-o", "UserKnownHostsFile=/dev/null",
@@ -129,10 +132,10 @@ def main():
         row = {"technique": tech, "test": n, "name": test["name"], "guid": test["auto_generated_guid"]}
         why = skip(test)
         if why:
-            if SHARD == 0:
+            if SHARD == 0 and not CHOSEN:
                 rows.append(row | {"excluded": why})
             continue
-        if k % SHARDS != SHARD:
+        if k % SHARDS != SHARD or (CHOSEN and f"{tech}-{n}" not in CHOSEN):
             continue
         monitor("loadvm clean")
         vm("systemctl restart systemd-timesyncd; hwclock -s 2>/dev/null; true")
@@ -150,7 +153,10 @@ def main():
             # Detached, so a process the test leaves running stays.
             rc, out = vm(f"cd /root; export HOME=/root; timeout 60 {shell} -c {shlex.quote(command)} </dev/null >/root/art.log 2>&1; rc=$?; tail -c 400 /root/art.log; exit $rc", 90)
             row["exit"], row["output"] = rc, out[-400:]
-            if rc != 0:
+            # Several tests end with `systemctl status`, which exits 3 for a
+            # unit that has run and finished or is waiting to restart.
+            status = rc == 3 and "code=exited, status=0/SUCCESS" in out
+            if rc != 0 and not status:
                 row["excluded"] = "the test itself failed"
         if "excluded" not in row:
             time.sleep(2)

@@ -139,7 +139,7 @@ e3_shard() { # I
   tar -C "$CACHE/art" -c atomics | vm "sudo mkdir -p /opt/art && sudo tar -x --no-same-owner -C /opt/art"
   # What the tests' own prerequisite steps would otherwise install each time.
   vm "sudo DEBIAN_FRONTEND=noninteractive sh -c 'apt-get update -q && apt-get install -y -q gcc make at linux-headers-\$(uname -r)' >/dev/null 2>&1; $baseline; sudo mkdir -p /var/lib/lynis"
-  python3 atomic.py "$CACHE/art" "$PORT" "$KEY" "$RUN/monitor" "results/e3/shard-$1.json" "$1/$SHARDS"
+  python3 atomic.py "$CACHE/art" "$PORT" "$KEY" "$RUN/monitor" "results/e3/${HOSTVEIL_FX_ONLY:+redo-}shard-$1.json" "$1/$SHARDS"
   down
 }
 
