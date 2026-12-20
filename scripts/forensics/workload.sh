@@ -2,6 +2,7 @@
 # Experiment 8: a server in use, then the same server broken into. Every log
 # line is written by the service itself, from a request or login that took
 # place. Run as root on the "stack" image. truth2.json lists what it leaves.
+# shellcheck disable=SC2016 # the dollar signs belong to PHP
 set -Eeuo pipefail
 R=/root/results/e8; mkdir -p "$R"
 ME=$(ip -4 -o addr show scope global | awk '$2 ~ /^en/ {print $4; exit}' | cut -d/ -f1)

@@ -2,6 +2,7 @@
 # Add what a self-hosted server usually runs to the "web" testbed: nginx in
 # front of Apache, fail2ban, a backup job, MariaDB, and Docker with three
 # containers. Experiments 5, 7 and 8 start here.
+# shellcheck disable=SC2016 # the dollar signs belong to PHP
 set -Eeuo pipefail
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q

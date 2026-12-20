@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Experiment 7: an attack on a containerised service, with real Docker.
 # Run as root on the "stack" image. truth2.json lists what it leaves.
+# shellcheck disable=SC2016 # the dollar signs belong to PHP
 set -Eeuo pipefail
 for _ in $(seq 60); do [[ $(docker ps -q | wc -l) -eq 3 ]] && break; sleep 1; done
 ip addr add 203.0.113.77/32 dev lo; ip addr add 203.0.113.5/32 dev lo; ip addr add 198.51.100.20/32 dev lo

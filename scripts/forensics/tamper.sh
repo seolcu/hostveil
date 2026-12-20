@@ -45,6 +45,7 @@ setsid python3 -c 'import os
 fd = os.memfd_create("fx"); os.write(fd, open("/bin/sleep","rb").read()); os.execv(f"/proc/self/fd/{fd}", ["fxmem", "3600"])' </dev/null >/dev/null 2>&1 &
 sleep 3; rm -f /opt/fxdeleted
 echo /usr/local/lib/fx/libfx.so > /etc/ld.so.preload
+# shellcheck disable=SC2009 # ps is what is being tested
 ps -e -o comm= | grep -c fxhidden > "$O/ps-sees-hidden" || true
 pgrep -x sleep >/dev/null || true
 sha256sum /bin/sleep | cut -d' ' -f1 > "$O/sleep.sha256"
