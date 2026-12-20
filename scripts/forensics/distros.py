@@ -21,7 +21,7 @@ for name, image, pkg in IMAGES:
     d = json.loads(body)
     rows.append({"distro": name, "image": image, "package_manager": pkg, "seconds": round(float(b) - float(a), 2),
                  "artifacts": d["artifacts"], "bundle_kib": int(kib), "verify_ok": verify == "0",
-                 **{v: [i["id"] for i in d["result"]["indicators"] if i["verdict"] == v] for v in ("compromise", "suspicious", "attempt")}})
+                 **{v: [i["id"] for i in d["result"]["indicators"] or [] if i["verdict"] == v] for v in ("compromise", "suspicious", "attempt")}})
 os.makedirs(f"{HERE}/results/e4", exist_ok=True)
 with open(f"{HERE}/results/e4/distros.json", "w") as f:
     json.dump(rows, f, indent=2, ensure_ascii=False)
