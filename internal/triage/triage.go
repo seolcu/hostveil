@@ -70,6 +70,7 @@ type Indicator struct {
 	Verdict  Verdict    `json:"verdict"`
 	Title    string     `json:"title"`
 	Detail   string     `json:"detail"`
+	MITRE    []string   `json:"mitre,omitempty"`
 	Count    int        `json:"count,omitempty"`
 	First    time.Time  `json:"first,omitempty"`
 	Last     time.Time  `json:"last,omitempty"`
@@ -124,9 +125,10 @@ type Manifest struct {
 
 // Result is everything one analysis concluded.
 type Result struct {
-	Indicators []Indicator `json:"indicators"`
-	Gaps       []Gap       `json:"gaps"`
-	Timeline   []Event     `json:"-"`
+	Indicators []Indicator   `json:"indicators"`
+	Chains     []AttackChain `json:"chains,omitempty"`
+	Gaps       []Gap         `json:"gaps"`
+	Timeline   []Event       `json:"-"`
 }
 
 // Counts returns how many indicators carry each verdict.
