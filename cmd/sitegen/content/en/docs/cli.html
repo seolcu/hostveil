@@ -131,6 +131,7 @@ hostveil triage export [--format case-uco] [--out &lt;file&gt;] &lt;bundle-dir&g
                   <tr><td><code>--since SPAN</code></td><td><code>30d</code></td><td>How far back to read logs and file changes: <code>7d</code>, <code>2w</code>, <code>48h</code>.</td></tr>
                   <tr><td><code>--sign-key FILE</code></td><td>none</td><td>Ed25519 private key PEM used to sign <code>manifest.json</code> into <code>manifest.sig</code>.</td></tr>
                   <tr><td><code>--pub-key FILE</code></td><td>none</td><td>Ed25519 public key PEM passed to <code>triage verify</code> to verify <code>manifest.sig</code>.</td></tr>
+                  <tr><td><code>--tsa URL</code></td><td>none</td><td>RFC 3161 Time Stamping Authority URL used to obtain a trusted timestamp (<code>manifest.tsr</code>) over <code>manifest.json</code>.</td></tr>
                   <tr><td><code>--json</code></td><td><code>false</code></td><td>Output structured JSON instead of human-readable text.</td></tr>
                 </tbody>
               </table>

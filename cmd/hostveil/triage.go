@@ -92,11 +92,12 @@ func cmdTriage(ctx context.Context, args []string) int {
 	}
 
 	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
-	var out, since, signKey string
+	var out, since, signKey, tsaURL string
 	var asJSON bool
 	fs.StringVar(&out, "out", "", "write the evidence bundle to DIR (default ./hostveil-triage-<host>-<time>); put it on another disk if you can")
 	fs.StringVar(&since, "since", "30d", "how far back to read logs and file changes, e.g. 7d, 90d, 48h")
 	fs.StringVar(&signKey, "sign-key", "", "Ed25519 private key PEM to sign manifest.json (writes manifest.sig)")
+	fs.StringVar(&tsaURL, "tsa", "", "RFC 3161 Time Stamping Authority URL to timestamp manifest.json (writes manifest.tsr)")
 	fs.BoolVar(&asJSON, "json", false, "output summary as structured JSON")
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
@@ -128,7 +129,7 @@ func cmdTriage(ctx context.Context, args []string) int {
 	fmt.Fprintln(os.Stderr, "Collecting evidence (read-only)… this reads every installed file once and can take a few minutes.")
 	res, m, seal, err := triage.Run(ctx, triage.Options{
 		Out: out, Since: window, Root: "/", Version: version, Exe: exe,
-		SignKey: signKey, Now: time.Now,
+		SignKey: signKey, TSAURL: tsaURL, Now: time.Now,
 	}, env)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
@@ -282,20 +283,37 @@ func triageVerify(dir, pubKey string, asJSON bool) int {
 		}
 		sigOK = &ok
 	}
-	overallOK := v.OK() && (sigOK == nil || *sigOK)
+	var tsaOK *bool
+	var tsaInfo *triage.TimestampInfo
+	var tsaErr string
+	if _, err := os.Stat(filepath.Join(dir, triage.TimestampFile)); err == nil { //nolint:gosec // bundle directory chosen by CLI caller
+		ok := true
+		info, err := triage.VerifyTimestamp(dir)
+		if err != nil {
+			ok = false
+			tsaErr = err.Error()
+		} else {
+			tsaInfo = info
+		}
+		tsaOK = &ok
+	}
+	overallOK := v.OK() && (sigOK == nil || *sigOK) && (tsaOK == nil || *tsaOK)
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(struct {
-			OK             bool     `json:"ok"`
-			Checked        int      `json:"checked"`
-			Seal           string   `json:"manifest_sha256"`
-			SignatureOK    *bool    `json:"signature_ok,omitempty"`
-			SignatureError string   `json:"signature_error,omitempty"`
-			Mismatch       []string `json:"mismatch,omitempty"`
-			Missing        []string `json:"missing,omitempty"`
-			Extra          []string `json:"extra,omitempty"`
-		}{OK: overallOK, Checked: v.Checked, Seal: v.Seal, SignatureOK: sigOK, SignatureError: sigErr, Mismatch: v.Mismatch, Missing: v.Missing, Extra: v.Extra})
+			OK             bool                  `json:"ok"`
+			Checked        int                   `json:"checked"`
+			Seal           string                `json:"manifest_sha256"`
+			SignatureOK    *bool                 `json:"signature_ok,omitempty"`
+			SignatureError string                `json:"signature_error,omitempty"`
+			TSAOK          *bool                 `json:"tsa_ok,omitempty"`
+			TSAInfo        *triage.TimestampInfo `json:"tsa_info,omitempty"`
+			TSAError       string                `json:"tsa_error,omitempty"`
+			Mismatch       []string              `json:"mismatch,omitempty"`
+			Missing        []string              `json:"missing,omitempty"`
+			Extra          []string              `json:"extra,omitempty"`
+		}{OK: overallOK, Checked: v.Checked, Seal: v.Seal, SignatureOK: sigOK, SignatureError: sigErr, TSAOK: tsaOK, TSAInfo: tsaInfo, TSAError: tsaErr, Mismatch: v.Mismatch, Missing: v.Missing, Extra: v.Extra})
 		if !overallOK {
 			return 1
 		}
@@ -316,6 +334,13 @@ func triageVerify(dir, pubKey string, asJSON bool) int {
 			fmt.Println("Ed25519 signature verified against " + pubKey)
 		} else {
 			fmt.Println("SIGNATURE FAILED: " + sigErr)
+		}
+	}
+	if tsaOK != nil {
+		if *tsaOK {
+			fmt.Printf("RFC 3161 timestamp verified: genTime=%s (host clock skew %.2fs)\n", tsaInfo.GenTimeUTC.Format(time.RFC3339), tsaInfo.ClockSkewSec)
+		} else {
+			fmt.Println("TIMESTAMP FAILED: " + tsaErr)
 		}
 	}
 	if !overallOK {

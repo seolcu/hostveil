@@ -13,6 +13,78 @@ import (
 	"time"
 )
 
+// --- userland rootkit cross-view & LD_PRELOAD env --------------------------
+
+// userlandRootkit checks two userland hiding/injection signals:
+//  1. proc-pids (age >= 2s from direct /proc enumeration) missing from ps output
+//     (typical of LD_PRELOAD readdir hooks such as libprocesshider).
+//  2. LD_PRELOAD= set inside any running process's /proc/<pid>/environ.
+func (an *analysis) userlandRootkit() {
+	if pa, pText, okP := an.b.one("proc-pids"); okP {
+		if _, psText, okPS := an.b.one("ps"); okPS {
+			psPIDs := map[string]bool{}
+			for _, l := range lines(psText) {
+				f := strings.Fields(l)
+				if len(f) > 0 {
+					psPIDs[f[0]] = true
+				}
+			}
+			if len(psPIDs) > 0 {
+				var ev []Evidence
+				var hidden []string
+				for i, l := range lines(pText) {
+					f := strings.Split(l, "\t")
+					if len(f) < 3 {
+						continue
+					}
+					pid, exe := f[0], f[2]
+					if !psPIDs[pid] {
+						hidden = append(hidden, pid+"("+exe+")")
+						ev = append(ev, Evidence{Artifact: pa.Path, Line: i + 1, Text: l})
+					}
+				}
+				if len(hidden) > 0 {
+					if len(ev) > 10 {
+						ev = ev[:10]
+					}
+					an.add(Indicator{
+						ID:       "process.hidden-pid",
+						Verdict:  Compromise,
+						Title:    "A running process in /proc is hidden from ps",
+						Detail:   fmt.Sprintf("Cross-view check found long-lived process(es) %s in /proc that do not appear in ps output. Userland rootkits using LD_PRELOAD readdir hooks hide processes from ps.", strings.Join(hidden, ", ")),
+						Evidence: ev,
+					})
+				}
+			}
+		}
+	}
+
+	if la, lText, ok := an.b.one("proc-ld-preload"); ok {
+		var ev []Evidence
+		var libs []string
+		for i, l := range lines(lText) {
+			f := strings.SplitN(l, "\t", 2)
+			if len(f) < 2 || strings.TrimSpace(f[1]) == "" {
+				continue
+			}
+			libs = append(libs, fmt.Sprintf("pid %s -> %s", f[0], f[1]))
+			ev = append(ev, Evidence{Artifact: la.Path, Line: i + 1, Text: l})
+		}
+		if len(ev) > 0 {
+			if len(ev) > 10 {
+				ev = ev[:10]
+			}
+			an.add(Indicator{
+				ID:       "process.ld-preload-env",
+				Verdict:  Compromise,
+				Title:    "A running process has LD_PRELOAD injected in its environment",
+				Detail:   fmt.Sprintf("Found LD_PRELOAD in /proc/<pid>/environ for %s. Attackers inject shared libraries via LD_PRELOAD to hook syscalls, steal credentials, or hide processes.", strings.Join(libs, "; ")),
+				Evidence: ev,
+			})
+		}
+	}
+}
+
 // --- network (reverse shells) ----------------------------------------------
 
 var (

@@ -198,6 +198,7 @@ func Analyze(dir string) (*Result, *Manifest, error) {
 	an.fail2ban()
 	an.web()
 	an.processes()
+	an.userlandRootkit()
 	an.network()
 	an.kernel()
 	an.audit()

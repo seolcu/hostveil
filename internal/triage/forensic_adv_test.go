@@ -1,7 +1,14 @@
 package triage
 
 import (
+	"context"
+	"crypto/x509/pkix"
+	"encoding/asn1"
 	"encoding/json"
+	"io"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -180,6 +187,124 @@ func TestKernelCrossViewAndEBPF(t *testing.T) {
 	if !gotBPF {
 		t.Error("did not detect kprobe eBPF program")
 	}
+}
+
+func TestUserlandRootkitCrossViewAndLDPreload(t *testing.T) {
+	dir := t.TempDir()
+	fakeBundle(t, dir, map[string]string{
+		"artifacts/0001-ps.txt":              "  1   0 root 100 /sbin/init\n 42   1 root  50 /usr/sbin/sshd\n",
+		"artifacts/0002-proc-pids.tsv":       "1\t100\t/sbin/init\n42\t50\t/usr/sbin/sshd\n999\t30\t/tmp/.hidden_miner\n",
+		"artifacts/0003-proc-ld-preload.tsv": "999\t/tmp/libprocesshider.so\n",
+	}, []Artifact{
+		{Name: "ps", Path: "artifacts/0001-ps.txt", Phase: 1, Kind: "command"},
+		{Name: "proc-pids", Path: "artifacts/0002-proc-pids.tsv", Phase: 1, Kind: "procfs"},
+		{Name: "proc-ld-preload", Path: "artifacts/0003-proc-ld-preload.tsv", Phase: 1, Kind: "procfs"},
+	})
+	res, _, err := Analyze(dir)
+	if err != nil {
+		t.Fatalf("Analyze: %v", err)
+	}
+	var gotHidden, gotPreload bool
+	for _, in := range res.Indicators {
+		switch in.ID {
+		case "triage.process.hidden-pid":
+			gotHidden = true
+			if in.Verdict != Compromise {
+				t.Errorf("expected Compromise for hidden-pid, got %s", in.Verdict)
+			}
+		case "triage.process.ld-preload-env":
+			gotPreload = true
+			if in.Verdict != Compromise {
+				t.Errorf("expected Compromise for ld-preload-env, got %s", in.Verdict)
+			}
+		}
+	}
+	if !gotHidden {
+		t.Error("did not detect hidden PID via /proc vs ps cross-view")
+	}
+	if !gotPreload {
+		t.Error("did not detect LD_PRELOAD in /proc/<pid>/environ")
+	}
+}
+
+func TestRFC3161TimestampRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	fakeBundle(t, dir, map[string]string{
+		"artifacts/0001-uname.txt": "Linux testhost 6.8.0\n",
+	}, []Artifact{
+		{Name: "uname", Path: "artifacts/0001-uname.txt", Phase: 1, Kind: "command"},
+	})
+
+	genTime := time.Now().UTC().Truncate(time.Second)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		var req tsaTimeStampReq
+		if _, err := asn1.Unmarshal(body, &req); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		tst := rfc3161TSTInfo{
+			Version:        1,
+			Policy:         asn1.ObjectIdentifier{1, 2, 3, 4},
+			MessageImprint: req.MessageImprint,
+			SerialNumber:   big.NewInt(12345),
+			GenTime:        genTime,
+		}
+		tstBytes, _ := asn1.Marshal(tst)
+		sd := cmsSignedData{
+			Version: 3,
+			DigestAlgorithms: asn1.RawValue{
+				Class:      asn1.ClassUniversal,
+				Tag:        asn1.TagSet,
+				IsCompound: true,
+			},
+			EncapContentInfo: cmsEncapContentInfo{
+				ContentType: oidTSTInfo,
+				Content:     tstBytes,
+			},
+		}
+		sdBytes, _ := asn1.Marshal(sd)
+		ci := cmsContentInfo{
+			ContentType: oidSignedData,
+			Content: asn1.RawValue{
+				Class:      asn1.ClassContextSpecific,
+				Tag:        0,
+				IsCompound: true,
+				Bytes:      sdBytes,
+			},
+		}
+		ciBytes, _ := asn1.Marshal(ci)
+		resp := tsaTimeStampResp{
+			Status: tsaPKIStatusInfo{Status: 0},
+			TimeStampToken: asn1.RawValue{
+				FullBytes: ciBytes,
+			},
+		}
+		out, _ := asn1.Marshal(resp)
+		w.Header().Set("Content-Type", "application/timestamp-reply")
+		_, _ = w.Write(out)
+	}))
+	defer srv.Close()
+
+	info, err := TimestampBundle(context.Background(), dir, srv.URL)
+	if err != nil {
+		t.Fatalf("TimestampBundle: %v", err)
+	}
+	if info.SerialNumber != "12345" || !info.GenTimeUTC.Equal(genTime) {
+		t.Fatalf("unexpected TSA info: %+v", info)
+	}
+	// Verify must not flag manifest.tsr as EXTRA.
+	if v, err := Verify(dir); err != nil || !v.OK() {
+		t.Fatalf("Verify failed with manifest.tsr: ok=%v extra=%v err=%v", v.OK(), v.Extra, err)
+	}
+	// Tampering manifest.json must break VerifyTimestamp.
+	mp := filepath.Join(dir, "manifest.json")
+	_ = os.Chmod(mp, 0o600)
+	_ = os.WriteFile(mp, []byte(`{"forged":true}`), 0o400)
+	if _, err := VerifyTimestamp(dir); err == nil {
+		t.Fatal("expected VerifyTimestamp to fail after manifest.json tampering")
+	}
+	_ = pkix.AlgorithmIdentifier{}
 }
 
 func fakeBundle(t *testing.T, dir string, files map[string]string, arts []Artifact) *Manifest {

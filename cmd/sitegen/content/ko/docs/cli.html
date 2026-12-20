@@ -131,6 +131,7 @@ hostveil triage export [--format case-uco] [--out &lt;file&gt;] &lt;bundle-dir&g
                   <tr><td><code>--since SPAN</code></td><td><code>30d</code></td><td>로그와 파일 변경을 얼마나 거슬러 읽을지 정합니다. <code>7d</code>, <code>2w</code>, <code>48h</code> 같은 형식입니다.</td></tr>
                   <tr><td><code>--sign-key FILE</code></td><td>없음</td><td><code>manifest.json</code>을 서명해 <code>manifest.sig</code>를 생성할 Ed25519 개인키 PEM 경로입니다.</td></tr>
                   <tr><td><code>--pub-key FILE</code></td><td>없음</td><td><code>triage verify</code>에서 <code>manifest.sig</code>를 검증할 Ed25519 공개키 PEM 경로입니다.</td></tr>
+                  <tr><td><code>--tsa URL</code></td><td>없음</td><td><code>manifest.json</code>에 대한 RFC 3161 신뢰 시점 확인 토큰(<code>manifest.tsr</code>)을 발급받을 TSA 주소입니다.</td></tr>
                   <tr><td><code>--json</code></td><td><code>false</code></td><td>사람이 읽는 출력 대신 구조화된 JSON을 출력합니다.</td></tr>
                 </tbody>
               </table>

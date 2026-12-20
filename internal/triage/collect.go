@@ -33,6 +33,10 @@ type Options struct {
 	// SignKey is an optional Ed25519 PKCS#8 private key PEM path. When set,
 	// Run signs manifest.json and writes manifest.sig beside it.
 	SignKey string
+	// TSAURL is an optional RFC 3161 Time Stamping Authority endpoint URL.
+	// When set, Run requests a trusted timestamp over manifest.json and
+	// writes manifest.tsr beside it.
+	TSAURL string
 }
 
 // maxFileCopy bounds one copied file. A log larger than this is recorded
@@ -85,6 +89,7 @@ func Collect(ctx context.Context, opts Options) (*Manifest, error) {
 	c.command(ctx, 1, "uname", "uname", "-a")
 	c.command(ctx, 1, "ps", "ps", "-eo", "pid=,ppid=,user:32=,etimes=,args=")
 	c.procExe(1)
+	c.procLDPreload(1)
 	c.command(ctx, 1, "ss", "ss", "-tunapH")
 	c.command(ctx, 1, "ip-addr", "ip", "-br", "addr")
 	c.command(ctx, 1, "ip-route", "ip", "route")
@@ -244,6 +249,9 @@ func (c *collector) procExe(phase int) {
 	}
 	var b strings.Builder
 	var deleted strings.Builder
+	var pidAges strings.Builder
+	now := c.opts.Now()
+	selfPID := strconv.Itoa(os.Getpid())
 	for _, e := range entries {
 		if _, err := strconv.Atoi(e.Name()); err != nil {
 			continue
@@ -254,6 +262,14 @@ func (c *collector) procExe(phase int) {
 			continue // kernel threads have no exe
 		}
 		fmt.Fprintf(&b, "%s\t%s\n", e.Name(), target)
+		if e.Name() != selfPID {
+			if st, err := os.Stat(c.host("/proc/" + e.Name())); err == nil {
+				ageSec := int64(now.Sub(st.ModTime()).Seconds())
+				if ageSec >= 2 {
+					fmt.Fprintf(&pidAges, "%s\t%d\t%s\n", e.Name(), ageSec, target)
+				}
+			}
+		}
 		if strings.HasSuffix(target, " (deleted)") || strings.HasPrefix(target, "memfd:") || strings.HasPrefix(target, "/memfd:") {
 			if sum, sz, err := hashFileLimited(exePath, 64<<20); err == nil {
 				fmt.Fprintf(&deleted, "%s\t%s\t%d\t%s\n", e.Name(), target, sz, sum)
@@ -261,10 +277,51 @@ func (c *collector) procExe(phase int) {
 		}
 	}
 	c.record(a, []byte(b.String()))
+	if pidAges.Len() > 0 {
+		pa := Artifact{Name: "proc-pids", Path: c.next("proc-pids", "tsv"), Phase: phase, Kind: "procfs", Source: "/proc/* (age>=2s)"}
+		c.record(pa, []byte(pidAges.String()))
+	}
 	if deleted.Len() > 0 {
 		da := Artifact{Name: "proc-deleted-exe", Path: c.next("proc-deleted-exe", "tsv"), Phase: phase, Kind: "procfs", Source: "/proc/*/exe (deleted|memfd sha256)"}
 		c.record(da, []byte(deleted.String()))
 	}
+}
+
+// procLDPreload scans /proc/<pid>/environ strictly for LD_PRELOAD= entries.
+// No other environment variables are copied so secrets are never written to the bundle.
+func (c *collector) procLDPreload(phase int) {
+	entries, err := os.ReadDir(c.host("/proc"))
+	if err != nil {
+		return
+	}
+	var b strings.Builder
+	for _, e := range entries {
+		if _, err := strconv.Atoi(e.Name()); err != nil {
+			continue
+		}
+		data, err := readFileLimited(c.host("/proc/"+e.Name()+"/environ"), 64<<10)
+		if err != nil || len(data) == 0 {
+			continue
+		}
+		for _, kv := range strings.Split(string(data), "\x00") {
+			if val, ok := strings.CutPrefix(kv, "LD_PRELOAD="); ok && strings.TrimSpace(val) != "" {
+				fmt.Fprintf(&b, "%s\t%s\n", e.Name(), strings.TrimSpace(val))
+			}
+		}
+	}
+	if b.Len() > 0 {
+		a := Artifact{Name: "proc-ld-preload", Path: c.next("proc-ld-preload", "tsv"), Phase: phase, Kind: "procfs", Source: "/proc/*/environ (LD_PRELOAD only)"}
+		c.record(a, []byte(b.String()))
+	}
+}
+
+func readFileLimited(path string, limit int64) ([]byte, error) {
+	f, err := os.Open(path) //nolint:gosec // procfs path under configured root
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	return io.ReadAll(io.LimitReader(f, limit))
 }
 
 func hashFileLimited(path string, limit int64) (string, int64, error) {
