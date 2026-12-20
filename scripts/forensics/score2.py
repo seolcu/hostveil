@@ -10,6 +10,9 @@ import re
 HERE = os.path.dirname(os.path.abspath(__file__))
 RES = os.path.join(HERE, "results")
 TOOLS = ("rkhunter", "chkrootkit", "lynis")
+# The lab's own files on the VM. The clean run's bundle is one of them and
+# holds copies of the files an attack touches, so a line about it is no find.
+LAB = ("/root/results/", "/fx/")
 
 
 def load(*p, default=None):
@@ -56,6 +59,8 @@ def scenario(name):
         out = {}
         for i in res["indicators"]:
             for text in [i["detail"]] + [e.get("text", "") for e in i.get("evidence") or []]:
+                if any(p in text for p in LAB):
+                    continue
                 out.setdefault((i["id"], text), i["verdict"])
         return out
     old = facts(before)
@@ -67,7 +72,7 @@ def scenario(name):
         row = e | {"hostveil": level, "hostveil_rules": sorted({i for i, v in hit if v != "attempt"})}
         for t in TOOLS:
             seen = set(alarms(clean, t))
-            row[t] = any(k in w for w in alarms(attacked, t) if w not in seen for k in e["tokens"])
+            row[t] = any(k in w for w in alarms(attacked, t) if w not in seen and not any(p in w for p in LAB) for k in e["tokens"])
         rows.append(row)
     n = len(rows)
     count = {v: sum(i["verdict"] == v for i in before["indicators"]) for v in ("compromise", "suspicious", "attempt")}
