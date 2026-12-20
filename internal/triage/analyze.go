@@ -243,10 +243,20 @@ func (an *analysis) add(in Indicator) {
 		in.MITRE = LookupMITRE(in.ID)
 	}
 	in.ID = IDPrefix + in.ID
-	if len(in.Evidence) > 10 {
-		in.Evidence = in.Evidence[:10]
+	if n := maxEvidence(in.ID); len(in.Evidence) > n {
+		in.Evidence = in.Evidence[:n]
 	}
 	an.res.Indicators = append(an.res.Indicators, in)
+}
+
+// maxEvidence bounds the lines an indicator quotes. Ten are enough where the
+// rest repeat them. The recent-change indicator asks the reader to recognise
+// each file, so a file it leaves out is one nobody is asked about.
+func maxEvidence(id string) int {
+	if id == IDPrefix+"persistence.recent-change" {
+		return 200
+	}
+	return 10
 }
 
 func (an *analysis) event(t time.Time, source, what, artifact string) {
@@ -762,18 +772,37 @@ func (an *analysis) web() {
 		exportIPs = append(exportIPs, ip)
 	}
 	sort.Strings(exportIPs)
+	var bulk []Evidence
+	var bulkFirst, bulkLast time.Time
+	var who []string
+	downloads := 0
 	for _, ip := range exportIPs {
 		hs := exports[ip]
 		if len(hs) < 20 {
 			continue
 		}
-		an.event(hs[0].t, "web", fmt.Sprintf("bulk export began: %d downloads from %s", len(hs), ip), hs[0].at.art.Path)
+		first, last := hs[0], hs[len(hs)-1]
+		an.event(first.t, "web", fmt.Sprintf("bulk export began: %d downloads from %s", len(hs), ip), first.at.art.Path)
+		downloads += len(hs)
+		if len(who) < 10 {
+			who = append(who, fmt.Sprintf("%s made %d between %s and %s", ip, len(hs), first.t.Format(time.RFC3339), last.t.Format(time.RFC3339)))
+		}
+		bulk = append(bulk, Evidence{Artifact: first.at.art.Path, Line: first.at.line, Text: first.at.text})
+		if bulkFirst.IsZero() || first.t.Before(bulkFirst) {
+			bulkFirst = first.t
+		}
+		if last.t.After(bulkLast) {
+			bulkLast = last.t
+		}
+	}
+	// One indicator for all of them: on a site whose visitors download
+	// files, one each would bury everything else in the report.
+	if len(bulk) > 0 {
 		an.add(Indicator{ID: "web.bulk-export", Verdict: Suspicious,
-			Title: "One address downloaded many exports",
-			Detail: fmt.Sprintf("%s made %d successful export or download requests between %s and %s. A person exporting their own work does a few; a script copying the site does this.",
-				ip, len(hs), hs[0].t.Format(time.RFC3339), hs[len(hs)-1].t.Format(time.RFC3339)),
-			Count: len(hs), First: hs[0].t, Last: hs[len(hs)-1].t,
-			Evidence: []Evidence{{Artifact: hs[0].at.art.Path, Line: hs[0].at.line, Text: hs[0].at.text}}})
+			Title: "An address downloaded many exports",
+			Detail: fmt.Sprintf("%d address(es) each made 20 or more successful export or download requests. %s. A person exporting their own work makes a few; a script copying the site makes this many. Where most visitors do it, downloading is what the site is for.",
+				len(bulk), strings.Join(who, "; ")),
+			Count: downloads, First: bulkFirst, Last: bulkLast, Evidence: bulk})
 	}
 }
 

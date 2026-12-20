@@ -231,19 +231,21 @@ func (c *collector) collectContainerTop(ctx context.Context, runtime string, con
 		Path:   c.next("container-top", "tsv"),
 		Phase:  1,
 		Kind:   "command",
-		Argv:   []string{runtime, "top", "<running containers>", "-eo", "pid=,user:32=,args="},
+		Argv:   []string{runtime, "top", "<running containers>", "-eo", "pid,user:32,args"},
 		Source: runtime,
 	}
 	for _, ci := range containers {
 		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		out, err := c.opts.Runner.Run(cctx, runtime, "top", ci.ID, "-eo", "pid=,user:32=,args=")
+		out, err := c.opts.Runner.Run(cctx, runtime, "top", ci.ID, "-eo", "pid,user:32,args")
 		cancel()
 		if err != nil {
 			continue
 		}
-		for _, line := range lines(string(out)) {
+		// docker finds the PID column by its heading, so the headings stay
+		// in the request and their line is dropped here.
+		for i, line := range lines(string(out)) {
 			f := strings.Fields(line)
-			if len(f) < 3 {
+			if len(f) < 3 || (i == 0 && f[0] == "PID") {
 				continue
 			}
 			fmt.Fprintf(&b, "%s\t%s\t%s\t%s\n", ci.Name, f[0], f[1], strings.Join(f[2:], " "))

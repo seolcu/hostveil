@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -209,5 +210,94 @@ func TestDiffBaselineComparison(t *testing.T) {
 	rep := DiffReport(diff)
 	if !strings.Contains(rep, "toor") || !strings.Contains(rep, "/var/tmp/rootme") || !strings.Contains(rep, "miner") {
 		t.Errorf("DiffReport missing expected subjects:\n%s", rep)
+	}
+}
+
+// The mtime of /proc/<pid> is when it was first looked at, so an age taken
+// from it read 0 for a process nothing had looked at yet, and a hidden
+// process is one nothing had looked at.
+func TestProcessAgeComesFromTheKernelsStartTime(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "proc", "42")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stat := "42 (a (b) c) S 1 42 42 0 -1 4194304 1 0 0 0 0 0 0 0 20 0 1 0 900000 1 1\n"
+	if err := os.WriteFile(filepath.Join(dir, "stat"), []byte(stat), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "proc", "uptime"), []byte("9060.50 100.00\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	c := &collector{opts: Options{Root: root}}
+	age, ok := c.processAge("42", c.uptime())
+	if !ok || age != 60500*time.Millisecond {
+		t.Errorf("age = %v, %v; want 60.5s", age, ok)
+	}
+}
+
+func TestLDPreloadVerdictFollowsWhereTheLibraryIs(t *testing.T) {
+	for v, want := range map[string]bool{
+		"/usr/lib/x86_64-linux-gnu/libjemalloc.so.2": false,
+		"libjemalloc.so.2":                           false,
+		"/tmp/x.so":                                  true,
+		"/usr/lib/a.so:/dev/shm/b.so":                true,
+		"/usr/lib/.hidden/a.so":                      true,
+	} {
+		if got := hiddenLibrary(v); got != want {
+			t.Errorf("hiddenLibrary(%q) = %v", v, got)
+		}
+	}
+}
+
+func TestRecentChangeNamesEveryFile(t *testing.T) {
+	dir := t.TempDir()
+	now := time.Now().UTC().Format(time.RFC3339)
+	rows := "path\tmode\tuid\tsize\tmtime\tctime\n"
+	for i := range 15 {
+		rows += fmt.Sprintf("/etc/cron.d/job%02d\t-rw-r--r--\t0\t1\t%s\t%s\n", i, now, now)
+	}
+	rows += "/home/bob/.ssh/authorized_keys\t-rw-------\t1001\t90\t" + now + "\t" + now + "\n"
+	fakeBundle(t, dir, map[string]string{"artifacts/recent.tsv": rows}, []Artifact{{Name: "recent-files", Path: "artifacts/recent.tsv", Phase: 2, Kind: "walk"}})
+	res, _, err := Analyze(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, in := range res.Indicators {
+		if in.ID == "triage.persistence.recent-change" {
+			if last := in.Evidence[len(in.Evidence)-1].Text; !strings.HasPrefix(last, "/home/bob/.ssh/authorized_keys") {
+				t.Errorf("the added key is missing from the evidence, which ends with %q", last)
+			}
+			return
+		}
+	}
+	t.Error("no recent-change indicator")
+}
+
+func TestBulkExportIsOneIndicatorForAllAddresses(t *testing.T) {
+	dir := t.TempDir()
+	stamp := time.Now().UTC().Format("02/Jan/2006:15:04:05 -0700")
+	var log strings.Builder
+	for ip := 1; ip <= 12; ip++ {
+		for i := range 25 {
+			fmt.Fprintf(&log, "198.51.100.%d - - [%s] \"GET /export/%d.html HTTP/1.1\" 200 12 \"-\" \"x\"\n", ip, stamp, i)
+		}
+	}
+	fakeBundle(t, dir, map[string]string{"artifacts/access.log": log.String()}, []Artifact{{Name: "web-log", Path: "artifacts/access.log", Phase: 3, Kind: "file"}})
+	res, _, err := Analyze(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for _, in := range res.Indicators {
+		if in.ID == "triage.web.bulk-export" {
+			n++
+			if in.Count != 300 {
+				t.Errorf("count = %d, want 300", in.Count)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d bulk-export indicators, want 1", n)
 	}
 }

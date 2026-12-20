@@ -279,6 +279,10 @@ Triage flags:
   --sign-key FILE Ed25519 private key PEM to sign manifest.json (writes manifest.sig)
   --pub-key FILE  Ed25519 public key PEM for "triage verify" to check manifest.sig
   --tsa URL       RFC 3161 TSA URL to timestamp manifest.json (writes manifest.tsr)
+  --tsa-ca FILE   PEM root certificate "triage verify" requires the timestamp
+                  to be issued under (default: the system's roots)
+  "triage seal --sign-key FILE --tsa URL DIR" signs and timestamps a bundle
+  after it was copied to another machine, so the key never touches this host.
 
 TUI and dashboard flags:
   --theme NAME    Color theme: hostveil (default), onedark, gruvbox,

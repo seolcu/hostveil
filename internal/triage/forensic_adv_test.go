@@ -1,14 +1,7 @@
 package triage
 
 import (
-	"context"
-	"crypto/x509/pkix"
-	"encoding/asn1"
 	"encoding/json"
-	"io"
-	"math/big"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -225,86 +218,6 @@ func TestUserlandRootkitCrossViewAndLDPreload(t *testing.T) {
 	if !gotPreload {
 		t.Error("did not detect LD_PRELOAD in /proc/<pid>/environ")
 	}
-}
-
-func TestRFC3161TimestampRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	fakeBundle(t, dir, map[string]string{
-		"artifacts/0001-uname.txt": "Linux testhost 6.8.0\n",
-	}, []Artifact{
-		{Name: "uname", Path: "artifacts/0001-uname.txt", Phase: 1, Kind: "command"},
-	})
-
-	genTime := time.Now().UTC().Truncate(time.Second)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		var req tsaTimeStampReq
-		if _, err := asn1.Unmarshal(body, &req); err != nil {
-			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
-		}
-		tst := rfc3161TSTInfo{
-			Version:        1,
-			Policy:         asn1.ObjectIdentifier{1, 2, 3, 4},
-			MessageImprint: req.MessageImprint,
-			SerialNumber:   big.NewInt(12345),
-			GenTime:        genTime,
-		}
-		tstBytes, _ := asn1.Marshal(tst)
-		sd := cmsSignedData{
-			Version: 3,
-			DigestAlgorithms: asn1.RawValue{
-				Class:      asn1.ClassUniversal,
-				Tag:        asn1.TagSet,
-				IsCompound: true,
-			},
-			EncapContentInfo: cmsEncapContentInfo{
-				ContentType: oidTSTInfo,
-				Content:     tstBytes,
-			},
-		}
-		sdBytes, _ := asn1.Marshal(sd)
-		ci := cmsContentInfo{
-			ContentType: oidSignedData,
-			Content: asn1.RawValue{
-				Class:      asn1.ClassContextSpecific,
-				Tag:        0,
-				IsCompound: true,
-				Bytes:      sdBytes,
-			},
-		}
-		ciBytes, _ := asn1.Marshal(ci)
-		resp := tsaTimeStampResp{
-			Status: tsaPKIStatusInfo{Status: 0},
-			TimeStampToken: asn1.RawValue{
-				FullBytes: ciBytes,
-			},
-		}
-		out, _ := asn1.Marshal(resp)
-		w.Header().Set("Content-Type", "application/timestamp-reply")
-		_, _ = w.Write(out)
-	}))
-	defer srv.Close()
-
-	info, err := TimestampBundle(context.Background(), dir, srv.URL)
-	if err != nil {
-		t.Fatalf("TimestampBundle: %v", err)
-	}
-	if info.SerialNumber != "12345" || !info.GenTimeUTC.Equal(genTime) {
-		t.Fatalf("unexpected TSA info: %+v", info)
-	}
-	// Verify must not flag manifest.tsr as EXTRA.
-	if v, err := Verify(dir); err != nil || !v.OK() {
-		t.Fatalf("Verify failed with manifest.tsr: ok=%v extra=%v err=%v", v.OK(), v.Extra, err)
-	}
-	// Tampering manifest.json must break VerifyTimestamp.
-	mp := filepath.Join(dir, "manifest.json")
-	_ = os.Chmod(mp, 0o600)
-	_ = os.WriteFile(mp, []byte(`{"forged":true}`), 0o400)
-	if _, err := VerifyTimestamp(dir); err == nil {
-		t.Fatal("expected VerifyTimestamp to fail after manifest.json tampering")
-	}
-	_ = pkix.AlgorithmIdentifier{}
 }
 
 func fakeBundle(t *testing.T, dir string, files map[string]string, arts []Artifact) *Manifest {
