@@ -30,6 +30,9 @@ type Options struct {
 	// Exe is this binary's path, hashed into the manifest so the bundle
 	// names exactly which collector produced it.
 	Exe string
+	// SignKey is an optional Ed25519 PKCS#8 private key PEM path. When set,
+	// Run signs manifest.json and writes manifest.sig beside it.
+	SignKey string
 }
 
 // maxFileCopy bounds one copied file. A log larger than this is recorded
@@ -88,6 +91,8 @@ func Collect(ctx context.Context, opts Options) (*Manifest, error) {
 	c.command(ctx, 1, "who", "who", "-a")
 	c.command(ctx, 1, "last", "last", "-F", "-w")
 	c.command(ctx, 1, "lsmod", "lsmod")
+	c.sysModules(1)
+	c.command(ctx, 1, "bpftool-prog", "bpftool", "-j", "prog", "show")
 	c.files(1, "kernel-taint", "/proc/sys/kernel/tainted")
 	runtime := c.containerRuntime(ctx)
 	containers := c.collectContainersVolatile(ctx, runtime)
@@ -229,6 +234,8 @@ func (c *collector) command(ctx context.Context, phase int, name string, argv ..
 
 // procExe lists each process's executable as the kernel resolves it. A
 // binary deleted after it started reads "(deleted)", which ps cannot show.
+// For deleted or memfd executables, it also hashes the volatile /proc/<pid>/exe
+// bytes immediately before the process exits.
 func (c *collector) procExe(phase int) {
 	a := Artifact{Name: "proc-exe", Path: c.next("proc-exe", "tsv"), Phase: phase, Kind: "procfs", Source: "/proc/*/exe"}
 	entries, err := os.ReadDir(c.host("/proc"))
@@ -236,15 +243,65 @@ func (c *collector) procExe(phase int) {
 		a.Error = err.Error()
 	}
 	var b strings.Builder
+	var deleted strings.Builder
 	for _, e := range entries {
 		if _, err := strconv.Atoi(e.Name()); err != nil {
 			continue
 		}
-		target, err := os.Readlink(c.host("/proc/" + e.Name() + "/exe"))
+		exePath := c.host("/proc/" + e.Name() + "/exe")
+		target, err := os.Readlink(exePath)
 		if err != nil {
 			continue // kernel threads have no exe
 		}
 		fmt.Fprintf(&b, "%s\t%s\n", e.Name(), target)
+		if strings.HasSuffix(target, " (deleted)") || strings.HasPrefix(target, "memfd:") || strings.HasPrefix(target, "/memfd:") {
+			if sum, sz, err := hashFileLimited(exePath, 64<<20); err == nil {
+				fmt.Fprintf(&deleted, "%s\t%s\t%d\t%s\n", e.Name(), target, sz, sum)
+			}
+		}
+	}
+	c.record(a, []byte(b.String()))
+	if deleted.Len() > 0 {
+		da := Artifact{Name: "proc-deleted-exe", Path: c.next("proc-deleted-exe", "tsv"), Phase: phase, Kind: "procfs", Source: "/proc/*/exe (deleted|memfd sha256)"}
+		c.record(da, []byte(deleted.String()))
+	}
+}
+
+func hashFileLimited(path string, limit int64) (string, int64, error) {
+	f, err := os.Open(path) //nolint:gosec // procfs exe path under configured root
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	n, err := io.Copy(h, io.LimitReader(f, limit))
+	if err != nil {
+		return "", 0, err
+	}
+	return hex.EncodeToString(h.Sum(nil)), n, nil
+}
+
+// sysModules records loadable kernel modules visible under /sys/module/*/initstate.
+// Comparing this against lsmod (/proc/modules) reveals LKM rootkits that unlink
+// themselves from /proc/modules while remaining registered in sysfs.
+func (c *collector) sysModules(phase int) {
+	a := Artifact{Name: "sys-modules", Path: c.next("sys-modules", "tsv"), Phase: phase, Kind: "sysfs", Source: "/sys/module/*/initstate"}
+	entries, err := os.ReadDir(c.host("/sys/module"))
+	if err != nil {
+		a.Error = err.Error()
+		c.record(a, nil)
+		return
+	}
+	var b strings.Builder
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		data, err := os.ReadFile(c.host("/sys/module/" + e.Name() + "/initstate"))
+		if err != nil {
+			continue // built-in module, not an LKM
+		}
+		fmt.Fprintf(&b, "%s\t%s\n", e.Name(), strings.TrimSpace(string(data)))
 	}
 	c.record(a, []byte(b.String()))
 }

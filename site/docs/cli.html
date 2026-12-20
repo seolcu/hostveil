@@ -245,15 +245,19 @@ hostveil history --scans</code></pre></div>
             <h2 id="triage">triage</h2>
             <p>Answer the question a scan cannot: has this host already been broken into? <code>triage</code> collects a read-only evidence bundle (running processes and sockets first, then what makes something survive a reboot, then the logs, in the order they would disappear) and says what it shows. It changes nothing on the host; the bundle directory is the only thing it writes.</p>
             <div class="code-block"><pre><code>hostveil triage [flags]
-hostveil triage verify [--json] &lt;bundle-dir&gt;
+hostveil triage verify [--pub-key &lt;pub.pem&gt;] [--json] &lt;bundle-dir&gt;
 hostveil triage analyze [--json] &lt;bundle-dir&gt;
-hostveil triage diff [--json] &lt;baseline-dir&gt; &lt;current-dir&gt;</code></pre></div>
+hostveil triage diff [--json] &lt;baseline-dir&gt; &lt;current-dir&gt;
+hostveil triage keygen [--out &lt;prefix&gt;]
+hostveil triage export [--format case-uco] [--out &lt;file&gt;] &lt;bundle-dir&gt;</code></pre></div>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
                   <tr><td><code>--out DIR</code></td><td><code>./hostveil-triage-&lt;host&gt;-&lt;time&gt;</code></td><td>Where to write the bundle. Must not exist or be empty. Put it on another disk if you may need to show it to someone.</td></tr>
                   <tr><td><code>--since SPAN</code></td><td><code>30d</code></td><td>How far back to read logs and file changes: <code>7d</code>, <code>2w</code>, <code>48h</code>.</td></tr>
+                  <tr><td><code>--sign-key FILE</code></td><td>none</td><td>Ed25519 private key PEM used to sign <code>manifest.json</code> into <code>manifest.sig</code>.</td></tr>
+                  <tr><td><code>--pub-key FILE</code></td><td>none</td><td>Ed25519 public key PEM passed to <code>triage verify</code> to verify <code>manifest.sig</code>.</td></tr>
                   <tr><td><code>--json</code></td><td><code>false</code></td><td>Output structured JSON instead of human-readable text.</td></tr>
                 </tbody>
               </table>

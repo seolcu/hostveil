@@ -17,21 +17,36 @@ import (
 )
 
 // cmdTriage collects a read-only evidence bundle and says whether it shows
-// a compromise. `triage verify DIR` re-hashes a bundle; `triage analyze DIR`
-// re-derives its conclusions without touching it; `triage diff BASE CURR`
-// compares a current bundle against a baseline bundle offline.
+// a compromise. Subcommands:
+//   - `triage verify [--pub-key PUB] [--json] DIR` re-hashes a bundle (and verifies Ed25519 signature)
+//   - `triage analyze [--json] DIR` re-derives conclusions offline
+//   - `triage diff [--json] BASE CURR` compares two bundles offline
+//   - `triage keygen [--out PREFIX]` generates an Ed25519 signing keypair
+//   - `triage export [--format case-uco] [--out FILE] DIR` exports CASE/UCO JSON-LD
 func cmdTriage(ctx context.Context, args []string) int {
 	if len(args) > 0 && (args[0] == "verify" || args[0] == "analyze") {
 		sub := args[0]
 		fs := flag.NewFlagSet("triage "+sub, flag.ContinueOnError)
 		var asJSON bool
+		var pubKey string
 		fs.BoolVar(&asJSON, "json", false, "output structured JSON")
+		if sub == "verify" {
+			fs.StringVar(&pubKey, "pub-key", "", "Ed25519 public key PEM to verify manifest.sig")
+		}
 		fs.SetOutput(os.Stderr)
 		fs.Usage = func() {
-			fmt.Fprintf(fs.Output(), "usage: hostveil triage %s [--json] <bundle-dir>\n", sub)
+			if sub == "verify" {
+				fmt.Fprintf(fs.Output(), "usage: hostveil triage verify [--pub-key <pub.pem>] [--json] <bundle-dir>\n")
+			} else {
+				fmt.Fprintf(fs.Output(), "usage: hostveil triage %s [--json] <bundle-dir>\n", sub)
+			}
 		}
 		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
-			fmt.Printf("usage: hostveil triage %s [--json] <bundle-dir>\n", sub)
+			if sub == "verify" {
+				fmt.Println("usage: hostveil triage verify [--pub-key <pub.pem>] [--json] <bundle-dir>")
+			} else {
+				fmt.Printf("usage: hostveil triage %s [--json] <bundle-dir>\n", sub)
+			}
 			return 0
 		}
 		if err := fs.Parse(args[1:]); err != nil {
@@ -46,7 +61,7 @@ func cmdTriage(ctx context.Context, args []string) int {
 		}
 		dir := fs.Arg(0)
 		if sub == "verify" {
-			return triageVerify(dir, asJSON)
+			return triageVerify(dir, pubKey, asJSON)
 		}
 		res, m, err := triage.Analyze(dir)
 		if err != nil {
@@ -69,12 +84,19 @@ func cmdTriage(ctx context.Context, args []string) int {
 	if len(args) > 0 && args[0] == "diff" {
 		return cmdTriageDiff(args[1:])
 	}
+	if len(args) > 0 && args[0] == "keygen" {
+		return cmdTriageKeygen(args[1:])
+	}
+	if len(args) > 0 && args[0] == "export" {
+		return cmdTriageExport(args[1:])
+	}
 
 	fs := flag.NewFlagSet("triage", flag.ContinueOnError)
-	var out, since string
+	var out, since, signKey string
 	var asJSON bool
 	fs.StringVar(&out, "out", "", "write the evidence bundle to DIR (default ./hostveil-triage-<host>-<time>); put it on another disk if you can")
 	fs.StringVar(&since, "since", "30d", "how far back to read logs and file changes, e.g. 7d, 90d, 48h")
+	fs.StringVar(&signKey, "sign-key", "", "Ed25519 private key PEM to sign manifest.json (writes manifest.sig)")
 	fs.BoolVar(&asJSON, "json", false, "output summary as structured JSON")
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
@@ -106,7 +128,7 @@ func cmdTriage(ctx context.Context, args []string) int {
 	fmt.Fprintln(os.Stderr, "Collecting evidence (read-only)… this reads every installed file once and can take a few minutes.")
 	res, m, seal, err := triage.Run(ctx, triage.Options{
 		Out: out, Since: window, Root: "/", Version: version, Exe: exe,
-		Now: time.Now,
+		SignKey: signKey, Now: time.Now,
 	}, env)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
@@ -185,24 +207,96 @@ func cmdTriageDiff(args []string) int {
 	return 0
 }
 
-func triageVerify(dir string, asJSON bool) int {
+func cmdTriageKeygen(args []string) int {
+	fs := flag.NewFlagSet("triage keygen", flag.ContinueOnError)
+	var outPrefix string
+	fs.StringVar(&outPrefix, "out", "hostveil-triage", "output path prefix (<prefix>.key and <prefix>.pub)")
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "usage: hostveil triage keygen [--out <prefix>]")
+	}
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	priv, pub := outPrefix+".key", outPrefix+".pub"
+	fp, err := triage.GenerateKeyPair(priv, pub)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hostveil:", err)
+		return 1
+	}
+	fmt.Printf("Private key: %s (0600)\nPublic key:  %s (0644)\nFingerprint: %s\n", priv, pub, fp)
+	return 0
+}
+
+func cmdTriageExport(args []string) int {
+	fs := flag.NewFlagSet("triage export", flag.ContinueOnError)
+	var format, outPath string
+	fs.StringVar(&format, "format", "case-uco", "export format (case-uco)")
+	fs.StringVar(&outPath, "out", "", "write output to FILE (default stdout)")
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "usage: hostveil triage export [--format case-uco] [--out <file>] <bundle-dir>")
+	}
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 1 || format != "case-uco" {
+		fs.Usage()
+		return 2
+	}
+	data, err := triage.ExportCASEUCO(fs.Arg(0))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hostveil:", err)
+		return 1
+	}
+	if outPath != "" {
+		if err := os.WriteFile(outPath, data, 0o600); err != nil {
+			fmt.Fprintln(os.Stderr, "hostveil:", err)
+			return 1
+		}
+		return 0
+	}
+	_, _ = os.Stdout.Write(data)
+	return 0
+}
+
+func triageVerify(dir, pubKey string, asJSON bool) int {
 	v, err := triage.Verify(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
 		return 1
 	}
+	var sigOK *bool
+	var sigErr string
+	if pubKey != "" {
+		ok := true
+		if _, err := triage.VerifySignature(dir, pubKey); err != nil {
+			ok = false
+			sigErr = err.Error()
+		}
+		sigOK = &ok
+	}
+	overallOK := v.OK() && (sigOK == nil || *sigOK)
 	if asJSON {
 		enc := json.NewEncoder(os.Stdout)
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(struct {
-			OK       bool     `json:"ok"`
-			Checked  int      `json:"checked"`
-			Seal     string   `json:"manifest_sha256"`
-			Mismatch []string `json:"mismatch,omitempty"`
-			Missing  []string `json:"missing,omitempty"`
-			Extra    []string `json:"extra,omitempty"`
-		}{OK: v.OK(), Checked: v.Checked, Seal: v.Seal, Mismatch: v.Mismatch, Missing: v.Missing, Extra: v.Extra})
-		if !v.OK() {
+			OK             bool     `json:"ok"`
+			Checked        int      `json:"checked"`
+			Seal           string   `json:"manifest_sha256"`
+			SignatureOK    *bool    `json:"signature_ok,omitempty"`
+			SignatureError string   `json:"signature_error,omitempty"`
+			Mismatch       []string `json:"mismatch,omitempty"`
+			Missing        []string `json:"missing,omitempty"`
+			Extra          []string `json:"extra,omitempty"`
+		}{OK: overallOK, Checked: v.Checked, Seal: v.Seal, SignatureOK: sigOK, SignatureError: sigErr, Mismatch: v.Mismatch, Missing: v.Missing, Extra: v.Extra})
+		if !overallOK {
 			return 1
 		}
 		return 0
@@ -217,8 +311,15 @@ func triageVerify(dir string, asJSON bool) int {
 	for _, p := range v.Extra {
 		fmt.Println("  EXTRA    " + p)
 	}
-	if !v.OK() {
-		fmt.Println("The bundle does not match its manifest.")
+	if sigOK != nil {
+		if *sigOK {
+			fmt.Println("Ed25519 signature verified against " + pubKey)
+		} else {
+			fmt.Println("SIGNATURE FAILED: " + sigErr)
+		}
+	}
+	if !overallOK {
+		fmt.Println("The bundle failed integrity verification.")
 		return 1
 	}
 	fmt.Println("Every file matches its manifest. Compare the manifest hash with the one recorded at collection.")
