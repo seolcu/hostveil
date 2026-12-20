@@ -40,9 +40,6 @@ func (an *analysis) correlate() {
 			}
 		}
 	}
-	for u := range webServerUsers {
-		knownUsers[u] = true
-	}
 
 	type bucket struct {
 		entityType string
@@ -189,6 +186,10 @@ func containsWord(s, word string) bool {
 		end := start + len(word)
 		leftOK := start == 0 || !isIdentByte(s[start-1])
 		rightOK := end == len(s) || !isIdentByte(s[end])
+		// Avoid matching URL schemes such as "http://" as the Arch web user "http".
+		if rightOK && strings.HasPrefix(s[end:], "://") {
+			rightOK = false
+		}
 		if leftOK && rightOK {
 			return true
 		}
