@@ -122,6 +122,7 @@ hostveil triage verify [--pub-key &lt;pub.pem&gt;] [--json] &lt;bundle-dir&gt;
 hostveil triage analyze [--json] &lt;bundle-dir&gt;
 hostveil triage diff [--json] &lt;baseline-dir&gt; &lt;current-dir&gt;
 hostveil triage keygen [--out &lt;prefix&gt;]
+hostveil triage seal [--sign-key &lt;key&gt;] [--tsa &lt;url&gt;] &lt;bundle-dir&gt;
 hostveil triage export [--format case-uco] [--out &lt;file&gt;] &lt;bundle-dir&gt;</code></pre></div>
             <div class="docs-table-wrap">
               <table>
@@ -132,12 +133,14 @@ hostveil triage export [--format case-uco] [--out &lt;file&gt;] &lt;bundle-dir&g
                   <tr><td><code>--sign-key FILE</code></td><td>none</td><td>Ed25519 private key PEM used to sign <code>manifest.json</code> into <code>manifest.sig</code>.</td></tr>
                   <tr><td><code>--pub-key FILE</code></td><td>none</td><td>Ed25519 public key PEM passed to <code>triage verify</code> to verify <code>manifest.sig</code>.</td></tr>
                   <tr><td><code>--tsa URL</code></td><td>none</td><td>RFC 3161 Time Stamping Authority URL used to obtain a trusted timestamp (<code>manifest.tsr</code>) over <code>manifest.json</code>.</td></tr>
+                  <tr><td><code>--tsa-ca FILE</code></td><td>system roots</td><td>PEM root certificate that <code>triage verify</code> requires the timestamp to be issued under. Without it, the system's roots are used.</td></tr>
                   <tr><td><code>--json</code></td><td><code>false</code></td><td>Output structured JSON instead of human-readable text.</td></tr>
                 </tbody>
               </table>
             </div>
             <p>Every conclusion is one of three verdicts. An <strong>attempt</strong> left no sign of success, like the scans and password guesses every public server receives. <strong>Suspicious</strong> is something a normal host also does, for you to confirm. <strong>Compromise</strong> is something a healthy host does not do: a login from an address that had been guessing passwords, a script run from an upload directory, the web server&rsquo;s account starting a shell, a setuid program no package installed. Each names the line of the artifact it rests on. The report also lists the questions the bundle cannot answer because the host never recorded the evidence. These are the <a href="checks#forensic">forensic-readiness</a> findings, put as questions.</p>
             <p>Every artifact is hashed as it is written and listed in <code>manifest.json</code> with the command or path it came from. The last line printed is the manifest&rsquo;s own SHA-256; write it down somewhere the host cannot reach. <code>triage verify</code> re-hashes a bundle and names any file changed, missing or added. <code>triage analyze</code> re-derives the report from a bundle without the host. <code>triage diff</code> compares two bundles offline and reports new accounts, SSH keys, persistence files, setuid binaries, listening sockets, kernel modules, containers, and modified packages against the baseline. Password hashes are never copied: <code>/etc/shadow</code> is reduced to which accounts have a password, none, or a locked one. Exit status is 3 when there is a sign of compromise.</p>
+            <p><code>triage seal</code> signs and timestamps a bundle that was copied to another machine, so the private key never has to be on the host under examination. A timestamp counts only when its signature checks out and its certificate chains to the root named with <code>--tsa-ca</code>; for FreeTSA that is <code>cacert.pem</code> from its site.</p>
 
             <h2 id="diagnostics">diagnostics</h2>
             <p>Collect the pieces a bug report needs into one file. It never touches the network. There is no send step, only local collection you attach to an issue by hand.</p>

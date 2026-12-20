@@ -18,7 +18,8 @@ import (
 
 // cmdTriage collects a read-only evidence bundle and says whether it shows
 // a compromise. Subcommands:
-//   - `triage verify [--pub-key PUB] [--json] DIR` re-hashes a bundle (and verifies Ed25519 signature)
+//   - `triage verify [--pub-key PUB] [--tsa-ca PEM] [--json] DIR` re-hashes a bundle and checks its signature and timestamp
+//   - `triage seal [--sign-key KEY] [--tsa URL] DIR` signs or timestamps a bundle after collection, on another machine
 //   - `triage analyze [--json] DIR` re-derives conclusions offline
 //   - `triage diff [--json] BASE CURR` compares two bundles offline
 //   - `triage keygen [--out PREFIX]` generates an Ed25519 signing keypair
@@ -28,22 +29,23 @@ func cmdTriage(ctx context.Context, args []string) int {
 		sub := args[0]
 		fs := flag.NewFlagSet("triage "+sub, flag.ContinueOnError)
 		var asJSON bool
-		var pubKey string
+		var pubKey, tsaCA string
 		fs.BoolVar(&asJSON, "json", false, "output structured JSON")
 		if sub == "verify" {
 			fs.StringVar(&pubKey, "pub-key", "", "Ed25519 public key PEM to verify manifest.sig")
+			fs.StringVar(&tsaCA, "tsa-ca", "", "PEM root certificate of the timestamp authority (default: the system's roots)")
 		}
 		fs.SetOutput(os.Stderr)
 		fs.Usage = func() {
 			if sub == "verify" {
-				fmt.Fprintf(fs.Output(), "usage: hostveil triage verify [--pub-key <pub.pem>] [--json] <bundle-dir>\n")
+				fmt.Fprintf(fs.Output(), "usage: hostveil triage verify [--pub-key <pub.pem>] [--tsa-ca <ca.pem>] [--json] <bundle-dir>\n")
 			} else {
 				fmt.Fprintf(fs.Output(), "usage: hostveil triage %s [--json] <bundle-dir>\n", sub)
 			}
 		}
 		if len(args) == 2 && (args[1] == "-h" || args[1] == "--help") {
 			if sub == "verify" {
-				fmt.Println("usage: hostveil triage verify [--pub-key <pub.pem>] [--json] <bundle-dir>")
+				fmt.Println("usage: hostveil triage verify [--pub-key <pub.pem>] [--tsa-ca <ca.pem>] [--json] <bundle-dir>")
 			} else {
 				fmt.Printf("usage: hostveil triage %s [--json] <bundle-dir>\n", sub)
 			}
@@ -61,7 +63,7 @@ func cmdTriage(ctx context.Context, args []string) int {
 		}
 		dir := fs.Arg(0)
 		if sub == "verify" {
-			return triageVerify(dir, pubKey, asJSON)
+			return triageVerify(dir, pubKey, tsaCA, asJSON)
 		}
 		res, m, err := triage.Analyze(dir)
 		if err != nil {
@@ -86,6 +88,9 @@ func cmdTriage(ctx context.Context, args []string) int {
 	}
 	if len(args) > 0 && args[0] == "keygen" {
 		return cmdTriageKeygen(args[1:])
+	}
+	if len(args) > 0 && args[0] == "seal" {
+		return cmdTriageSeal(ctx, args[1:])
 	}
 	if len(args) > 0 && args[0] == "export" {
 		return cmdTriageExport(args[1:])
@@ -232,6 +237,58 @@ func cmdTriageKeygen(args []string) int {
 	return 0
 }
 
+// cmdTriageSeal signs or timestamps a bundle that was collected earlier. The
+// private key then never has to be on the host under examination.
+func cmdTriageSeal(ctx context.Context, args []string) int {
+	fs := flag.NewFlagSet("triage seal", flag.ContinueOnError)
+	var signKey, tsaURL string
+	fs.StringVar(&signKey, "sign-key", "", "Ed25519 private key PEM to sign manifest.json (writes manifest.sig)")
+	fs.StringVar(&tsaURL, "tsa", "", "RFC 3161 Time Stamping Authority URL to timestamp manifest.json (writes manifest.tsr)")
+	fs.SetOutput(os.Stderr)
+	fs.Usage = func() {
+		fmt.Fprintln(fs.Output(), "usage: hostveil triage seal [--sign-key <key>] [--tsa <url>] <bundle-dir>")
+	}
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return 0
+		}
+		return 2
+	}
+	if fs.NArg() != 1 || (signKey == "" && tsaURL == "") {
+		fs.Usage()
+		return 2
+	}
+	dir := fs.Arg(0)
+	v, err := triage.Verify(dir)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "hostveil:", err)
+		return 1
+	}
+	if !v.OK() {
+		fmt.Fprintln(os.Stderr, "hostveil: the bundle does not match its manifest, so it was not sealed; see `hostveil triage verify`")
+		return 1
+	}
+	if signKey != "" {
+		sig, err := triage.SignBundle(dir, signKey)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "hostveil:", err)
+			return 1
+		}
+		fmt.Printf("Signed with key %s\n", sig.KeyFingerprint)
+	}
+	if tsaURL != "" {
+		info, err := triage.TimestampBundle(ctx, dir, tsaURL)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "hostveil:", err)
+			return 1
+		}
+		fmt.Printf("Timestamped %s by %s\n", info.GenTimeUTC.Format(time.RFC3339), info.Signer)
+	}
+	fmt.Printf("Manifest SHA-256: %s\n", v.Seal)
+	fmt.Println("Compare it with the hash printed when the bundle was collected: sealing proves nothing about changes made before it.")
+	return 0
+}
+
 func cmdTriageExport(args []string) int {
 	fs := flag.NewFlagSet("triage export", flag.ContinueOnError)
 	var format, outPath string
@@ -267,7 +324,7 @@ func cmdTriageExport(args []string) int {
 	return 0
 }
 
-func triageVerify(dir, pubKey string, asJSON bool) int {
+func triageVerify(dir, pubKey, tsaCA string, asJSON bool) int {
 	v, err := triage.Verify(dir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
@@ -288,7 +345,7 @@ func triageVerify(dir, pubKey string, asJSON bool) int {
 	var tsaErr string
 	if _, err := os.Stat(filepath.Join(dir, triage.TimestampFile)); err == nil { //nolint:gosec // bundle directory chosen by CLI caller
 		ok := true
-		info, err := triage.VerifyTimestamp(dir)
+		info, err := triage.VerifyTimestamp(dir, tsaCA)
 		if err != nil {
 			ok = false
 			tsaErr = err.Error()
@@ -338,7 +395,7 @@ func triageVerify(dir, pubKey string, asJSON bool) int {
 	}
 	if tsaOK != nil {
 		if *tsaOK {
-			fmt.Printf("RFC 3161 timestamp verified: genTime=%s (host clock skew %.2fs)\n", tsaInfo.GenTimeUTC.Format(time.RFC3339), tsaInfo.ClockSkewSec)
+			fmt.Printf("RFC 3161 timestamp verified: %s, signed by %s (host clock skew %.2fs)\n", tsaInfo.GenTimeUTC.Format(time.RFC3339), tsaInfo.Signer, tsaInfo.ClockSkewSec)
 		} else {
 			fmt.Println("TIMESTAMP FAILED: " + tsaErr)
 		}

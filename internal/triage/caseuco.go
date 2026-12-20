@@ -2,7 +2,6 @@ package triage
 
 import (
 	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -20,7 +19,7 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 		return nil, err
 	}
 	seal, _ := hashFile(filepath.Join(dir, "manifest.json"))
-	bundleID := "kb:bundle-" + shortHash(seal+m.Host+m.StartedUTC.Format(time.RFC3339))
+	bundleID := caseID("bundle", seal+m.Host+m.StartedUTC.Format(time.RFC3339))
 
 	var sig *Signature
 	if raw, err := os.ReadFile(filepath.Join(dir, SignatureFile)); err == nil { //nolint:gosec // bundle directory chosen by caller
@@ -33,7 +32,7 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 	graph := make([]map[string]any, 0, len(m.Artifacts)+len(res.Indicators)+len(res.Chains)+6)
 
 	// Investigator / Operator identity.
-	opID := "kb:identity-" + shortHash("op:"+m.Operator)
+	opID := caseID("identity", m.Operator)
 	graph = append(graph, map[string]any{
 		"@id":           opID,
 		"@type":         "uco-identity:Person",
@@ -41,7 +40,7 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 	})
 
 	// Host device under examination.
-	devID := "kb:device-" + shortHash("host:"+m.Host)
+	devID := caseID("device", m.Host)
 	devNode := map[string]any{
 		"@id":           devID,
 		"@type":         "uco-observable:Device",
@@ -53,7 +52,7 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 	graph = append(graph, devNode)
 
 	// Tool descriptor.
-	toolID := "kb:tool-" + shortHash("hostveil:"+m.Version)
+	toolID := caseID("tool", m.Version)
 	toolNode := map[string]any{
 		"@id":              toolID,
 		"@type":            "uco-tool:Tool",
@@ -61,14 +60,7 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 		"uco-tool:version": m.Version,
 	}
 	if m.BinarySHA256 != "" {
-		toolNode["uco-core:hasFacet"] = []map[string]any{{
-			"@type": "uco-observable:ContentDataFacet",
-			"uco-observable:hash": []map[string]any{{
-				"@type":                "uco-types:Hash",
-				"uco-types:hashMethod": "SHA256",
-				"uco-types:hashValue":  m.BinarySHA256,
-			}},
-		}}
+		toolNode["uco-core:description"] = "Executable SHA-256 " + m.BinarySHA256
 	}
 	graph = append(graph, toolNode)
 
@@ -78,23 +70,17 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 		if a.SHA256 == "" {
 			continue
 		}
-		aid := "kb:artifact-" + shortHash(a.Path+":"+a.SHA256)
+		aid := caseID("artifact", bundleID+a.Path)
 		artifactIDs = append(artifactIDs, map[string]string{"@id": aid})
 		facets := []map[string]any{
 			{
+				"@id":                        caseID("file-facet", aid),
 				"@type":                      "uco-observable:FileFacet",
 				"uco-observable:fileName":    filepath.Base(a.Path),
 				"uco-observable:filePath":    a.Path,
 				"uco-observable:sizeInBytes": a.Size,
 			},
-			{
-				"@type": "uco-observable:ContentDataFacet",
-				"uco-observable:hash": []map[string]any{{
-					"@type":                "uco-types:Hash",
-					"uco-types:hashMethod": "SHA256",
-					"uco-types:hashValue":  a.SHA256,
-				}},
-			},
+			caseHash(aid, a.SHA256),
 		}
 		node := map[string]any{
 			"@id":               aid,
@@ -110,13 +96,13 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 	}
 
 	// InvestigativeAction (collection).
-	actionID := "kb:action-collect-" + shortHash(bundleID)
+	actionID := caseID("action", bundleID)
 	graph = append(graph, map[string]any{
 		"@id":                   actionID,
 		"@type":                 "case-investigation:InvestigativeAction",
 		"uco-core:name":         "Live volatile-order triage collection",
-		"uco-action:startTime":  m.StartedUTC.Format(time.RFC3339),
-		"uco-action:endTime":    m.FinishedUTC.Format(time.RFC3339),
+		"uco-action:startTime":  caseTime(m.StartedUTC),
+		"uco-action:endTime":    caseTime(m.FinishedUTC),
 		"uco-action:performer":  map[string]string{"@id": opID},
 		"uco-action:instrument": map[string]string{"@id": toolID},
 		"uco-action:object":     []map[string]string{{"@id": devID}},
@@ -124,7 +110,7 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 	})
 
 	// ProvenanceRecord (chain of custody).
-	provID := "kb:provenance-" + shortHash(bundleID)
+	provID := caseID("provenance", bundleID)
 	provDesc := fmt.Sprintf("manifest.json SHA-256=%s", seal)
 	if sig != nil {
 		provDesc += fmt.Sprintf("; ed25519_key_fingerprint=%s; signed_utc=%s", sig.KeyFingerprint, sig.SignedUTC.Format(time.RFC3339))
@@ -135,12 +121,13 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 		"uco-core:name":                    "Hostveil Triage Bundle Chain of Custody",
 		"uco-core:description":             provDesc,
 		"case-investigation:exhibitNumber": bundleID,
-		"case-investigation:object":        artifactIDs,
+		"uco-core:object":                  artifactIDs,
 	})
 
 	// Indicators mapped to MITRE ATT&CK.
+	indicatorIDs := map[string][]map[string]string{}
 	for i, in := range res.Indicators {
-		indID := fmt.Sprintf("kb:indicator-%d-%s", i+1, shortHash(in.ID+in.Detail))
+		indID := caseID("indicator", fmt.Sprint(bundleID, i, in.ID))
 		tags := []string{"verdict:" + string(in.Verdict), "rule:" + in.ID}
 		for _, t := range in.MITRE {
 			tags = append(tags, "mitre-attack:"+t)
@@ -153,22 +140,30 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 				evList = append(evList, e.Artifact)
 			}
 		}
+		desc := []string{in.Detail}
+		if len(evList) > 0 {
+			desc = append(desc, "Evidence: "+strings.Join(evList, ", "))
+		}
 		graph = append(graph, map[string]any{
-			"@id":                    indID,
-			"@type":                  "uco-core:UcoObject",
-			"uco-core:name":          in.Title,
-			"uco-core:description":   in.Detail,
-			"uco-core:tag":           tags,
-			"uco-core:objectMarking": evList,
+			"@id":                  indID,
+			"@type":                "uco-core:UcoObject",
+			"uco-core:name":        in.Title,
+			"uco-core:description": desc,
+			"uco-core:tag":         tags,
 		})
+		indicatorIDs[in.ID] = append(indicatorIDs[in.ID], map[string]string{"@id": indID})
 	}
 
 	// Correlated attack chains.
-	for i, ch := range res.Chains {
-		chID := fmt.Sprintf("kb:attack-chain-%d-%s", i+1, shortHash(ch.EntityType+":"+ch.Entity))
+	for _, ch := range res.Chains {
+		chID := caseID("attack-chain", bundleID+ch.EntityType+":"+ch.Entity)
 		tags := []string{"verdict:" + string(ch.MaxVerdict), "entity-type:" + ch.EntityType}
 		for _, t := range ch.MITRE {
 			tags = append(tags, "mitre-attack:"+t)
+		}
+		members := []map[string]string{}
+		for _, id := range ch.Indicators {
+			members = append(members, indicatorIDs[id]...)
 		}
 		graph = append(graph, map[string]any{
 			"@id":                  chID,
@@ -176,7 +171,8 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 			"uco-core:name":        fmt.Sprintf("Attack chain (%s: %s)", ch.EntityType, ch.Entity),
 			"uco-core:description": ch.Summary,
 			"uco-core:tag":         tags,
-			"uco-core:context":     strings.Join(ch.Indicators, ","),
+			"uco-core:context":     []string{"attack-chain"},
+			"uco-core:object":      members,
 		})
 	}
 
@@ -189,6 +185,8 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 			"uco-observable":     "https://ontology.unifiedcyberontology.org/uco/observable/",
 			"uco-tool":           "https://ontology.unifiedcyberontology.org/uco/tool/",
 			"uco-types":          "https://ontology.unifiedcyberontology.org/uco/types/",
+			"uco-vocabulary":     "https://ontology.unifiedcyberontology.org/uco/vocabulary/",
+			"xsd":                "http://www.w3.org/2001/XMLSchema#",
 			"kb":                 "http://example.org/kb/",
 		},
 		"@graph": graph,
@@ -200,7 +198,35 @@ func ExportCASEUCO(dir string) ([]byte, error) {
 	return append(out, '\n'), nil
 }
 
-func shortHash(s string) string {
-	sum := sha256.Sum256([]byte(s))
-	return hex.EncodeToString(sum[:8])
+// caseID derives a node's identifier from what it describes, so exporting a
+// bundle twice names everything the same. UCO asks for identifiers that end
+// in a UUID; this is a version 5 one over SHA-256.
+func caseID(kind, s string) string {
+	h := sha256.Sum256([]byte(kind + "\x00" + s))
+	h[6] = h[6]&0x0f | 0x50
+	h[8] = h[8]&0x3f | 0x80
+	return fmt.Sprintf("kb:%s-%x-%x-%x-%x-%x", kind, h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
+func typed(datatype, value string) map[string]string {
+	return map[string]string{"@type": "xsd:" + datatype, "@value": value}
+}
+
+func caseTime(t time.Time) map[string]string {
+	return typed("dateTime", t.UTC().Format(time.RFC3339))
+}
+
+// caseHash is a ContentDataFacet holding one SHA-256. owner names the node it
+// belongs to, which its identifiers derive from.
+func caseHash(owner, sum string) map[string]any {
+	return map[string]any{
+		"@id":   caseID("content-facet", owner),
+		"@type": "uco-observable:ContentDataFacet",
+		"uco-observable:hash": []map[string]any{{
+			"@id":                  caseID("hash", owner),
+			"@type":                "uco-types:Hash",
+			"uco-types:hashMethod": map[string]string{"@type": "uco-vocabulary:HashNameVocab", "@value": "SHA256"},
+			"uco-types:hashValue":  typed("hexBinary", sum),
+		}},
+	}
 }

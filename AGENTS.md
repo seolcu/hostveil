@@ -11,7 +11,7 @@ Hostveil is a single-binary guided hardening tool for self-hosted Linux servers:
 ```bash
 go build ./cmd/hostveil                                   # produces ./hostveil
 go test ./internal/check/ssh -run TestName                # single test
-go test ./internal/compose -run FuzzEdit -fuzz FuzzEdit   # fuzz: FuzzEdit, FuzzParse, FuzzParseTrivy, FuzzUnified, FuzzJSON5Edit
+go test ./internal/compose -run FuzzEdit -fuzz FuzzEdit   # fuzz: FuzzEdit, FuzzParse, FuzzParseTrivy, FuzzUnified, FuzzJSON5Edit, FuzzParseTimestamp
 go run ./cmd/sitegen                                      # regenerate site/, the counts and the READMEs
 scripts/gate.sh                                           # the full CI gate, step by step (-fast skips race and cross-compile)
 ```

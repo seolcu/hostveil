@@ -36,6 +36,7 @@ var mitreTechniques = map[string][]string{
 	"persistence.sshd-command":        {"T1556", "T1098.004"},
 	"file.timestamp-mismatch":         {"T1070.006"},
 	"container.script-in-layer":       {"T1505.003", "T1610"},
+	"container.script-in-scratch":     {"T1059.004", "T1105"},
 	"container.unusual-process":       {"T1059.004", "T1609"},
 	"container.host-access":           {"T1611"},
 	"integrity.setuid-unpackaged":     {"T1548.001"},

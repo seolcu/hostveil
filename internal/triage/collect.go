@@ -58,6 +58,7 @@ type collector struct {
 	since     time.Time
 	seq       int
 	artifacts []Artifact
+	psAt      time.Time // when ps was started; see procExe
 }
 
 // Collect gathers the evidence bundle. It returns the manifest it wrote.
@@ -87,6 +88,7 @@ func Collect(ctx context.Context, opts Options) (*Manifest, error) {
 
 	// Phase 1: volatile. What is running and connected now, and who is on.
 	c.command(ctx, 1, "uname", "uname", "-a")
+	c.psAt = opts.Now()
 	c.command(ctx, 1, "ps", "ps", "-eo", "pid=,ppid=,user:32=,etimes=,args=")
 	c.procExe(1)
 	c.procLDPreload(1)
@@ -250,7 +252,12 @@ func (c *collector) procExe(phase int) {
 	var b strings.Builder
 	var deleted strings.Builder
 	var pidAges strings.Builder
-	now := c.opts.Now()
+	// ps must have listed any process that was already running when it
+	// started and still is. The extra second covers the rounding of both
+	// clocks. The age comes from the kernel's start time: the mtime of
+	// /proc/<pid> is when somebody first looked at it.
+	minAge := c.opts.Now().Sub(c.psAt) + time.Second
+	uptime := c.uptime()
 	selfPID := strconv.Itoa(os.Getpid())
 	for _, e := range entries {
 		if _, err := strconv.Atoi(e.Name()); err != nil {
@@ -263,11 +270,8 @@ func (c *collector) procExe(phase int) {
 		}
 		fmt.Fprintf(&b, "%s\t%s\n", e.Name(), target)
 		if e.Name() != selfPID {
-			if st, err := os.Stat(c.host("/proc/" + e.Name())); err == nil {
-				ageSec := int64(now.Sub(st.ModTime()).Seconds())
-				if ageSec >= 2 {
-					fmt.Fprintf(&pidAges, "%s\t%d\t%s\n", e.Name(), ageSec, target)
-				}
+			if age, ok := c.processAge(e.Name(), uptime); ok && age >= minAge {
+				fmt.Fprintf(&pidAges, "%s\t%d\t%s\n", e.Name(), int64(age.Seconds()), target)
 			}
 		}
 		if strings.HasSuffix(target, " (deleted)") || strings.HasPrefix(target, "memfd:") || strings.HasPrefix(target, "/memfd:") {
@@ -278,13 +282,52 @@ func (c *collector) procExe(phase int) {
 	}
 	c.record(a, []byte(b.String()))
 	if pidAges.Len() > 0 {
-		pa := Artifact{Name: "proc-pids", Path: c.next("proc-pids", "tsv"), Phase: phase, Kind: "procfs", Source: "/proc/* (age>=2s)"}
+		pa := Artifact{Name: "proc-pids", Path: c.next("proc-pids", "tsv"), Phase: phase, Kind: "procfs", Source: "/proc/* (running before ps)"}
 		c.record(pa, []byte(pidAges.String()))
 	}
 	if deleted.Len() > 0 {
 		da := Artifact{Name: "proc-deleted-exe", Path: c.next("proc-deleted-exe", "tsv"), Phase: phase, Kind: "procfs", Source: "/proc/*/exe (deleted|memfd sha256)"}
 		c.record(da, []byte(deleted.String()))
 	}
+}
+
+// uptime reads the seconds since boot, or 0 when they cannot be read.
+func (c *collector) uptime() time.Duration {
+	b, err := os.ReadFile(c.host("/proc/uptime"))
+	if err != nil {
+		return 0
+	}
+	first, _, _ := strings.Cut(string(b), " ")
+	sec, err := strconv.ParseFloat(first, 64)
+	if err != nil {
+		return 0
+	}
+	return time.Duration(sec * float64(time.Second))
+}
+
+// processAge is how long a process has run, from the start time in
+// /proc/<pid>/stat. That field counts clock ticks, which Linux fixes at 100
+// a second for user space on every architecture Hostveil ships for.
+func (c *collector) processAge(pid string, uptime time.Duration) (time.Duration, bool) {
+	b, err := os.ReadFile(c.host("/proc/" + pid + "/stat"))
+	if err != nil || uptime == 0 {
+		return 0, false
+	}
+	// The command name may hold spaces and parentheses; the fields after the
+	// last ")" start with the third, and the start time is the 22nd.
+	i := strings.LastIndexByte(string(b), ')')
+	if i < 0 {
+		return 0, false
+	}
+	f := strings.Fields(string(b)[i+1:])
+	if len(f) < 20 {
+		return 0, false
+	}
+	ticks, err := strconv.ParseInt(f[19], 10, 64)
+	if err != nil {
+		return 0, false
+	}
+	return uptime - time.Duration(ticks)*10*time.Millisecond, true
 }
 
 // procLDPreload scans /proc/<pid>/environ strictly for LD_PRELOAD= entries.

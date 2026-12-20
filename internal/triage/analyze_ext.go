@@ -7,7 +7,6 @@ import (
 	"net"
 	"path"
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -62,27 +61,50 @@ func (an *analysis) userlandRootkit() {
 	if la, lText, ok := an.b.one("proc-ld-preload"); ok {
 		var ev []Evidence
 		var libs []string
+		verdict := Suspicious
 		for i, l := range lines(lText) {
 			f := strings.SplitN(l, "\t", 2)
 			if len(f) < 2 || strings.TrimSpace(f[1]) == "" {
 				continue
 			}
 			libs = append(libs, fmt.Sprintf("pid %s -> %s", f[0], f[1]))
-			ev = append(ev, Evidence{Artifact: la.Path, Line: i + 1, Text: l})
+			e := Evidence{Artifact: la.Path, Line: i + 1, Text: l}
+			if hiddenLibrary(f[1]) {
+				verdict = Compromise
+				ev = append([]Evidence{e}, ev...)
+			} else {
+				ev = append(ev, e)
+			}
 		}
 		if len(ev) > 0 {
 			if len(ev) > 10 {
 				ev = ev[:10]
 			}
+			detail := "Container images set LD_PRELOAD to load an allocator such as jemalloc, so a library under a system directory may be ordinary. Confirm that each one belongs to its program."
+			if verdict == Compromise {
+				detail = "At least one library is in a temporary, home or hidden directory, where installed software keeps none. Attackers preload a library to hook system calls, steal credentials, or hide processes."
+			}
 			an.add(Indicator{
 				ID:       "process.ld-preload-env",
-				Verdict:  Compromise,
-				Title:    "A running process has LD_PRELOAD injected in its environment",
-				Detail:   fmt.Sprintf("Found LD_PRELOAD in /proc/<pid>/environ for %s. Attackers inject shared libraries via LD_PRELOAD to hook syscalls, steal credentials, or hide processes.", strings.Join(libs, "; ")),
+				Verdict:  verdict,
+				Title:    "A running process has LD_PRELOAD set in its environment",
+				Detail:   fmt.Sprintf("Found LD_PRELOAD in /proc/<pid>/environ for %s. %s", strings.Join(libs, "; "), detail),
 				Evidence: ev,
 			})
 		}
 	}
+}
+
+// hiddenLibrary reports whether an LD_PRELOAD value names a library where
+// installed software keeps none. The value may list several, separated by
+// colons or spaces.
+func hiddenLibrary(v string) bool {
+	for _, p := range strings.FieldsFunc(v, func(r rune) bool { return r == ':' || r == ' ' }) {
+		if scratchPath(p) || strings.HasPrefix(p, "/home/") || strings.HasPrefix(p, "/root/") || strings.Contains(p, "/.") {
+			return true
+		}
+	}
+	return false
 }
 
 // --- network (reverse shells) ----------------------------------------------
@@ -294,10 +316,14 @@ func (an *analysis) kernelEBPF() {
 // --- extended persistence --------------------------------------------------
 
 var (
-	sshForcedCmdRe     = regexp.MustCompile(`(?i)\bcommand="([^"]+)"`)
-	ldPreloadAssignRe  = regexp.MustCompile(`(?i)\bLD_PRELOAD\s*=`)
-	sshdAuthKeysCmdRe  = regexp.MustCompile(`(?i)^\s*AuthorizedKeysCommand\s+(.+)$`)
-	containerLayerExec = regexp.MustCompile(`(?i)(?:/(?:var/www|srv|app|public|html|uploads?|files|media|storage|attachments?)/.*\.(?:php\d?|phtml|phar|jsp|aspx?|cgi)$|^/(?:tmp|var/tmp|dev/shm)/\S+)`)
+	sshForcedCmdRe    = regexp.MustCompile(`(?i)\bcommand="([^"]+)"`)
+	ldPreloadAssignRe = regexp.MustCompile(`(?i)\bLD_PRELOAD\s*=`)
+	sshdAuthKeysCmdRe = regexp.MustCompile(`(?i)^\s*AuthorizedKeysCommand\s+(.+)$`)
+	// A server-side script in a web root, and a script or hidden file in a
+	// temporary directory. Programs write sessions, caches and sockets to
+	// /tmp all the time, so other files there say nothing.
+	containerLayerExec    = regexp.MustCompile(`(?i)/(?:var/www|srv|app|public|html|uploads?|files|media|storage|attachments?)/.*\.(?:php\d?|phtml|phar|jsp|aspx?|cgi)$`)
+	containerLayerScratch = regexp.MustCompile(`(?i)^/(?:tmp|var/tmp|dev/shm)/(?:.*/)?(?:\.[^/]+|[^/]+\.(?:sh|py|pl|rb|php\d?|elf|so))$`)
 )
 
 func (an *analysis) persistenceExtended() {
@@ -418,36 +444,37 @@ func (an *analysis) persistenceExtended() {
 func (an *analysis) containers() {
 	// 1. Check container writable-layer diffs for dropped scripts or scratch binaries.
 	if a, text, ok := an.b.one("container-diff"); ok {
-		byContainer := map[string][]Evidence{}
+		scripts, scratch := map[string][]Evidence{}, map[string][]Evidence{}
 		for i, l := range lines(text) {
 			f := strings.Split(l, "\t")
-			if len(f) < 3 {
+			if len(f) < 3 || (f[1] != "A" && f[1] != "C") {
 				continue
 			}
-			cname, kind, p := f[0], f[1], f[2]
-			if kind != "A" && kind != "C" {
-				continue
-			}
-			if containerLayerExec.MatchString(p) {
-				byContainer[cname] = append(byContainer[cname], Evidence{
-					Artifact: a.Path,
-					Line:     i + 1,
-					Text:     l,
-				})
+			e := Evidence{Artifact: a.Path, Line: i + 1, Text: l}
+			if containerLayerExec.MatchString(f[2]) {
+				scripts[f[0]] = append(scripts[f[0]], e)
+			} else if containerLayerScratch.MatchString(f[2]) {
+				scratch[f[0]] = append(scratch[f[0]], e)
 			}
 		}
-		names := make([]string, 0, len(byContainer))
-		for k := range byContainer {
-			names = append(names, k)
-		}
-		sort.Strings(names)
-		for _, cname := range names {
-			ev := byContainer[cname]
+		for _, cname := range sortedKeys(scripts) {
+			ev := scripts[cname]
 			an.add(Indicator{
 				ID:       "container.script-in-layer",
 				Verdict:  Compromise,
-				Title:    "A script or temporary file was written into a running container's layer",
-				Detail:   fmt.Sprintf("Container %s has %d added or modified script/temporary path(s) in its writable filesystem layer. Container images are immutable; a PHP/JSP script or /tmp binary added at runtime is how webshells and dropped tools appear inside containers.", cname, len(ev)),
+				Title:    "A server-side script was written into a running container's layer",
+				Detail:   fmt.Sprintf("Container %s has %d added or modified server-side script(s) in its writable layer. An image ships its scripts and keeps data in volumes; a PHP or JSP file that appears at runtime is how a webshell looks from outside.", cname, len(ev)),
+				Count:    len(ev),
+				Evidence: ev,
+			})
+		}
+		for _, cname := range sortedKeys(scratch) {
+			ev := scratch[cname]
+			an.add(Indicator{
+				ID:       "container.script-in-scratch",
+				Verdict:  Suspicious,
+				Title:    "A script or hidden file was written to a container's temporary directory",
+				Detail:   fmt.Sprintf("Container %s has %d script(s) or hidden file(s) under /tmp, /var/tmp or /dev/shm in its writable layer. Some programs unpack helpers there; dropped tools land there too.", cname, len(ev)),
 				Count:    len(ev),
 				Evidence: ev,
 			})

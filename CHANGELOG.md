@@ -2,6 +2,30 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## [3.41.1](https://github.com/seolcu/hostveil/compare/v3.41.0...v3.41.1) (2026-12-20)
+
+### Bug Fixes
+
+* **triage:** `triage verify` now checks who signed an RFC 3161 timestamp.
+  v3.41.0 compared only the hash inside the token, so a token anyone had
+  written by hand passed as verified. The timestamp authority's signature,
+  its certificate chain and the request's nonce are checked now, and
+  `--tsa-ca` names the authority's root certificate. Verify bundles that
+  v3.41.0 timestamped again with this version.
+* **triage:** added `triage seal`, which signs and timestamps a bundle on
+  another machine, so the signing key never has to be on the collected host.
+* **triage:** `triage.process.hidden-pid` never fired in v3.41.0. A process's age was read from a
+  timestamp that changes whenever `/proc` is listed, so every
+  hidden process looked too young to report.
+* **triage:** processes inside Docker containers are collected. The
+  `docker top` format v3.41.0 used works with Podman and fails with Docker.
+* **triage:** PHP session files and similar scratch files in a container's
+  `/tmp` no longer count as a compromise.
+* **triage:** `triage.web.bulk-export` reports all addresses in one
+  indicator, and the list of recently changed files shows up to 200 entries,
+  up from 10.
+* **triage:** the CASE/UCO export passes the CASE 1.3 validator.
+
 ## [3.41.0](https://github.com/seolcu/hostveil/compare/v3.40.0...v3.41.0) (2026-12-20)
 
 ### Features
