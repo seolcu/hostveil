@@ -9,8 +9,6 @@ import (
 )
 
 // captureStderr mirrors captureStdout for the stream usage errors go to.
-// A usage error that does not say which flags conflict is only half an
-// answer, so the message is asserted along with the exit code.
 func captureStderr(t *testing.T, fn func()) string {
 	t.Helper()
 	r, w, err := os.Pipe()
@@ -30,20 +28,8 @@ func captureStderr(t *testing.T, fn func()) string {
 	return <-done
 }
 
-// Every subcommand exits 2 on a flag it does not accept, that is the
-// documented usage-error contract, and it is what tells a user their
-// invocation did not do what they typed.
-//
-// Three places broke it in different ways. `history` never parsed its
-// arguments at all (`_ = args`), so any flag was accepted and ignored:
-// `hostveil history --json` printed the human table and exited 0, which is
-// the worst possible answer for a flag a scripting user would reasonably
-// try. And `fix --all` parsed --service and --action into the same flag set
-// as --all and then dropped them, so `fix --all --action 1` looked like it
-// had chosen an alternative.
-//
-// Silently accepting a flag is worse than rejecting it: the user believes
-// the flag did something.
+// A flag that is accepted and ignored leaves the user believing it did something,
+// so an unknown one exits 2.
 func TestCommandsRejectFlagsTheyDoNotAccept(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -62,10 +48,8 @@ func TestCommandsRejectFlagsTheyDoNotAccept(t *testing.T) {
 	}
 }
 
-// --all applies every Auto fix on the host. There is no single finding to
-// disambiguate with --service, and no alternative to pick with --action:
-// an Auto fix has exactly one action by definition. Combining them is a
-// contradiction, so it is a usage error.
+// --all names no single finding, and an Auto fix has exactly one action, so
+// neither flag can apply.
 func TestFixAllRejectsSingleFindingFlags(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -92,11 +76,6 @@ func TestFixAllRejectsSingleFindingFlags(t *testing.T) {
 	}
 }
 
-// The counterpart: --help is not a usage error anywhere. Go's flag package
-// reports it as flag.ErrHelp after printing usage, and treating that like a
-// parse failure is what made `hostveil <cmd> --help` exit 2 once already.
-// history now parses its arguments, so it joins the set that could regress
-// that way.
 func TestHistoryHelpExitsZero(t *testing.T) {
 	for _, arg := range []string{"-h", "--help"} {
 		code, _ := runCmd(t, func() int { return cmdHistory(context.Background(), []string{arg}) })

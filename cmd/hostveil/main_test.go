@@ -38,8 +38,6 @@ func captureStdout(t *testing.T, fn func()) string {
 	return <-done
 }
 
-// TestTopLevelHelpFlags guards issue #520: `--help`/`-h` must print the
-// top-level usage.
 func TestTopLevelHelpFlags(t *testing.T) {
 	for _, arg := range []string{"help", "--help", "-h"} {
 		var code int
@@ -56,8 +54,6 @@ func TestTopLevelHelpFlags(t *testing.T) {
 	}
 }
 
-// TestTopLevelVersionFlags guards issue #520: `--version`/`-V` must print the
-// version and exit 0.
 func TestTopLevelVersionFlags(t *testing.T) {
 	for _, arg := range []string{"version", "--version", "-V"} {
 		var code int

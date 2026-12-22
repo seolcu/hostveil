@@ -1,28 +1,18 @@
 name: E2E
 
-# Drives the real binary through the sequence that changes a host
-# (scan → fix → rescan → rollback → rescan) and checks the outcome at each
-# step, against a container seeded with genuine misconfigurations.
+# Drives the real binary through scan, fix, rescan, rollback and rescan in a
+# container seeded with misconfigurations, and checks the outcome at each step.
 #
-# Everything above this is a unit test against a fake CommandRunner, which
-# proves the checkers parse what they are handed but never that Hostveil
-# reads a real sshd_config, writes it, and puts it back. The project had
-# browser E2E in v2 and deleted it in the v3 rewrite; nothing replaced it,
-# and the demo VM is manual and asserts nothing. This is the smallest thing
-# that closes the gap and runs on every pull request.
-#
-# No Docker and no Trivy: the container domains need a daemon,
-# and this job tests the apply/rollback machinery.
-# The domains that cannot run report Skipped, which is itself asserted.
+# This job has no Docker and no Trivy. The domains that need them report Skipped,
+# which is itself asserted.
 
 on:
   push:
     branches: [main]
   pull_request:
     branches: [main]
-    # A container is built and driven through scan → fix → rollback here, and
-    # a change to prose cannot alter what that does. Not a required check, so
-    # skipping it leaves nothing pending.
+    # A change to prose cannot alter the outcome. This is not a required check,
+    # so skipping it leaves nothing pending.
     paths-ignore:
       - "**/*.md"
       - "docs/**"
@@ -38,8 +28,7 @@ permissions:
   contents: read
 
 jobs:
-  # One static binary for every job below. It is what an operator downloads,
-  # and building it once replaces a setup-go and a build in each job. Named
+  # One static binary for every job below, as an operator downloads it. Named
   # binary because ci.yml's required check is already called build.
   binary:
     runs-on: ubuntu-latest
@@ -64,26 +53,20 @@ jobs:
     needs: binary
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    # Debian: the test writes /etc/ssh/sshd_config and
-    # chmods files under /etc, and doing that to the runner would be both
-    # rude and unrepeatable. A container gives a disposable root filesystem.
+    # The test writes /etc/ssh/sshd_config and changes modes under /etc, so it
+    # needs a disposable root filesystem.
     container:
       image: debian:13
-    # This job uses a container *as* a host filesystem; the comment above says
-    # so, and it writes /etc/ssh/sshd_config to prove it. Hostveil now declines
-    # two domains inside a container, because neither can be acted on from in
-    # there: the firewall it cannot see and the kernel parameters it cannot
-    # change. That is right for an operator who ran a scan in a container by
-    # mistake, and wrong for this job, whose whole subject is the domains it
-    # would remove. See platform.AssumeHostEnv.
+    # Hostveil declines the firewall and kernel domains inside a container. This
+    # job uses the container as a host. See platform.AssumeHostEnv.
     env:
       HOSTVEIL_ASSUME_HOST: "1"
     steps:
       - name: Install the host tooling Hostveil probes for
         run: |
           apt-get update -qq
-          # openssh-server for sshd and its -t validator; iproute2 for `ss`;
-          # git because actions/checkout needs it inside a container.
+          # openssh-server for sshd and its -t validator; iproute2 for `ss`; git
+          # because actions/checkout needs it inside a container.
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
             openssh-server iproute2 ca-certificates git jq >/dev/null
 
@@ -101,28 +84,25 @@ jobs:
         run: |
           set -eux
           mkdir -p /etc/ssh/sshd_config.d
-          # The measured host's fixture (scripts/measure/fixtures). The demo VM
-          # has its own, tuned for a booth where nearly everything is Auto.
+          # The measured host's fixture. The demo VM has its own.
           cp scripts/measure/fixtures/seed/sshd_hostveil.conf /etc/ssh/sshd_config.d/00-hostveil-demo.conf
-          # sshd -t needs a host key to validate against, and Hostveil's SSH
-          # fixes run that validator before writing.
+          # sshd -t needs a host key, and Hostveil's SSH fixes run that
+          # validator.
           ssh-keygen -A
           sshd -t
 
       - name: scan finds the seeded problems and gates on them
         run: |
           set -eux
-          # Already root in the container, so elevation is neither needed nor
-          # possible; the opt-out keeps it from trying.
+          # Already root, so elevation is not needed.
           export HOSTVEIL_NO_SUDO=1
 
           set +e
           hostveil scan --json > /tmp/scan1.json
           code=$?
           set -e
-          # 1 means unfixed Critical or High findings, which is the whole
-          # point of the seed. 0 would mean the scan found nothing; 3 would
-          # mean a domain failed completely.
+          # 1 means unfixed High findings, which the seed guarantees. 0 would
+          # mean the scan found nothing; 3 that a domain failed completely.
           test "$code" = 1
 
           for id in ssh.rootlogin ssh.passwordauth ssh.emptypasswords; do
@@ -142,9 +122,7 @@ jobs:
           echo "score $before -> $after"
           test "$after" -gt "$before"
 
-          # The Auto SSH fixes are edits, so they must have taken effect on
-          # the real file, and sshd must still accept the result, which is
-          # what the fix's own validator promised.
+          # The Auto SSH fixes must be in the real file, and sshd must accept it.
           grep -q "PermitEmptyPasswords no" /etc/ssh/sshd_config.d/00-hostveil-demo.conf
           sshd -t
 
@@ -153,18 +131,11 @@ jobs:
           set -eux
           export HOSTVEIL_NO_SUDO=1
 
-          # Enabling automatic security updates is a real remediation that
-          # Hostveil knows how to apply, and it runs a command, so it leaves
-          # no restore point, and "fix everything safe" has to decline it.
-          # The package must still be absent and the finding must still be
-          # open after the batch above.
+          # Enabling automatic security updates runs a command and leaves no
+          # restore point, so `fix --all` has to decline it: the package stays
+          # absent and the finding stays open.
           #
-          # Unit tests pin the classification against a fake registry. This is
-          # the only place it meets a real apt, on a host where the finding
-          # fires, with a real `fix --all` deciding what to run.
-          # Written as an if: a negated command is
-          # exempt from errexit, so the assertion would report nothing however
-          # it turned out.
+          # Written as an if, because a negated command is exempt from errexit.
           if dpkg -s unattended-upgrades >/dev/null 2>&1; then
             echo "fix --all installed unattended-upgrades: a fix that runs commands was applied unattended"
             exit 1
@@ -181,15 +152,12 @@ jobs:
           hostveil history | tee /tmp/history.txt
           grep -q "rollback: hostveil rollback " /tmp/history.txt
 
-          # Roll back every checkpoint, newest first, which is the order
-          # history prints and the only order that is safe: two fixes to one
-          # file leave the second's content in place.
-          # rollback does not prompt, so there is nothing to confirm.
+          # Newest first, which is the order history prints and the only safe
+          # one: two fixes to one file leave the second's content in place.
           grep -o 'hostveil rollback [^] ]*' /tmp/history.txt | while read -r _ _ id; do
             hostveil rollback "$id"
           done
 
-          # Back to the seeded state: the finding that was fixed is back.
           grep -q "PermitEmptyPasswords yes" /etc/ssh/sshd_config.d/00-hostveil-demo.conf
           sshd -t
 
@@ -212,18 +180,14 @@ jobs:
 
           hostveil fix --all --yes
           hostveil history > /tmp/history2.txt
-          # Auto fixes from later domains may have newer checkpoints. Select
-          # the newest SSH checkpoint because that is the file this test edits.
+          # Fixes from other domains may have newer checkpoints.
           id=$(grep '  ssh\.' /tmp/history2.txt | head -1 | grep -o 'hostveil rollback [^] ]*' | awk '{print $3}')
 
-          # The operator edits the file themselves, after Hostveil wrote it.
           echo "# edited by the operator after the fix" >> "$conf"
           before=$(sha256sum "$conf" | cut -d' ' -f1)
 
-          # Rollback keeps no backup of its own, so overwriting those edits
-          # would be unrecoverable. It has to refuse and leave the file exactly
-          # as it found it: a refusal that still wrote would be the worst
-          # outcome this layer can produce.
+          # Overwriting those edits would be unrecoverable, so rollback has to
+          # refuse and leave the file as it found it.
           set +e
           hostveil rollback "$id" > /tmp/declined.txt 2>&1
           rc=$?
@@ -232,7 +196,7 @@ jobs:
           grep -q -- "--force" /tmp/declined.txt
           test "$(sha256sum "$conf" | cut -d' ' -f1)" = "$before"
 
-          # And --force has to be a real escape hatch: it restores the backup, edits and all.
+          # --force restores the backup, over the operator's edits.
           hostveil rollback "$id" --force
           if grep -q "edited by the operator after the fix" "$conf"; then
             echo "--force did not restore the backup: the operator's edit is still there"
@@ -252,31 +216,20 @@ jobs:
         run: |
           set -eux
           export HOSTVEIL_NO_SUDO=1
-          # No Docker daemon and no Trivy here. The invariant is that those
-          # domains are excluded, so a
-          # scan that could not look never reads as a scan that found nothing.
-          # scan exits 1 whenever unfixed Critical/High findings exist,
-          # which is exactly the state under test, so the status here is
-          # expected.
+          # No Docker daemon and no Trivy here, and a scan that could not look
+          # must not read as one that found nothing. scan exits 1 on unfixed High
+          # findings, which is expected.
           hostveil scan --json > /tmp/scan3.json || true
 
-          # Nothing below is worth anything if the selection matches no
-          # domain, so the count is asserted first. ScanState marshals as its
-          # name, and this step used to select on the ordinal instead: once
-          # #656 changed the encoding that matched nothing, `bad` was empty
-          # however the scan turned out, and a step named for the invariant
-          # went on passing without ever testing it. There is no Docker and no
-          # Trivy here, so at least one domain is always Skipped, if none is,
-          # the report changed shape and this step is looking at the wrong
-          # thing. internal/docs/e2e_test.go pins the literal below against
-          # what the model writes.
+          # At least one domain is always Skipped here. If none is, the selection
+          # matches nothing and the check below would pass without testing
+          # anything. internal/docs/e2e_test.go holds the literal to what the
+          # model writes.
           skipped=$(jq '[.domains[] | select(.state == "skipped")] | length' /tmp/scan3.json)
           test "$skipped" -gt 0 || {
             echo "no domain reported Skipped, so this step asserts nothing"; exit 1; }
 
-          # Every domain reported Skipped must have a non-applicable axis. A
-          # skipped domain scored 100 is the failure this whole invariant
-          # exists to prevent, and it is invisible in the printed report.
+          # Every domain reported Skipped must have a non-applicable axis.
           bad=$(jq -r '
             (.score.axes | map({key: (.source|tostring), value: .}) | from_entries) as $ax
             | .domains[] | select(.state == "skipped")
@@ -284,7 +237,6 @@ jobs:
             | .source' /tmp/scan3.json)
           test -z "$bad" || { echo "skipped domains still scored: $bad"; exit 1; }
 
-          # Some domains did run here, so the overall score means something.
           test "$(jq '.score.applicable' /tmp/scan3.json)" = true
 
       - name: the debug trace works and never leaks command output
@@ -296,28 +248,10 @@ jobs:
           # stdout must be unaffected by the trace.
           HOSTVEIL_DEBUG=1 hostveil scan --json 2>/dev/null | jq -e . >/dev/null
 
-      # update and uninstall are the two commands that rewrite the installed
-      # binary and delete files, and they had no integration coverage at all:
-      # 57% and 44% in unit tests, which is the furthest a unit test gets from
-      # the thing being tested when the thing is "does it really remove the
-      # file".
-      #
-      # Last, because the second half deletes the binary every step above
-      # depends on.
-      # The bug: Debian drops sbin from a non-root user's login PATH, and ufw,
-      # nft and iptables all live in /usr/sbin. exec.LookPath therefore failed
-      # for a firewall that was installed and running, the firewall domain read
-      # a front-end it could not find as one that was not installed, and every
-      # front-end missing as "no firewall is active", so the host was handed
-      # the tool's most severe finding telling it to install a firewall it was
-      # already running.
-      #
-      # The unit tests in internal/platform cover LookPath. This covers the
-      # whole path, because the defect was never in LookPath's own behaviour:
-      # it was in what three layers above it concluded from a lookup that
-      # failed. It has to run unprivileged, in a login shell, or the PATH that
-      # causes it is never the PATH in effect, which is exactly why every
-      # scan that auto-elevated hid this.
+      # Debian drops sbin from a non-root user's login PATH, and ufw, nft and
+      # iptables all live in /usr/sbin. A failed lookup must not read as a
+      # missing firewall, which is a High finding. This has to run unprivileged
+      # in a login shell, or that PATH is never in effect.
       - name: an unprivileged scan does not invent a missing firewall
         run: |
           set -eux
@@ -326,56 +260,46 @@ jobs:
           useradd -m -s /bin/bash hvtest
 
           # A login shell, so PATH is the one login.defs hands a non-root user.
-          # shellcheck disable=SC2016 # $PATH must expand inside that shell,
-          # not in this one: expanding it here would print root's PATH, which
-          # is the very difference being tested.
+          # $PATH must expand inside that shell, because expanding it here would
+          # print root's.
+          #
+          # shellcheck disable=SC2016
           su - hvtest -c 'echo "$PATH"' | tee /tmp/path.txt
           grep -q sbin /tmp/path.txt && exit 1
           su - hvtest -c 'command -v ufw' && exit 1   # invisible to this user
 
-          # HOSTVEIL_ASSUME_HOST inline: `su -` starts a
-          # login shell and resets the environment, the same way it resets
-          # PATH above. Without it the firewall domain skips for being in a
-          # container and this step stops testing the thing it is named for.
+          # Set inline, because `su -` resets the environment. Without it the
+          # firewall domain skips for being in a container.
           su - hvtest -c 'HOSTVEIL_ASSUME_HOST=1 HOSTVEIL_NO_SUDO=1 HOSTVEIL_NO_UPDATE_CHECK=1 hostveil scan' \
             >/tmp/fw.txt 2>&1 || true
 
-          # ufw is installed. Saying otherwise is a fabricated High finding,
-          # and it is the most severe thing this program can say.
+          # ufw is installed, so this would be a fabricated High finding.
           grep -q 'firewall.inactive' /tmp/fw.txt && exit 1
 
-          # And the accurate answer in its place: a coverage gap, because a
-          # non-root user cannot read the firewall state either.
+          # A non-root user cannot read the firewall state, so the answer is a
+          # coverage gap.
           grep -q 'firewall partial' /tmp/fw.txt
 
       - name: update and uninstall refuse a binary they did not install
         run: |
           set -eux
           export HOSTVEIL_NO_SUDO=1
-          # The build above put it in /usr/local/bin, which is not where any
-          # install path this program knows about puts it. Refusing there is
-          # the documented promise: guessing means overwriting a file some
-          # other tool believes it owns.
+          # These two steps come last, because the next one deletes the binary.
+          # No install method puts it in /usr/local/bin, so Hostveil cannot tell
+          # which tool owns the file and has to refuse.
           test -x /usr/local/bin/hostveil
           hostveil uninstall --yes >/tmp/un.txt 2>&1 && exit 1
           grep -qi 'could not tell how this binary was installed' /tmp/un.txt
           test -x /usr/local/bin/hostveil   # and it is still there
 
-          # The update half of the same promise, which had no coverage at all
-          # despite this step's name. update reaches the network before it
-          # looks at the origin, so the unconditional assertion is the one
-          # that holds either way: nothing was written. A self-updater that
-          # half-writes on a path it does not understand is the failure worth
-          # pinning, and it is the failure a checkpoint cannot undo.
+          # update reaches the network before it looks at the origin, so this
+          # holds whether or not GitHub answers: nothing was written.
           before=$(sha256sum /usr/local/bin/hostveil | cut -d' ' -f1)
           hostveil update --yes >/tmp/up.txt 2>&1 || true
           test "$(sha256sum /usr/local/bin/hostveil | cut -d' ' -f1)" = "$before"
 
-          # And if it got as far as having an opinion about the origin, it
-          # refused there, in the documented words. Conditional on the release
-          # lookup having worked, and said out loud when it did not: a GitHub
-          # outage must not turn into a red build over something this step
-          # never got to observe, and it must not pass silently either.
+          # Conditional on the release lookup having worked, so a GitHub outage
+          # does not fail the build. The else branch reports that it did not.
           if grep -q 'is available' /tmp/up.txt; then
             grep -qi 'could not tell how this binary was installed' /tmp/up.txt
           else
@@ -383,8 +307,7 @@ jobs:
             cat /tmp/up.txt
           fi
 
-          # --check writes nothing, whatever it finds. That is its whole
-          # contract: a cron job runs it on unattended hosts.
+          # --check writes nothing; a cron job runs it on unattended hosts.
           hostveil update --check >/tmp/upc.txt 2>&1 || true
           test "$(sha256sum /usr/local/bin/hostveil | cut -d' ' -f1)" = "$before"
 
@@ -392,8 +315,8 @@ jobs:
         run: |
           set -eux
           export HOSTVEIL_NO_SUDO=1
-          # Where the install script puts it, which is the origin Hostveil
-          # recognises without asking a package manager.
+          # Where the install script puts it, which Hostveil recognises without
+          # asking a package manager.
           cp /usr/local/bin/hostveil /usr/bin/hostveil
           hostveil scan >/dev/null 2>&1 || true
           test -d /var/lib/hostveil
@@ -401,21 +324,15 @@ jobs:
           /usr/bin/hostveil uninstall --yes >/tmp/un2.txt 2>&1
           test ! -e /usr/bin/hostveil
 
-          # The promise the docs make, and the reason uninstalling is not a
-          # decision to give up the ability to undo the fixes: the state
-          # directory survives, and the command to remove it is printed rather
-          # than run.
+          # The state directory survives, so the fixes can still be undone, and
+          # the command to remove it is printed.
           test -d /var/lib/hostveil
           grep -q '/var/lib/hostveil' /tmp/un2.txt
 
-  # The fixes that no batch applies. `fix --all --review` (the path the
-  # roundtrip job above and scripts/measure/run.sh both take) skips every
-  # individual-only fix, so until this job they had only ever run
-  # against a fake CommandRunner. These scenarios need a Docker daemon and
-  # systemd as PID 1, which a job container does not have, so they run on the
-  # runner VM itself; it is discarded when the job ends, which is what makes
-  # editing /etc and restarting daemons here acceptable. Nothing in it touches
-  # the firewall, which would be the runner's own network.
+  # The fixes that no batch applies, which the roundtrip job above therefore
+  # skips. They need a Docker daemon and systemd as PID 1, which a job container
+  # does not have, so they run on the runner VM. It is discarded when the job
+  # ends.
   individual-fixes:
     needs: binary
     runs-on: ubuntu-latest
@@ -424,24 +341,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # compose, the Docker daemon (including a restart that fails and
-          # must put the original daemon.json back), systemd and nginx.
+          # Includes a daemon restart that fails and must put daemon.json back.
           - group: host
             scenarios: compose dockerd dockerd-revert systemd nginx
-          # The firewall fixes, on a VM of their own: they enable ufw with a
-          # default-deny inbound policy, which would change what every
-          # scenario after them could reach. The runner talks to GitHub
-          # outbound only, so denying inbound does not cut the job off.
+          # A VM of its own, because it denies inbound traffic by default. The
+          # runner talks to GitHub outbound only.
           - group: ufw
             scenarios: ufw
-          # k3s's control-plane fixes against a real single-node k3s: the
-          # check is what an unauthenticated request to the API server gets.
           # Its own VM, because k3s brings its own containerd and iptables.
           - group: k3s
             scenarios: k3s
-          # Caddy's admin API and Traefik's dashboard are checked by whether
-          # they still answer, and the OpenClaw edit by what OpenClaw itself
-          # reads back from the file.
           - group: proxies
             scenarios: caddy traefik openclaw
             node: true
@@ -454,9 +363,9 @@ jobs:
       - uses: actions/setup-node@v7
         if: ${{ matrix.node }}
         with:
-          # openclaw's package declares a minimum patch release of node 24
-          # that it raises without notice (24.16, then 24.22.1), and "24"
-          # alone means whichever 24.x the runner image cached.
+          # openclaw declares a minimum patch release of node 24 and raises it
+          # without notice, and "24" alone means whichever 24.x the runner image
+          # cached.
           node-version: "24"
           check-latest: true
 
@@ -468,9 +377,9 @@ jobs:
       - name: Install the binary
         run: sudo install -m 0755 /tmp/hostveil-bin/hostveil /usr/local/bin/hostveil
 
-      # Every scenario runs whatever happened to the one before it, so one
-      # failure does not hide the next. PATH is passed through because sudo's
-      # secure_path would otherwise drop the node setup-node installed.
+      # Every scenario runs whatever happened to the one before it. PATH is
+      # passed through because sudo's secure_path would drop the node setup-node
+      # installed.
       - name: ${{ matrix.scenarios }}
         env:
           SCENARIOS: ${{ matrix.scenarios }}
@@ -483,12 +392,8 @@ jobs:
           done
           exit "$rc"
 
-  # Fedora as a full host. No runner is Fedora, so this boots one
-  # under KVM with scripts/e2e/vm.sh, the same VM a developer runs locally.
-  # Every dnf-side probe of the updates domain was wrong on dnf5 and right
-  # against the fake runner: zero pending security updates on a host with
-  # eighty, a timer that read as off after it was enabled, and a fix that
-  # enabled a timer which installs nothing.
+  # No runner is Fedora, so this boots one under KVM with scripts/e2e/vm.sh. dnf5
+  # behaves differently from what a fake runner shows.
   individual-fixes-fedora:
     needs: binary
     runs-on: ubuntu-latest
@@ -512,8 +417,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq qemu-system-x86 qemu-utils genisoimage >/dev/null
 
-      # The cloud image only; provisioning runs every time, so what is tested
-      # is a fresh install.
+      # Only the cloud image is cached. Provisioning runs every time.
       - uses: actions/cache@v6
         with:
           path: ~/.cache/hostveil/e2e/fedora/Fedora-Cloud-Base-*.qcow2
@@ -522,16 +426,15 @@ jobs:
       - name: dnf-automatic, pending security updates and the reboot check on Fedora 44
         run: scripts/e2e/vm.sh run fedora-updates
 
-      # firewalld, the default on Fedora and the RHEL family, where every
-      # firewall fix was ufw-only. "From outside" is a real request through
-      # a port vm.sh forwards, so firewalld is what decides it.
+      # "From outside" is a real request through a port vm.sh forwards, so
+      # firewalld decides it.
       - name: firewalld refuses, opens and closes ports, and the firewall fixes on Fedora 44
         if: ${{ !cancelled() }}
         run: scripts/e2e/vm.sh run fedora-firewall
 
-  # Proxmox VE cannot be installed on a runner, and the fix does not need it
-  # to be: it rewrites an apt source, so apt against the real Proxmox
-  # repositories is the test, in both formats the two supported releases use.
+  # Proxmox VE cannot be installed on a runner. The fix rewrites an apt source,
+  # so the test is apt against the real Proxmox repositories, in both formats the
+  # two supported releases use.
   individual-fixes-proxmox:
     needs: binary
     runs-on: ubuntu-latest
@@ -563,21 +466,11 @@ jobs:
       - name: the rewritten source is one apt can use
         run: scripts/e2e/individual.sh proxmox
 
-  # Hostveil publishes archives and packages for hosts that are not Debian,
-  # and until now it had never been run on one. Both gaps are real: the CVE
-  # and container domains sit behind a daemon, the updates domain branches on
-  # apt versus dnf and skips on apk, and the binary is only static because
-  # CGO_ENABLED=0 is set in one place that nothing checks; enable cgo by
-  # accident and Alpine support disappears with no test to notice.
+  # Alpine runs the binary under musl. It is static only because CGO_ENABLED=0 is
+  # set in one place, and enabling cgo would break Alpine.
   #
-  # The assertion is the invariant this repository states most often, in the
-  # one form that holds on every distribution: a domain that is not `done`
-  # must say why. "I could not look" and "there is nothing there" produce the
-  # same empty list and mean opposite things, and a reason is the only thing
-  # separating them on the operator's screen.
-  #
-  # The binary is built on the runner and mounted in. That is what an operator downloads, so it is what should be
-  # tested, and Alpine exists here to run it under musl.
+  # A domain that is not `done` must say why: "could not look" and "nothing
+  # there" produce the same empty list.
   distros:
     needs: binary
     runs-on: ubuntu-latest
@@ -603,11 +496,9 @@ jobs:
             -e HOSTVEIL_NO_SUDO=1 -e HOSTVEIL_NO_UPDATE_CHECK=1 \
             ${{ matrix.image }} hostveil scan --json > /tmp/scan.json || true
 
-          # It ran at all. On Alpine that is the musl check, and it is the
-          # whole reason this image is in the matrix.
+          # It ran at all, which is the musl check.
           jq -e '.score.overall != null' /tmp/scan.json
 
-          # Every domain that did not complete says why, in words.
           jq -e '[.domains[] | select(.state != "done") | select((.reason // "") == "")] | length == 0' \
             /tmp/scan.json || {
               echo "a domain reported a non-done state with no reason:"
@@ -615,14 +506,11 @@ jobs:
               exit 1
             }
 
-          # And it did not simply skip everything, which would satisfy the
-          # rule above while testing nothing.
+          # Skipping everything would satisfy the rule above.
           jq -e '[.domains[] | select(.state == "done")] | length > 0' /tmp/scan.json
 
-          # These images really are containers, so the container gate must
-          # fire, and the firewall domain must be the one that goes. Before
-          # it existed both of these scored the firewall axis 50/100 on a
-          # fabricated High about a firewall a container cannot have.
+          # A container cannot have its own firewall, so the firewall domain must
+          # skip and report nothing.
           jq -e '.domains[] | select(.source == "firewall") | select(.state != "done")' /tmp/scan.json
           jq -e '[.findings[]? | select(.id == "firewall.inactive")] | length == 0' /tmp/scan.json
 

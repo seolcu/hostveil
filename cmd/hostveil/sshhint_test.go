@@ -2,8 +2,6 @@ package main
 
 import "testing"
 
-// The hint is the answer to "which address do I open?", and every part of it
-// has to be right or the operator pastes a command that fails somewhere else.
 func TestTheSSHHintForwardsTheDashboardsOwnPort(t *testing.T) {
 	env := func(m map[string]string) func(string) string {
 		return func(k string) string { return m[k] }
@@ -21,9 +19,6 @@ func TestTheSSHHintForwardsTheDashboardsOwnPort(t *testing.T) {
 			want: "ssh -N -L 8787:127.0.0.1:8787 seolcu@10.0.0.2",
 		},
 		{
-			// serve elevates, so by the time this runs the process is root.
-			// Recommending root@ would recommend the login Hostveil reports
-			// as a finding.
 			name: "the login name over the elevated one",
 			vars: map[string]string{"SSH_CONNECTION": "10.0.0.9 51234 10.0.0.2 22",
 				"SUDO_USER": "seolcu", "USER": "root"},
@@ -55,9 +50,6 @@ func TestTheSSHHintForwardsTheDashboardsOwnPort(t *testing.T) {
 			want: "",
 		},
 		{
-			// A shell that exports the name without the value, or a variable
-			// somebody set by hand. A hint built from half of it would name a
-			// host that is not there.
 			name: "a truncated SSH_CONNECTION",
 			vars: map[string]string{"SSH_CONNECTION": "10.0.0.9 51234", "USER": "ops"},
 			addr: "127.0.0.1:8787",

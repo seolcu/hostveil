@@ -13,24 +13,10 @@ from PIL import Image, ImageDraw, ImageFont
 
 SGR_RE = re.compile(r"\x1b\[([0-9;]*)m")
 
-# The ground and the default ink, which is to say: the hostveil theme's Ink and Bone,
-# the two roles internal/ui/theme gives Hostveil's default theme.
-#
-# They have to come from somewhere, because a terminal capture does not carry
-# them. A TUI does not paint its own background (it draws on whatever the
-# terminal is already showing) and `tmux capture-pane` records the cells,
-# not the window underneath them. So every glyph that leaves the colour at
-# the terminal default arrives here as a bare `39`/`49`, and this file has to
-# decide what those mean.
-#
-# It used to answer #090b12, a near-black that no theme in this project
-# contains, so the screenshot showed Hostveil's palette floating on a ground
-# Hostveil never draws. Anything reading the picture as "what it looks like
-# on my machine" was reading a colour scheme that does not exist.
-#
-# HOSTVEIL_ANSI2PNG_BG and _FG override them, which is what a capture of a
-# non-default theme needs: the values are in internal/ui/theme, one Ink and
-# one Bone per theme.
+# The hostveil theme's Ink and Bone (internal/ui/theme). A terminal capture does
+# not record the terminal's own colours: a cell left at the default arrives as
+# `39`/`49`. HOSTVEIL_ANSI2PNG_BG and _FG override these for a capture of another
+# theme.
 DEFAULT_BG = (0x11, 0x11, 0x13)  # hostveil Ink
 DEFAULT_FG = (0xF5, 0xF5, 0xF7)  # hostveil Bone
 
@@ -59,14 +45,8 @@ def parse_hex(value: str, what: str) -> tuple[int, int, int]:
 def xterm256(index: int) -> tuple[int, int, int]:
     """One entry of the xterm-256 palette as RGB.
 
-    This exists because a screenshot taken from a real terminal is a 256-colour
-    screenshot. hostveil's subject is servers, servers are reached over SSH,
-    SSH does not forward COLORTERM, and so colorprofile degrades the TUI to
-    xterm-256 on very nearly every real session: the same fact
-    internal/ui/tui/quantize_test.go holds the palettes to. A capture off a
-    real host therefore arrives as `38;5;N`, and a renderer that understands
-    only truecolor drops every colour on the floor and produces a monochrome
-    picture of a colourful program.
+    A capture over SSH arrives as `38;5;N`, because SSH does not forward
+    COLORTERM and the TUI degrades to xterm-256.
     """
     if index < 16:
         return ANSI_16[index]
@@ -192,12 +172,8 @@ def ansi_to_image(text: str, font_path: str, font_size: int = 13) -> Image.Image
     return img
 
 
-# Where DejaVu Sans Mono lives, by packaging convention. The first
-# entry is Debian's and was the only one this script knew, so it worked on the
-# machine it was written on and raised "cannot open resource" everywhere else,
-# including Fedora, where the same font is packaged under a different path.
-# The published screenshot is rendered with this font, so falling back to
-# whatever else is installed would silently change how the website looks.
+# Where distributions put DejaVu Sans Mono. No other font is used as a fallback,
+# because that would change how the published screenshot looks.
 FONT_CANDIDATES = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",       # Debian, Ubuntu
     "/usr/share/fonts/dejavu-sans-mono-fonts/DejaVuSansMono.ttf",  # Fedora, RHEL
@@ -210,11 +186,8 @@ FONT_CANDIDATES = (
 def resolve_font() -> str:
     """The font the published screenshot is rendered with, or an explanation.
 
-    HOSTVEIL_ANSI2PNG_FONT overrides it, which is the escape hatch for a
-    host that keeps its fonts somewhere none of the candidates name. It is
-    not a default: rendering the site's screenshot in a different typeface
-    is a change to how the website looks, and it should be something
-    somebody asked for.
+    HOSTVEIL_ANSI2PNG_FONT overrides it, for a host that keeps the font
+    somewhere else.
     """
     override = os.environ.get("HOSTVEIL_ANSI2PNG_FONT")
     if override:

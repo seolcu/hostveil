@@ -17,11 +17,8 @@ import (
 	"github.com/seolcu/hostveil/internal/check/checktest"
 )
 
-// The question every one of these is about: may Hostveil touch this file, and
-// with which tool. Getting it wrong does not produce an error, it produces a
-// package database describing a file that is no longer there, and the next
-// `apt upgrade` either reverts the update or refuses to proceed. Neither
-// points back at hostveil.
+// Overwriting a packaged binary leaves dpkg or rpm describing a file that is
+// gone.
 func TestTheOriginDecidesWhichToolActs(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -60,16 +57,13 @@ func TestTheOriginDecidesWhichToolActs(t *testing.T) {
 			want: OriginRPM,
 		},
 		{
-			// The install script's destination, with no package manager
-			// claiming it.
 			name: "the install script put it there",
 			run:  checktest.New().Without("dpkg", "rpm"),
 			path: "/usr/bin/hostveil",
 			want: OriginStandalone,
 		},
 		{
-			// A copy somebody dropped somewhere. Hostveil does not know what
-			// it is and must not delete it.
+			// Hostveil does not know what this copy is and must not delete it.
 			name: "a copy somewhere else",
 			run:  checktest.New().Without("dpkg", "rpm"),
 			path: "/opt/tools/hostveil",
@@ -90,9 +84,8 @@ func TestTheOriginDecidesWhichToolActs(t *testing.T) {
 	}
 }
 
-// A package manager's claim beats the location. A host that has done something
-// unusual can have a packaged binary inside GOBIN, and rebuilding it from
-// source would leave dpkg describing a file the Go toolchain overwrote.
+// Rebuilding a packaged binary that is inside GOBIN would overwrite a file dpkg
+// owns.
 func TestAPackageClaimBeatsTheLocation(t *testing.T) {
 	t.Setenv("GOBIN", "/usr/bin")
 	run := checktest.New().Also("dpkg").Script("hostveil: /usr/bin/hostveil\n", "dpkg", "-S", "/usr/bin/hostveil")
@@ -101,7 +94,6 @@ func TestAPackageClaimBeatsTheLocation(t *testing.T) {
 	}
 }
 
-// go install's destination is recognised so Hostveil rebuilds it.
 func TestAGoInstallBinaryIsRecognised(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("GOBIN", dir)
@@ -111,8 +103,7 @@ func TestAGoInstallBinaryIsRecognised(t *testing.T) {
 	}
 }
 
-// stubClient answers canned bodies, so the verification logic can be driven
-// without a network.
+// stubClient answers canned bodies.
 type stubClient struct {
 	head string            // Location header for the HEAD request
 	body map[string]string // url -> body
@@ -164,9 +155,7 @@ func TestAnAddonResolvesToItsOwnRepositoryAndFiles(t *testing.T) {
 	}
 }
 
-// A 200 where a redirect belongs means something answered instead of GitHub,
-// and treating its body as a version is how a captive portal becomes an
-// install.
+// A captive portal can answer 200 with a page of its own.
 func TestLatestRefusesAnAnswerThatIsNotARedirect(t *testing.T) {
 	c := stubClient{head: ""}
 	if _, err := Latest(context.Background(), c); err == nil {
@@ -174,8 +163,7 @@ func TestLatestRefusesAnAnswerThatIsNotARedirect(t *testing.T) {
 	}
 }
 
-// The checksum is the gate. This is the whole safety argument
-// for a program that is about to replace itself as root.
+// The checksum is what protects a program that replaces itself as root.
 func TestDownloadRefusesAnArchiveThatDoesNotMatch(t *testing.T) {
 	rel := Release{
 		Version: "3.17.0", Asset: "a.tar.gz",
@@ -274,9 +262,7 @@ func TestBinaryFromArchiveRejectsUnsafeShapes(t *testing.T) {
 	}
 }
 
-// gh missing is a note; gh saying no is a refusal. The asymmetry is intended:
-// "I could not check" and "I checked and it does not hold" are different
-// answers and only one of them is a reason to stop.
+// gh is optional, so its absence is allowed. Its refusal is not.
 func TestProvenanceFailureStopsAndAbsenceDoesNot(t *testing.T) {
 	ctx := context.Background()
 
@@ -293,8 +279,7 @@ func TestProvenanceFailureStopsAndAbsenceDoesNot(t *testing.T) {
 	}
 }
 
-// Replacing preserves the mode of the file being replaced, so a deployment
-// that tightened it keeps its choice.
+// A deployment that tightened the mode keeps its choice.
 func TestReplaceIsAtomicAndKeepsTheMode(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "hostveil")
@@ -315,15 +300,13 @@ func TestReplaceIsAtomicAndKeepsTheMode(t *testing.T) {
 	if info.Mode().Perm() != 0o750 {
 		t.Errorf("mode = %v, want the mode the old file had", info.Mode().Perm())
 	}
-	// Nothing left behind in the directory it staged through.
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 1 {
 		t.Errorf("%d files left in the directory, want just the binary", len(entries))
 	}
 }
 
-// The package asset names are the ones the release publishes. Getting
-// this wrong means a 404 that reads like a network problem.
+// A wrong name is a 404 that reads like a network problem.
 func TestPackageAssetNamesMatchTheRelease(t *testing.T) {
 	deb, err := PackageAsset(OriginDeb, "3.17.0")
 	if err != nil {
@@ -337,8 +320,7 @@ func TestPackageAssetNamesMatchTheRelease(t *testing.T) {
 	}
 }
 
-// Uninstalling must not offer to delete the checkpoints as part of the same
-// action, and must say where they are.
+// Uninstalling must not delete the checkpoints, and must say where they are.
 func TestTheStateNoteNamesTheDirectoryWithoutRemovingIt(t *testing.T) {
 	dir := t.TempDir()
 	note := StateNote(dir)
@@ -353,19 +335,14 @@ func TestTheStateNoteNamesTheDirectoryWithoutRemovingIt(t *testing.T) {
 	}
 }
 
-// The two sides of this comparison disagree about the leading v, and
-// getting it wrong is silent: `hostveil update` on a current host announces an
-// update and reinstalls the version it is already running.
-//
-// goreleaser stamps `-X main.version=v{{.Version}}`, so a released binary says
-// "v3.17.0". Latest trims the tag to "3.17.0" because that is what builds an
-// asset URL.
+// The binary is stamped with a leading v and Latest trims it. If they compared
+// unequal, `hostveil update` would reinstall the current release.
 func TestVersionsCompareAcrossTheLeadingV(t *testing.T) {
 	for _, tc := range []struct {
 		a, b string
 		want bool
 	}{
-		{"v3.17.0", "3.17.0", true}, // the case that shipped wrong
+		{"v3.17.0", "3.17.0", true},
 		{"3.17.0", "v3.17.0", true},
 		{"v3.17.0", "v3.17.0", true},
 		{"3.17.0", "3.17.0", true},

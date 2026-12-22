@@ -12,21 +12,16 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The docs restate things the code decides (axis weights, which findings
-// have a fix button) and nothing has ever checked that the restatement is
-// still true. It was not: the checks table labelled thirteen findings
-// "Review" that had no registered fix and were shown as Manual, and the
-// scoring section described an additive penalty model two releases after
-// it stopped being additive. Both went unnoticed because prose cannot fail
-// a build. These tests give it a way to.
+// The docs restate axis weights, fix kinds and enum names. These tests hold them
+// to the code.
 
 var (
 	// <tr><td><code>compose.ds016</code></td>…<td>Manual</td></tr>
 	findingRow = regexp.MustCompile(`<tr><td><code>([a-z0-9.\-]+)</code></td>.*?<td>([^<]*)</td></tr>`)
-	// <tr><td>Container exposure</td><td>20</td></tr>: a whole-cell number,
-	// so the severity-share table ("1/2 of what remains") cannot match.
+	// A whole-cell number, so the severity-share table ("1/2 of what remains")
+	// cannot match.
 	weightRow = regexp.MustCompile(`<tr><td>([^<]+)</td><td>(\d+)</td></tr>`)
-	// <span class="sev high">HIGH</span>, wherever one appears.
+	// <span class="sev high">HIGH</span>
 	severityChip = regexp.MustCompile(`<span class="sev ([a-z\-]+)">([^<]*)</span>`)
 )
 
@@ -45,25 +40,8 @@ func docsPage(t *testing.T, lang, slug string) string {
 	return string(b)
 }
 
-// checkerAsksForMore records the findings whose documented kind is stricter
-// than the registry can show from a representative finding, and why.
-//
-// It used to hold every fix a checker always declares Review for. Those now
-// live in fix.checkerDeclaresReview, which the registry applies, so the
-// registry reports the kind a user is shown and this list does not have to
-// repeat it. What is left is the case the registry cannot settle on its own:
-// agent.exec-unrestricted reads its safe values out of the finding, so how
-// many alternatives it has (and so whether it is Review) depends on which
-// config key tripped, and fixtest builds a finding carrying neither.
-var checkerAsksForMore = map[string]string{
-	"agent.exec-unrestricted": "deny and ask are both correct and the operator picks, so the checker declares Review whenever tools.exec.security is what tripped",
-}
-
-// TestDocumentedFixKindsMatchTheRegistry is the guard for the failure that
-// shipped: a table promising a fix button for findings the
-// registry declines, which Engine.classify demotes to Manual. The column
-// was transcribing what each checker asks for, which is only half of how
-// remediation is settled.
+// A kind less cautious than the registered fix would promise unattended
+// application of something the user has to approve.
 func TestDocumentedFixKindsMatchTheRegistry(t *testing.T) {
 	registry := fix.Default()
 	for _, lang := range docLangs {
@@ -88,12 +66,8 @@ func TestDocumentedFixKindsMatchTheRegistry(t *testing.T) {
 				continue
 			}
 
-			// EffectiveKind: an Auto-shaped fix that runs a command
-			// reaches the user as Review, and the column has to say so. This
-			// is the half of the resolution the docs used to bake in from the
-			// wrong side: updates.disabled is registered Auto and documented
-			// Review, and nothing checked that the two agreed for the reason
-			// they do.
+			// EffectiveKind: an Auto-shaped fix that runs a command reaches the
+			// user as Review.
 			fx, ok, err := registry.Build(fixtest.Finding(id))
 			if err != nil || !ok {
 				t.Errorf("%s: cannot build %s to check its documented kind: ok=%v err=%v", lang, id, ok, err)
@@ -105,9 +79,9 @@ func TestDocumentedFixKindsMatchTheRegistry(t *testing.T) {
 					"the column is less cautious than the fix a user is handed",
 					lang, id, col, effective)
 			case documented > effective:
-				if _, deliberate := checkerAsksForMore[id]; !deliberate {
+				if _, ok := dependsOnFinding[id]; !ok {
 					t.Errorf("%s: docs list %s as %q while the registry shapes it %v; "+
-						"if a checker declares the stricter kind, say so in checkerAsksForMore; "+
+						"if the kind depends on the finding, say so in dependsOnFinding; "+
 						"otherwise the column is wrong", lang, id, col, effective)
 				}
 			}
@@ -115,10 +89,8 @@ func TestDocumentedFixKindsMatchTheRegistry(t *testing.T) {
 	}
 }
 
-// A finding listed in checkerAsksForMore that the registry has caught up
-// with is a stale exception, and a stale exception is a hole: it silently
-// re-permits the mismatch the list exists to make deliberate.
-func TestNoStaleCheckerAsksForMoreEntries(t *testing.T) {
+// An entry the registry has caught up with would hide a later mismatch.
+func TestNoStaleDependsOnFindingEntries(t *testing.T) {
 	registry := fix.Default()
 	for _, lang := range docLangs {
 		documented := map[string]model.RemediationKind{}
@@ -127,28 +99,26 @@ func TestNoStaleCheckerAsksForMoreEntries(t *testing.T) {
 				documented[row[1]] = k
 			}
 		}
-		for id := range checkerAsksForMore {
+		for id := range dependsOnFinding {
 			doc, listed := documented[id]
 			if !listed {
-				t.Errorf("%s: checkerAsksForMore lists %s but the checks table does not", lang, id)
+				t.Errorf("%s: dependsOnFinding lists %s but the checks table does not", lang, id)
 				continue
 			}
 			fx, ok, err := registry.Build(fixtest.Finding(id))
 			if err != nil || !ok {
-				t.Errorf("%s: checkerAsksForMore lists %s but it has no buildable fix: ok=%v err=%v", lang, id, ok, err)
+				t.Errorf("%s: dependsOnFinding lists %s but it has no buildable fix: ok=%v err=%v", lang, id, ok, err)
 				continue
 			}
 			if doc <= fx.EffectiveKind() {
 				t.Errorf("%s: %s is no longer documented stricter than its fix (%v vs %v); drop the "+
-					"checkerAsksForMore entry so the exact check applies again", lang, id, doc, fx.EffectiveKind())
+					"dependsOnFinding entry so the exact check applies again", lang, id, doc, fx.EffectiveKind())
 			}
 		}
 	}
 }
 
-// TestDocumentedAxisWeightsMatchTheCode pins the weight table against
-// axisDefs. The caps are reachable without exporting anything: a scored
-// empty report carries each axis's MaxPenalty.
+// A scored empty report carries each axis's cap as MaxPenalty.
 func TestDocumentedAxisWeightsMatchTheCode(t *testing.T) {
 	var caps []int
 	for _, ax := range model.ScoreReport(nil, nil).Axes {
@@ -172,15 +142,7 @@ func TestDocumentedAxisWeightsMatchTheCode(t *testing.T) {
 	}
 }
 
-// The CLI reference documents the exact strings `scan --json` can put in
-// each enumerated field, and that sentence is a contract: somebody is
-// writing a `jq` filter against it.
-//
-// It went stale silently. The severity levels were renamed and the page went
-// on listing the previous names (beside a sample payload that also carried
-// one) while the prose two paragraphs up had already been updated, so the
-// page contradicted itself and still built green. Nothing read these values
-// because they are prose in a <code> tag.
+// Users write `jq` filters against these names.
 func TestTheDocumentedJSONValuesAreTheOnesTheModelEmits(t *testing.T) {
 	for _, lang := range docLangs {
 		page := docsPage(t, lang, "cli")
@@ -190,9 +152,8 @@ func TestTheDocumentedJSONValuesAreTheOnesTheModelEmits(t *testing.T) {
 					"and the encoder emits it", lang, want)
 			}
 		}
-		// And nothing a previous release emitted, which is what makes this a
-		// tripwire: a name that only survives in
-		// the legacy read path must not be documented as output.
+		// Names from older releases are still read from saved snapshots, but
+		// never written.
 		for _, gone := range []string{"exposed", "weak", "hardening", "critical"} {
 			if strings.Contains(page, "<code>"+gone+"</code>") {
 				t.Errorf("%s cli reference still documents %q as a `scan --json` value; "+
@@ -202,8 +163,7 @@ func TestTheDocumentedJSONValuesAreTheOnesTheModelEmits(t *testing.T) {
 	}
 }
 
-// jsonEnumNames is every name the enumerated fields of `scan --json` can
-// hold, taken from the model.
+// jsonEnumNames is every name the enumerated fields of `scan --json` can hold.
 func jsonEnumNames() []string {
 	var out []string
 	for _, s := range model.AllSeverities() {
@@ -218,24 +178,14 @@ func jsonEnumNames() []string {
 	return out
 }
 
-// TestEverySeverityChipNamesARealLevel is the guard the severity column never
-// had.
-//
-// Two tests read the finding table and neither looked at this cell:
-// findingRow captures the last column (the fix kind) and weightRow avoids the
-// severity table. So roughly a hundred and twenty cells across two
-// languages restated a model enum with nothing checking the restatement, and
-// when the four-level scale became three, a missed cell would have gone on
-// naming a level that no longer exists, styled by a CSS class that no longer
-// exists, which renders as unstyled text and raises no error.
+// A chip naming a level that does not exist renders as unstyled text and raises
+// no error.
 func TestEverySeverityChipNamesARealLevel(t *testing.T) {
 	known := map[string]bool{}
 	for _, s := range model.AllSeverities() {
 		known[s.String()] = true
 	}
 	for _, lang := range docLangs {
-		// Both pages that render severity chips. The scoring page carries a
-		// dozen or more of its own and was not covered when it was added.
 		chips := severityChip.FindAllStringSubmatch(checksPage(t, lang)+docsPage(t, lang, "scoring"), -1)
 		if len(chips) == 0 {
 			t.Fatalf("%s: no severity chips parsed; the markup changed", lang)
@@ -248,8 +198,6 @@ func TestEverySeverityChipNamesARealLevel(t *testing.T) {
 					lang, class, model.AllSeverities())
 				continue
 			}
-			// The class and the word have to be the same level. A chip reading
-			// HIGH in the colour of low is worse than either alone.
 			if !strings.EqualFold(text, class) {
 				t.Errorf("%s: severity chip is styled %q but reads %q", lang, class, text)
 			}
@@ -276,20 +224,13 @@ func missing(a, b []string) []string {
 	return out
 }
 
-// Every finding a docs page names in prose must be one a checker can emit.
-// A worked example built on an ID that was renamed or retired is an argument
-// about something that no longer happens, and it reads as authoritative.
-//
-// The scoring page is the one that matters most here: its worked example
-// prints per-finding arithmetic, so a retired ID there is a sum a reader
-// cannot reproduce.
+// A finding ID that was renamed or retired must not stay in a worked example.
 func TestProseCitesOnlyRealFindings(t *testing.T) {
 	documented := map[string]bool{}
 	for _, row := range findingRow.FindAllStringSubmatch(checksPage(t, "en"), -1) {
 		documented[row[1]] = true
 	}
-	// sysctl.d is a directory path, and it is spelled the same
-	// way. Anything else the pattern picks up has to be real.
+	// sysctl.d is a directory, spelled the same way.
 	notAFinding := map[string]bool{"sysctl.d": true}
 
 	for _, lang := range docLangs {
@@ -304,23 +245,13 @@ func TestProseCitesOnlyRealFindings(t *testing.T) {
 	}
 }
 
-// capTableRow matches a row of the scoring page's cap table: an axis label,
-// its cap, and an argument cell. Anchored on three cells, because the funding
-// tables on the same page are three-cell too and their middle column is also
-// a number: a looser pattern reads point transfers as caps.
+// capTableRow matches a row of the scoring page's cap table: an axis label, its
+// cap, and an argument cell.
 var capTableRow = regexp.MustCompile(`<tr><td>([^<]+)</td><td>(\d+)</td><td>`)
 
-// TestScoringPageCapsMatchTheCode pins the second place the axis weights are
-// written down.
-//
-// TestDocumentedAxisWeightsMatchTheCode covers the checks page and cannot
-// cover this one: its weightRow pattern requires a two-cell row ending the
-// <tr>, and these rows carry an argument column. So the twelve caps could
-// drift from sourceDefs here with a green build, on the page that presents
-// itself as the whole model, which is the worst place for them to be wrong.
-//
-// It reads the table by its id, because the same
-// page carries two funding tables whose middle column is a point count.
+// weightRow does not match this table, because these rows have a third cell. The
+// table is found by its id, because the funding tables on the same page also have
+// a number in the middle column.
 func TestScoringPageCapsMatchTheCode(t *testing.T) {
 	var want []int
 	total := 0
@@ -351,8 +282,6 @@ func TestScoringPageCapsMatchTheCode(t *testing.T) {
 		}
 		slices.Sort(got)
 
-		// The Total row is part of the table and is the claim most worth
-		// checking: it is the one number a reader will take on trust.
 		if !strings.Contains(table, ">"+strconv.Itoa(total)+"<") {
 			t.Errorf("%s: the scoring page's cap table does not state the total %d", lang, total)
 		}
@@ -368,9 +297,7 @@ func TestScoringPageCapsMatchTheCode(t *testing.T) {
 	}
 }
 
-// The two language trees must carry the same set of doc pages. A page added
-// to one and not the other is a hole a reader falls into from the sidebar,
-// which is generated from the manifest and so lists it in both.
+// The sidebar comes from the manifest and lists every page in both languages.
 func TestBothLanguagesHaveEveryDocsPage(t *testing.T) {
 	pages := map[string][]string{}
 	for _, lang := range docLangs {

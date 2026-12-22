@@ -8,9 +8,8 @@ import (
 	"testing"
 )
 
-// repoRootFromSitegen walks up to the module root, because these tests read
-// CHANGELOG.md the way sitegen does (from the working directory) and `go
-// test` runs each package in its own directory.
+// repoRootFromSitegen walks up to the module root, because sitegen reads the
+// changelogs relative to the working directory.
 func repoRootFromSitegen(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -39,13 +38,6 @@ func inRepoRoot(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chdir(cwd) })
 }
 
-// TestEveryReleaseReachesTheChangelogPage is the pin that makes generating the
-// page worth more than writing it.
-//
-// A hand-written page can omit a release and look complete. This one is
-// converted from the file, so the only way it can omit one is a converter bug,
-// which is what this catches, by requiring every version heading in the
-// source to arrive as a linkable heading in the output.
 func TestEveryReleaseReachesTheChangelogPage(t *testing.T) {
 	inRepoRoot(t)
 
@@ -76,13 +68,6 @@ func TestEveryReleaseReachesTheChangelogPage(t *testing.T) {
 	}
 }
 
-// TestTheChangelogPageEscapesWhatItQuotes.
-//
-// The changelog quotes paths and CSS selectors that contain angle brackets:
-// `/etc/systemd/system/<unit>.d/`, `.chip.c-<abbr>`, and a converter that
-// passed those through would put a tag on the page where the file has text.
-// They are inside code spans, which is exactly where a naive converter is most
-// likely to stop escaping.
 func TestTheChangelogPageEscapesWhatItQuotes(t *testing.T) {
 	got := changelogHTML("* **core:** a path like `/etc/systemd/system/<unit>.d/` and a <bare> one\n")
 	if strings.Contains(got, "<unit>") || strings.Contains(got, "<bare>") {
@@ -101,8 +86,7 @@ func TestChangelogInlineConversion(t *testing.T) {
 		{"bold", "**core:** it moved", "<strong>core:</strong> it moved"},
 		{"emphasis", "the *whole* point", "the <em>whole</em> point"},
 		{"link", "see [#735](https://example.test/735)", `see <a href="https://example.test/735">#735</a>`},
-		// The one that matters: emphasis must not be found inside a code span,
-		// or a glob in a finding id becomes an <em>.
+		// A glob inside a code span must not be read as emphasis.
 		{"asterisk in code", "the `systemd.*` glob and `compose.*` too",
 			"the <code>systemd.*</code> glob and <code>compose.*</code> too"},
 		// Underscores are identifiers here, never emphasis.
@@ -117,12 +101,6 @@ func TestChangelogInlineConversion(t *testing.T) {
 	}
 }
 
-// TestUnsupportedMarkdownFailsTheBuild.
-//
-// The converter implements the subset the changelog uses, which is the right
-// trade only while it says so out loud when the file outgrows it. A table
-// rendered as a row of pipes would publish a mangled release and nothing would
-// notice, so sitegen refuses to write the page instead.
 func TestUnsupportedMarkdownFailsTheBuild(t *testing.T) {
 	for name, body := range map[string]string{
 		"a table":           "## [1.0.0](u) (d)\n\n| a | b |\n| - | - |\n",
@@ -144,8 +122,6 @@ func TestUnsupportedMarkdownFailsTheBuild(t *testing.T) {
 		})
 	}
 
-	// And the shapes the file uses must keep passing, or the guard
-	// has stopped being a guard and started being a wall.
 	ok := "## [3.20.1](https://x/compare) (2026-08-15)\n\nAn intro line.\n\n### Bug Fixes\n\n" +
 		"* **core:** it moved ([#735](https://x/735)). With `code`, **bold** and *emphasis*.\n" +
 		"  A second line of the same paragraph.\n\n  And a second paragraph.\n"
@@ -154,11 +130,8 @@ func TestUnsupportedMarkdownFailsTheBuild(t *testing.T) {
 	}
 }
 
-// TestTheChangelogPageIsGeneratedNotWritten guards the arrangement itself: the
-// content fragment carries the page's introduction and a marker, and the
-// releases are injected there. A fragment that lost the marker would render a
-// changelog page with no changelog on it, and every other test here would still
-// pass because they exercise only the converter.
+// A fragment that lost its marker would render a changelog page with no releases
+// on it.
 func TestTheChangelogPageIsGeneratedNotWritten(t *testing.T) {
 	inRepoRoot(t)
 

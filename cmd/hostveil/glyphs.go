@@ -7,9 +7,7 @@ import (
 	"github.com/seolcu/hostveil/internal/glyph"
 )
 
-// glyphsEnv names the symbol set when no --glyphs flag is given, for shells
-// and systemd units that would rather set it once than repeat a flag. It is
-// the counterpart of HOSTVEIL_THEME and resolves the same way.
+// glyphsEnv names the symbol set when no --glyphs flag is given.
 const glyphsEnv = "HOSTVEIL_GLYPHS"
 
 // resolveGlyphs applies the precedence --glyphs > HOSTVEIL_GLYPHS > plain.

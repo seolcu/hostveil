@@ -39,7 +39,7 @@ func TestListenersParsesSsOutput(t *testing.T) {
 		{Addr: "127.0.0.1", Port: 6379, Proc: "redis-server"},
 		{Addr: "::", Port: 22, Proc: "sshd"},
 		{Addr: "fe80::1%lo", Port: 5432, Proc: "postgres"},
-		// No process column at all: -p output is absent without root.
+		// Without root there is no process column.
 		{Addr: "*", Port: 18789, Proc: ""},
 	}
 	for i, w := range want {
@@ -49,8 +49,6 @@ func TestListenersParsesSsOutput(t *testing.T) {
 	}
 }
 
-// The header row and unparseable junk are skipped, never surfaced as an
-// error: one odd line must not cost us the whole socket table.
 func TestListenersSkipsHeaderAndGarbage(t *testing.T) {
 	ls, err := Listeners(context.Background(), ssRunner{out: "State Recv-Q Send-Q Local\nnonsense\n\n"})
 	if err != nil {
@@ -68,8 +66,6 @@ func TestListenersPropagatesRunError(t *testing.T) {
 	}
 }
 
-// Only genuine loopback addresses are host-only. The wildcards are the whole
-// point of the check: 0.0.0.0 and :: mean "every interface".
 func TestLoopbackClassification(t *testing.T) {
 	cases := []struct {
 		addr string

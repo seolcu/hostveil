@@ -13,9 +13,9 @@ import (
 
 var remoteRunner platform.CommandRunner = platform.DefaultRunner{}
 
-// runRemoteScan executes `hostveil scan --json` on a remote host over SSH and
-// decodes its report locally. Because `hostveil scan` exits 1 when HIGH
-// findings are present, valid JSON output is accepted even on a non-zero exit.
+// runRemoteScan runs `hostveil scan --json` on a remote host over SSH and decodes
+// its report. The remote scan exits 1 when it has High findings, so valid JSON is
+// accepted on a non-zero exit.
 func runRemoteScan(ctx context.Context, target, only, skip string) (model.Report, error) {
 	target = strings.TrimSpace(target)
 	if target == "" || strings.HasPrefix(target, "-") {

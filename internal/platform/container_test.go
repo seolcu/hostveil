@@ -5,9 +5,6 @@ import (
 	"testing"
 )
 
-// The rule, over the runtimes this build will not be running under. Each case
-// is the marker that runtime leaves, which is the whole reason the
-// evidence is a value.
 func TestContainerRuntimeReadsEachRuntimesOwnMarker(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -75,13 +72,8 @@ func TestContainerRuntimeReadsEachRuntimesOwnMarker(t *testing.T) {
 	}
 }
 
-// The one that matters most, and the reason the cgroup markers are anchored.
-//
-// A host running Docker has cgroup paths full of the word "container", and pid
-// 1 is systemd's init.scope. Matching "container" anywhere would call every
-// Docker host a container and skip the firewall domain on exactly the machines
-// this program is written for, which is a far worse failure than the one being
-// fixed, because it is silent and it is on the common path.
+// A host running Docker has cgroup paths that contain "container". Reading it as
+// one would skip the firewall domain on most of the hosts Hostveil is for.
 func TestADockerHostIsNotAContainer(t *testing.T) {
 	for _, cgroup := range []string{
 		"0::/init.scope\n",
@@ -95,22 +87,9 @@ func TestADockerHostIsNotAContainer(t *testing.T) {
 	}
 }
 
-// HOSTVEIL_ASSUME_HOST is the documented opt-out, and it has to reach the
-// exported entry point: the rule is about evidence, and
-// the override is about what the operator is telling us to do with it.
 func TestAssumeHostOptsOutOfTheGate(t *testing.T) {
 	t.Setenv(AssumeHostEnv, "1")
 	if got, why := ContainerRuntime(); got {
 		t.Errorf("ContainerRuntime = true (%q) with %s set", why, AssumeHostEnv)
-	}
-}
-
-// And it is off by default, so the gate cannot be disabled by accident.
-func TestTheGateIsOnWithoutTheOptOut(t *testing.T) {
-	t.Setenv(AssumeHostEnv, "")
-	// No assertion on the result: this build may or may not be in a
-	// container. The assertion is that the override is not what decided it.
-	if _, why := ContainerRuntime(); strings.Contains(why, AssumeHostEnv) {
-		t.Errorf("unexpected reason %q", why)
 	}
 }

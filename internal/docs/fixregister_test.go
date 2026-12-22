@@ -10,25 +10,11 @@ import (
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/fix"
-	"github.com/seolcu/hostveil/internal/model"
 )
 
-// fix.Default()'s doc comment is the register of findings left
-// without a fix: each one named, each with the reason it is Manual on
-// purpose. TestKnownUnregisteredFindings pins that register from one side:
-// it asserts nothing in the list has acquired a fix.
-//
-// Nothing pinned the other side, and five findings fell through it:
-// compose.ds012, compose.dr004, ports.exposed, accounts.uid0 and
-// accounts.emptypassword had no registered fix and no entry in the
-// register either. That is the state the register exists to make
-// impossible. Manual is a decision: "there is no action Hostveil can
-// safely take", and a finding that is Manual because no one has looked at
-// it is indistinguishable, in the interface, from one that is Manual
-// because a maintainer weighed the remediation and refused it.
-//
-// So: every finding a checker can emit must either have a fix, or be named
-// in the register with a reason. There is no third state.
+// Every finding a checker can emit has a fix or is named, with a reason, in the
+// doc comment on fix.Default(). TestKnownUnregisteredFindings checks the other
+// side: nothing named there has acquired a fix.
 func TestEveryFindingIsEitherFixableOrDeclinedOnPurpose(t *testing.T) {
 	registry := fix.Default()
 	declined := declinedInRegister(t)
@@ -40,8 +26,7 @@ func TestEveryFindingIsEitherFixableOrDeclinedOnPurpose(t *testing.T) {
 		if declined[id] {
 			continue
 		}
-		// A source-wide entry (sysctl.*) covers its whole domain; the
-		// register uses one where the reason is shared.
+		// A source-wide entry (sysctl.*) covers its whole domain.
 		if src, _, ok := strings.Cut(id, "."); ok && declined[src+".*"] {
 			continue
 		}
@@ -51,33 +36,13 @@ func TestEveryFindingIsEitherFixableOrDeclinedOnPurpose(t *testing.T) {
 	}
 }
 
-// registerID matches an ID as the register writes it, including the
-// source-wide glob form.
-//
-// The domain alternation is built from model.AllSources.
-// It was a literal list, and a literal list of the twelve domains is exactly
-// the thing this repository keeps having to fix: a thirteenth domain's entries
-// in the register were invisible to this pattern, so every one of its findings
-// read as Manual-by-omission while the register named all three of them.
-// A test that cannot see a whole domain fails in the direction that looks like
-// a product bug.
-var registerID = regexp.MustCompile(`\b(` + strings.Join(sourceNames(), "|") + `)\.(\*|[a-z0-9][a-z0-9.\-]*)`)
+// registerID matches an ID as the register writes it, including the source-wide
+// glob form.
+var registerID = regexp.MustCompile(`\b(` + sourceAlternation() + `)\.(\*|[a-z0-9][a-z0-9.\-]*)`)
 
-func sourceNames() []string {
-	var out []string
-	for _, s := range model.AllSources() {
-		out = append(out, s.String())
-	}
-	return out
-}
-
-// declinedInRegister reads the doc comment on fix.Default and returns every
-// finding ID it names.
-//
-// It reads the comment: the comment
-// is the normative statement; it carries the reasons, and it is what a
-// maintainer edits when they change their mind. A copy in a test would be
-// one more thing to drift.
+// declinedInRegister returns every finding ID named in the doc comment on
+// fix.Default. The comment is read directly because it is what a maintainer
+// edits.
 func declinedInRegister(t *testing.T) map[string]bool {
 	t.Helper()
 	path := filepath.Join(repoRoot(t), "internal", "fix", "register.go")
@@ -101,10 +66,6 @@ func declinedInRegister(t *testing.T) map[string]bool {
 	for _, m := range registerID.FindAllString(doc, -1) {
 		out[m] = true
 	}
-	// Nothing-extracted guard. The register names well over a dozen
-	// findings; a regexp that stopped matching would otherwise make this
-	// test demand a fix for every Manual finding in the tree, which reads
-	// as a code failure when it is a test failure.
 	if len(out) < 10 {
 		t.Fatalf("only %d finding IDs extracted from the register (%v): extraction is broken",
 			len(out), out)
@@ -112,19 +73,10 @@ func declinedInRegister(t *testing.T) map[string]bool {
 	return out
 }
 
-// unfixableInDocs reads the checks table and returns every finding the docs
-// say a user is shown with no fix to apply.
-//
-// The checks table is the right source and the register is not. The register
-// names findings it *argues about*, which includes ones held up as
-// counter-examples: cve.outdated-image is in it because it is the
-// one CVE finding that does have a fix, and agent.config-perms is in it as an
-// Auto fix that touches a home directory. Demanding a decline reason for
-// those would be demanding an explanation for something that never happens.
-//
-// The table's Fix column is already pinned against the registry by
-// cmd/sitegen's TestDocumentedFixKindsMatchTheRegistry, so reading it here is
-// reading the registry through a check that fails if the two ever disagree.
+// unfixableInDocs returns every finding the checks table shows with no fix. The
+// register cannot be used for this, because it also names fixable findings as
+// counter-examples. cmd/sitegen's TestDocumentedFixKindsMatchTheRegistry holds
+// the table's Fix column to the registry.
 func unfixableInDocs(t *testing.T) map[string]bool {
 	t.Helper()
 	page := readRepoFile(t, filepath.Join("cmd", "sitegen", "content", "en", "docs", "checks.html"))
@@ -139,9 +91,6 @@ func unfixableInDocs(t *testing.T) map[string]bool {
 			out[r[1]] = true
 		}
 	}
-	// The floor guards the extraction: it only has to sit
-	// well above zero. It was 20 until the risky fixes were offered rather
-	// than declined, which took the accurate count below it.
 	if len(out) < 8 {
 		t.Fatalf("only %d unfixable findings parsed from the checks table: extraction is broken, "+
 			"not the table", len(out))
@@ -149,19 +98,7 @@ func unfixableInDocs(t *testing.T) map[string]bool {
 	return out
 }
 
-// TestEveryDeclinedFindingSaysWhy is the side of the register that faces the
-// user.
-//
-// TestKnownUnregisteredFindings asserts nothing in the register has acquired
-// a fix. TestEveryFindingIsEitherFixableOrDeclinedOnPurpose asserts nothing
-// is Manual by omission. Both are about the maintainer's view. Neither says
-// anything about the user's, and the user is the one looking at a finding
-// with no button on it.
-//
-// The reasons were always written down (the register is pages of them) in a
-// doc comment that no user outside this repository will read. fix.WhyNoFix is
-// the same decision reaching the finding it is about, and this is what keeps
-// the two from parting.
+// fix.WhyNoFix is what a user reads on a finding with no fix.
 func TestEveryDeclinedFindingSaysWhy(t *testing.T) {
 	unfixable := unfixableInDocs(t)
 
@@ -172,13 +109,10 @@ func TestEveryDeclinedFindingSaysWhy(t *testing.T) {
 		}
 	}
 
-	// And the other way: a reason for a finding that does have a fix would
-	// never be shown, so it is dead text that would go stale unnoticed.
+	// A reason for a finding that has a fix would never be shown.
 	declined := declinedInRegister(t)
 	for _, id := range fix.DeclinedIDs() {
 		if strings.HasSuffix(id, ".*") {
-			// A domain-wide entry is legitimate exactly where the register
-			// argues at that level (systemd.*, dockerd.*).
 			if !declined[id] {
 				t.Errorf("fix.WhyNoFix has a domain-wide entry %s that the register does not "+
 					"argue for as a domain", id)

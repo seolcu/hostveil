@@ -10,16 +10,6 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The published criteria pages restate constants that live in code. A number
-// copied into prose is a number that drifts, and this repository's answer to
-// that is to pin the copy: a user who cannot
-// find the rule cannot check Hostveil's work, and "read the source" is not an
-// answer for a tool that asks to be trusted with root.
-//
-// Only the values that were not already pinned are here. cmd/sitegen/docs_test.go
-// already holds the axis caps, the severity chips, the finding table and the
-// en/ko parity, and duplicating it would be a second place to update.
-
 func criteriaPages(t *testing.T, slug string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -29,14 +19,11 @@ func criteriaPages(t *testing.T, slug string) map[string]string {
 	return out
 }
 
-// A user putting SARIF into GitHub code scanning meets this immediately: a
-// Hostveil High lands in code scanning's *critical* band, which looks like a
-// bug until you read why.
+// Code scanning ranks by security-severity, so the CLI page publishes the values
+// a user will see there. The mapping is read out of a real export.
 func TestTheCLIPagePublishesTheSARIFMapping(t *testing.T) {
-	// Read the mapping out of a real export. A table that agrees with a second copy of the same numbers agrees
-	// with nothing.
-	// The security-severity rides on the *rule*, and rules are deduplicated by
-	// finding ID, so each severity needs an ID of its own.
+	// The security-severity is on the rule, and rules are deduplicated by finding
+	// ID, so each severity needs an ID of its own.
 	ids := map[model.Severity]string{
 		model.SeverityHigh: "ssh.rootlogin", model.SeverityMedium: "ssh.maxauthtries",
 		model.SeverityLow: "ssh.x11forwarding",
@@ -82,10 +69,8 @@ func TestTheCLIPagePublishesTheSARIFMapping(t *testing.T) {
 	for _, res := range doc.Runs[0].Results {
 		want := []string{"<code>" + res.Level + "</code>"}
 		if sev := sevOf[res.RuleID]; sev != "" {
-			// In a cell: the prose beside the table
-			// names GitHub's own bucket thresholds (9.0, 7.0, 4.0), so a bare
-			// substring cannot tell Hostveil's value from the one it is being
-			// compared against.
+			// Matched as a table cell, because the prose beside it names GitHub's
+			// own thresholds.
 			want = append(want, "<td>"+sev+"</td>")
 		} else {
 			t.Errorf("%s carries no security-severity, which is what code scanning ranks by", res.RuleID)

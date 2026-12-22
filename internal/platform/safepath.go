@@ -13,6 +13,10 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// openParentBeneath opens target's parent directory relative to a descriptor
+// for root and returns it with the final name. root itself may be a symlink (a
+// relocated home directory), but every component below it is opened with
+// O_NOFOLLOW, so renaming one cannot redirect the walk.
 func openParentBeneath(root, target string) (int, string, error) {
 	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(target))
 	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
@@ -34,39 +38,22 @@ func openParentBeneath(root, target string) (int, string, error) {
 	return fd, parts[len(parts)-1], nil
 }
 
-// openBeneath opens target relative to a directory descriptor for root. The
-// root itself may be a legitimate symlink (a relocated home directory), but
-// every component below it is opened with O_NOFOLLOW. Once root is open,
-// renaming any component in the pathname cannot redirect this walk elsewhere.
+// openBeneath opens target through openParentBeneath, refusing a final symlink.
 func openBeneath(root, target string, finalFlags int) (*os.File, error) {
-	rel, err := filepath.Rel(filepath.Clean(root), filepath.Clean(target))
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) || filepath.IsAbs(rel) {
-		return nil, fmt.Errorf("%s is not a file beneath %s", target, root)
-	}
-	parts := strings.Split(rel, string(os.PathSeparator))
-	fd, err := unix.Open(filepath.Clean(root), unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	parent, base, err := openParentBeneath(root, target)
 	if err != nil {
 		return nil, err
 	}
-	for _, part := range parts[:len(parts)-1] {
-		next, openErr := unix.Openat(fd, part, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-		_ = unix.Close(fd)
-		if openErr != nil {
-			return nil, openErr
-		}
-		fd = next
-	}
-	final, err := unix.Openat(fd, parts[len(parts)-1], finalFlags|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
-	_ = unix.Close(fd)
+	final, err := unix.Openat(parent, base, finalFlags|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	_ = unix.Close(parent)
 	if err != nil {
 		return nil, err
 	}
 	return os.NewFile(uintptr(final), target), nil
 }
 
-// ReadFileBeneath is ReadFileNoFollow extended to every component below
-// root. It is used for paths controlled by the account being audited while
-// Hostveil is running as root.
+// ReadFileBeneath is ReadFileNoFollow extended to every component below root, for
+// paths the audited account controls.
 func ReadFileBeneath(root, target string, limit int64) ([]byte, error) {
 	f, err := openBeneath(root, target, unix.O_RDONLY|unix.O_NONBLOCK)
 	if err != nil {
@@ -101,7 +88,7 @@ func ChmodBeneath(root, target string, mode os.FileMode) error {
 	return f.Chmod(mode)
 }
 
-// StatBeneath stats a path through the descriptor-rooted walk.
+// StatBeneath stats a file without following any symlink below root.
 func StatBeneath(root, target string) (os.FileInfo, error) {
 	f, err := openBeneath(root, target, unix.O_RDONLY|unix.O_NONBLOCK)
 	if err != nil {
@@ -111,9 +98,9 @@ func StatBeneath(root, target string) (os.FileInfo, error) {
 	return f.Stat()
 }
 
-// WriteFileAtomicBeneath replaces target through a parent directory opened
-// beneath root. expected is the content the caller based its transform on;
-// a different live value is an external edit and aborts the rename.
+// WriteFileAtomicBeneath replaces target without following any symlink below
+// root. expected is the content the caller transformed; if the file on disk
+// differs, someone edited it and the write is refused.
 func WriteFileAtomicBeneath(root, target string, data []byte, mode os.FileMode, expected []byte, creating bool) error {
 	parent, base, err := openParentBeneath(root, target)
 	if err != nil {
@@ -205,7 +192,7 @@ func WriteFileAtomicBeneath(root, target string, data []byte, mode os.FileMode, 
 	return nil
 }
 
-// RemoveBeneath removes the final name through a verified parent directory.
+// RemoveBeneath removes target without following any symlink below root.
 func RemoveBeneath(root, target string) error {
 	parent, base, err := openParentBeneath(root, target)
 	if err != nil {

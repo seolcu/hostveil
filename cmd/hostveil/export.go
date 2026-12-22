@@ -47,7 +47,7 @@ func cmdExport(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, "hostveil:", errMsg)
 		return 2
 	}
-	maybeElevate("export") // on success the process is replaced and does not return
+	maybeElevate("export")
 
 	engine := newEngine()
 	startUpdateCheck(ctx)

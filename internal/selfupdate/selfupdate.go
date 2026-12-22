@@ -1,33 +1,14 @@
 // Package selfupdate replaces or removes the Hostveil binary in place.
 //
-// It exists because managing a tool should not mean pasting a URL. The
-// installer is still the way in; this is the way to stay current afterwards,
-// and it does the same three things the installer does in the same order:
-// resolve the latest release, verify what it downloaded, and only then touch
-// /usr/bin.
+// It fetches code from the network and installs it as root, so these rules hold:
 //
-// # What this is, accurately
-//
-// A path by which a program running as root fetches code from the network and
-// runs it. Hostveil audits hosts for exactly that shape, so the rules it
-// applies to itself are the strict reading of the ones it applies to others:
-//
-//   - The checksum is mandatory. Not "warn and continue": a download that
-//     cannot be matched against the release's own checksums file is discarded.
-//   - The build provenance attestation is mandatory wherever it can be
-//     checked. `gh` is not a dependency this can require, so its absence is a
-//     note; its *failure* is a refusal. That is the installer's rule and the
-//     reasoning is the same: matching a checksum proves the bytes arrived
-//     intact, and nothing more.
-//   - A binary a package manager owns is never overwritten. It is handed to
-//     the package manager instead, with the release's own .deb or .rpm, so
-//     dpkg and rpm keep describing the filesystem correctly. Refusing and
-//     printing a command would have been easier and would have left the
-//     operator doing by hand the thing this exists to stop them doing.
-//   - Nothing is written until everything is verified, and the write is a
-//     rename over the target. A running
-//     executable cannot be opened for writing at all, and a partially written
-//     one is a host with no working Hostveil and no obvious reason why.
+// - The checksum is mandatory. A download that does not match the release's
+// checksums file is discarded.
+// - The build provenance is checked wherever `gh` is installed, and a failed
+// check is a refusal.
+// - A binary a package manager owns is never overwritten. It is updated with the
+// release's own .deb or .rpm.
+// - Nothing is written until everything is verified, and the write is a rename.
 package selfupdate
 
 import (
@@ -36,8 +17,8 @@ import (
 	"strings"
 )
 
-// Repo is where Hostveil's own releases come from. It is a constant so that
-// nothing at run time can point the updater somewhere else.
+// Repo is where Hostveil's own releases come from. It is a constant so nothing at
+// run time can point the updater elsewhere.
 const Repo = "seolcu/hostveil"
 
 // Product is a program whose releases this package can verify. Name is both
@@ -50,31 +31,24 @@ type Product struct {
 // Hostveil is the product this binary is.
 var Hostveil = Product{Name: "hostveil", Repo: Repo}
 
-// Origin is how the running binary got onto this host, which decides whether
-// replacing it is this program's business.
+// Origin is how the running binary got onto this host.
 type Origin int
 
 const (
-	// OriginUnknown means the install method could not be established. It is
-	// the one case that ends in advice: guessing wrong
-	// here corrupts a package database or deletes a file somebody else owns.
+	// OriginUnknown means the install method could not be established. Hostveil
+	// then gives advice and changes nothing.
 	OriginUnknown Origin = iota
-	// OriginStandalone is a binary this tool may replace directly, which is
-	// what the install script produces.
+	// OriginStandalone is a binary from the install script, which Hostveil
+	// replaces directly.
 	OriginStandalone
 	// OriginDeb is a binary dpkg owns. Updated and removed through apt.
 	OriginDeb
 	// OriginRPM is a binary rpm owns. Updated and removed through dnf.
 	OriginRPM
-	// OriginGoInstall is a binary built from source into GOBIN. There is no
-	// release archive that corresponds to it, so it is rebuilt from source.
+	// OriginGoInstall is a binary built from source into GOBIN. It has no release
+	// archive, so it is rebuilt from source.
 	OriginGoInstall
 )
-
-// ErrUnknownOrigin is returned when Hostveil cannot establish how its own
-// binary was installed, which is the one case it will not act on. UIs match on
-// this value.
-var ErrUnknownOrigin = errors.New("cannot tell how this Hostveil binary was installed")
 
 // String names the origin for a message.
 func (o Origin) String() string {
@@ -92,8 +66,7 @@ func (o Origin) String() string {
 	}
 }
 
-// Advice is what to tell an operator when Hostveil will not act, which is only
-// ever the unknown case. Every other origin has something Hostveil can do.
+// Advice is what to tell an operator when the origin is unknown.
 func (o Origin) Advice() string {
 	return "Hostveil could not tell how this binary was installed, so it will not replace or delete it. " +
 		"Use the tool that put it there. If you installed it with the script, it should be at " +
@@ -108,23 +81,15 @@ type Release struct {
 	Sums    string // where the release's checksums file is
 }
 
-// SameVersion compares two versions without caring which of them carries the
-// leading v.
-//
-// The two sides disagree. goreleaser stamps the binary with
-// `-X main.version=v{{.Version}}`, so a released Hostveil says "v3.17.0",
-// while the release tag read back out of the /releases/latest redirect is
-// trimmed to "3.17.0" because that is what builds an asset URL. Comparing them
-// raw is never equal, and the symptom is not a crash: `hostveil update` on a
-// perfectly current host announces an update and reinstalls the version it is
-// already running, every time.
+// SameVersion compares two versions, ignoring a leading v. The binary is stamped
+// "v3.17.0", and Latest trims the release tag to "3.17.0" for the asset URL.
 func SameVersion(a, b string) bool {
 	a, b = strings.TrimPrefix(a, "v"), strings.TrimPrefix(b, "v")
 	return a != "" && a == b
 }
 
-// ctxErr folds a cancelled context into an error a caller can print without
-// dressing an interruption up as a failure.
+// ctxErr returns the context's own error when it was cancelled, so an
+// interruption is not reported as a failure.
 func ctxErr(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -132,9 +97,8 @@ func ctxErr(ctx context.Context, err error) error {
 	return err
 }
 
-// WithAsset points a release at a different published file, which is how the
-// package paths reuse the checksum machinery: the .deb and the .rpm are listed
-// in the same checksums file as the tarball.
+// WithAsset points a release at a different published file. The .deb and the .rpm
+// are listed in the same checksums file as the tarball.
 func (r Release) WithAsset(name string) (Release, error) {
 	if r.Asset == "" || !strings.HasSuffix(r.URL, r.Asset) {
 		return Release{}, errors.New("release asset URL does not end in its asset name")

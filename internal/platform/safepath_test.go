@@ -9,10 +9,8 @@ import (
 	"time"
 )
 
-// The Beneath family exists for one situation: Hostveil running as root on a
-// path the audited account owns every component of. Each test below is a
-// shape that account can leave lying around, and the assertion is always
-// about what happened outside root, because that is the damage.
+// The Beneath functions run as root on paths whose every component the audited
+// account owns, so each test checks that nothing outside root was touched.
 
 func TestBeneathRefusesATargetOutsideRoot(t *testing.T) {
 	root := t.TempDir()
@@ -38,9 +36,6 @@ func TestBeneathRefusesATargetOutsideRoot(t *testing.T) {
 	}
 }
 
-// A symlink as the last component is the simplest redirect there is: the
-// account replaces its config with a link to /etc/shadow and waits for root
-// to read or chmod it.
 func TestBeneathRefusesASymlinkAsTheFinalComponent(t *testing.T) {
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "secret")
@@ -65,9 +60,7 @@ func TestBeneathRefusesASymlinkAsTheFinalComponent(t *testing.T) {
 	}
 }
 
-// The root is the one component allowed to be a link: a home directory
-// relocated with a symlink is ordinary, and refusing it would make every
-// finding under that home unreadable.
+// A home directory relocated with a symlink is ordinary.
 func TestBeneathFollowsASymlinkedRoot(t *testing.T) {
 	realHome := t.TempDir()
 	if err := os.WriteFile(filepath.Join(realHome, "config"), []byte("ok"), 0o600); err != nil {
@@ -197,8 +190,6 @@ func TestRemoveBeneathRemovesTheFile(t *testing.T) {
 	}
 }
 
-// unlink never follows the name it is given, so a final symlink is removed
-// as a link. What must not happen is the target going with it.
 func TestRemoveBeneathRemovesASymlinkNotItsTarget(t *testing.T) {
 	root := t.TempDir()
 	outside := filepath.Join(t.TempDir(), "keep")
@@ -235,8 +226,7 @@ func TestRemoveBeneathRefusesASymlinkInAParentComponent(t *testing.T) {
 	}
 }
 
-// ReadFileBounded is the opposite policy on links (system configuration
-// legitimately uses them) and the same policy on everything else.
+// System configuration uses symlinks, so this one follows them.
 func TestReadFileBoundedFollowsASymlink(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "sysctl.conf")
@@ -289,8 +279,8 @@ func TestReadFileBoundedDoesNotBlockOnAFIFO(t *testing.T) {
 	}
 }
 
-// Chowning to the caller's own ids is the one ownership change an
-// unprivileged test can make, and it still exercises the whole path.
+// Chowning to its own ids is the one ownership change an unprivileged test can
+// make.
 func TestChownNoFollowChangesARegularFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "report.json")
 	if err := os.WriteFile(p, []byte("{}"), 0o600); err != nil {

@@ -21,23 +21,19 @@
 #   scripts/e2e/individual.sh fedora-updates # Fedora (dnf5) with systemd; installs dnf-automatic
 #   scripts/e2e/individual.sh fedora-firewall # Fedora with firewalld; run through scripts/e2e/vm.sh
 #
-# Why it exists: these fixes are excluded from every batch, so
-# `fix --all --review` (the E2E job's and the measurement harness's path)
-# never runs them. Before this, every one of them had been exercised against a
-# fake CommandRunner and nothing else.
+# These fixes are excluded from every batch, so `fix --all --review` never runs
+# them.
 
 set -euo pipefail
 
 export HOSTVEIL_NO_SUDO=1
 
-# A freshly booted Ubuntu runs its daily apt jobs within the first minutes,
-# and an install racing them fails on the lock: nginx and caddy did, on a VM
-# reset seconds earlier. Wait for the lock instead.
+# A freshly booted Ubuntu runs its daily apt jobs within the first minutes. Wait
+# for their lock.
 apt-get() { command apt-get -o DPkg::Lock::Timeout=300 "$@"; }
 HV=${HOSTVEIL:-hostveil}
 
-# DIAGNOSE names a unit whose state is worth printing when a scenario fails;
-# a daemon left down says why in its own journal.
+# DIAGNOSE names a unit whose journal is printed when a scenario fails.
 DIAGNOSE=""
 
 SCENARIO=""
@@ -51,16 +47,14 @@ cleanup_tracked_pids() {
 }
 trap cleanup_tracked_pids EXIT
 
-# diagnose prints what DIAGNOSE's unit says about itself.
 diagnose() {
     [[ -n $DIAGNOSE ]] && command -v systemctl >/dev/null || return 0
     systemctl status "$DIAGNOSE" --no-pager -l 2>&1 | tail -15 || true
     journalctl -u "$DIAGNOSE" -n 30 --no-pager 2>&1 || true
 }
 
-# fail also writes the reason and the diagnosis into the job summary when
-# there is one, so a failed run is read from `gh run view`. Digging it out
-# of the raw log took a second CI round trip more than once.
+# fail also writes the reason into the job summary, so a failed run can be read
+# from `gh run view`.
 fail() {
     printf 'FAIL %s\n' "$*" >&2
     diagnose >&2
@@ -79,9 +73,9 @@ fail() {
 
 step() { printf '\n== %s\n' "$*"; }
 
-# count ID [SERVICE]: how many open findings with this ID (and service) the
-# scan reports. scan exits non-zero when it finds High findings, which on a
-# seeded host is the goal, so its status is not the test.
+# count ID [SERVICE]: how many open findings with this ID (and service) the scan
+# reports. scan exits non-zero when it finds High findings, so its status is
+# ignored.
 count() {
     local id=$1 svc=${2:-}
     "$HV" scan --json 2>/dev/null >/tmp/hv-scan.json || true
@@ -104,8 +98,7 @@ apply() {
 }
 
 # rollback_latest ID: undo the newest checkpoint for a finding. history lists
-# newest first, one line per checkpoint naming the finding and, when it can be
-# undone, the rollback command.
+# newest first.
 rollback_latest() {
     local id=$1 cp
     cp=$("$HV" history | grep -F "  $id  (" | grep -m1 -o 'hostveil rollback [^] ]*' | awk '{print $3}') ||
@@ -132,8 +125,7 @@ scenario_accounts() {
     expect_count 1 accounts.weak-password-hash
     apply accounts.weak-password-hash
     chage -l weakhash | grep -qi 'password must be changed' || fail "weakhash's password was not expired"
-    # The hash only changes at the next password change, so the finding
-    # stays; TakesEffectOn says so. Reporting it gone would be the lie.
+    # The hash only changes at the next password change, so the finding stays.
     expect_count 1 accounts.weak-password-hash
     userdel -r weakhash 2>/dev/null || true
 }
@@ -230,19 +222,16 @@ scenario_dockerd() {
     fi
 }
 
-# The promise #829 made: a daemon that refuses the new file is given the old
-# one back and started again. Seed a daemon.json Docker accepts and a flag on
-# the unit that collides with the key the fix adds, so the restart fails for a
-# reason that is about the edit.
+# A daemon that refuses the new file is given the old one back and started again.
+# A flag on the unit collides with the key the fix adds, so the restart fails
+# because of the edit.
 scenario_dockerd_revert() {
     DIAGNOSE=docker
     step "dockerd: a restart that fails puts the original daemon.json back"
     mkdir -p /etc/systemd/system/docker.service.d
     printf '[Service]\nExecStart=\nExecStart=/usr/bin/dockerd -H fd:// --containerd=/run/containerd/containerd.sock --no-new-privileges=false\n' \
         >/etc/systemd/system/docker.service.d/50-e2e-conflict.conf
-    # The scenario before this one restarted Docker several times inside a
-    # minute, which is docker.service's start limit; clear it so the seed's
-    # own restarts are not what fails.
+    # The previous scenario's restarts can reach docker.service's start limit.
     systemctl daemon-reload
     systemctl reset-failed docker
     systemctl restart docker
@@ -252,8 +241,8 @@ scenario_dockerd_revert() {
     local before
     before=$(sha256sum "$DAEMON_JSON" | cut -d' ' -f1)
     expect_count 1 dockerd.no-new-privileges
-    # Compared before and after: an earlier
-    # scenario on the same host leaves its own, rolled-back checkpoints.
+    # Compared before and after, because an earlier scenario leaves its own
+    # checkpoints.
     local recorded
     recorded=$("$HV" history | grep -cF '  dockerd.no-new-privileges  (' || true)
     if "$HV" fix dockerd.no-new-privileges --action 0 --yes >/tmp/hv-revert.log 2>&1; then
@@ -327,8 +316,8 @@ server {
 NGINX
     DIAGNOSE=nginx
     nginx -t
-    # Running, so the fixes' reload is the path under test; an installed but
-    # stopped nginx is left stopped by them, which is a different case.
+    # Running, so the fixes' reload is tested. They leave a stopped nginx
+    # stopped.
     systemctl restart nginx
     local before
     before=$(sha256sum "$site" | cut -d' ' -f1)
@@ -351,8 +340,7 @@ NGINX
 
 # --- ufw -----------------------------------------------------------------------
 
-# A listener the ports checker reads as a datastore: anything on 6379 is
-# Redis to it, and a plain HTTP server is the cheapest thing that listens.
+# The ports checker reads anything on 6379 as Redis.
 start_listener() {
     python3 -m http.server 6379 --bind 0.0.0.0 >/dev/null 2>&1 &
     LISTENER=$!
@@ -366,8 +354,8 @@ start_listener() {
 scenario_ufw() {
     DIAGNOSE=ufw
     command -v ufw >/dev/null || { apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq ufw >/dev/null; }
-    # The firewall fix allows the port sshd is listening on before it denies
-    # the rest, so there has to be an sshd for it to find.
+    # The firewall fix allows the port sshd is listening on before it denies the
+    # rest.
     if ! ss -ltnp | grep -q sshd; then
         DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server >/dev/null
         systemctl start ssh
@@ -424,8 +412,8 @@ k3s_ready() {
     fail "k3s did not become ready"
 }
 
-# The status an unauthenticated request for /version gets: 200 while anonymous
-# requests are let through to RBAC, 401 once they are refused.
+# 200 while anonymous requests are let through to RBAC, 401 once they are
+# refused.
 anonymous_status() {
     curl -sk -o /dev/null -w '%{http_code}' https://127.0.0.1:6443/version
 }
@@ -452,9 +440,8 @@ scenario_k3s() {
     [[ $(anonymous_status) == 200 ]] || fail "anonymous requests get $(anonymous_status) after rolling back"
     expect_count 1 kube.anonymous-auth
 
-    # Not rolled back: once Secrets have been written encrypted, switching
-    # encryption off by removing the setting leaves them unreadable, and the
-    # fix's own Warning says not to. What is checked is that it is on.
+    # Not rolled back: Secrets written encrypted become unreadable when the
+    # setting is removed, as the fix's own Warning says.
     step "kube.secrets-unencrypted: encrypt Secrets at rest"
     # A Secret written before the fix, which the key rotation has to rewrite.
     k3s kubectl create secret generic hv-e2e --from-literal=password=hunter2 >/dev/null
@@ -597,10 +584,8 @@ JSON5
     expect_count 1 agent.gateway-exposed
 }
 
-# What OpenClaw binds to when gateway.bind is not set. Hostveil assumes
-# loopback; OpenClaw resolves an unset bind as "auto", and inside a container
-# auto warned that it was binding off loopback. This is the same on a VM.
-# Observed and printed here until the answer is known.
+# Hostveil assumes an unset gateway.bind means loopback, and OpenClaw resolves it
+# as "auto". What it binds to on a VM is printed here and not asserted.
 observe_openclaw_default_bind() {
     local home gw_pid
     home=$(getent passwd "$OC_USER" | cut -d: -f6)
@@ -620,10 +605,10 @@ observe_openclaw_default_bind() {
 
 # --- Proxmox -------------------------------------------------------------------
 
-# Not a Proxmox host: there is no installing one on a CI runner. What the fix
-# does is rewrite an apt source, so what is checked is that apt, against the
-# real Proxmox repositories, refuses the enterprise source and accepts the one
-# the fix writes. /etc/pve and pvesubscription are faked so the checker runs.
+# Proxmox cannot be installed on a CI runner. The fix rewrites an apt source, so
+# the test is that apt, against the real Proxmox repositories, refuses the
+# enterprise source and accepts the new one. /etc/pve and pvesubscription are
+# faked so the checker runs.
 scenario_proxmox() {
     local codename src
     codename=$(sed -n 's/^VERSION_CODENAME=//p' /etc/os-release)
@@ -662,8 +647,7 @@ scenario_proxmox() {
 
 # --- reboot --------------------------------------------------------------------
 
-# Never applied: it would take the host down. What is checked is what the
-# operator is shown before saying yes.
+# Never applied, because it would take the host down. This checks the preview.
 scenario_reboot_preview() {
     step "updates.reboot-required: the preview says what will run and how to cancel it"
     touch /var/run/reboot-required
@@ -676,17 +660,14 @@ scenario_reboot_preview() {
 
 # --- Fedora updates ----------------------------------------------------------
 
-# Everything here was wrong on dnf5 and right against the fake runner: the
-# security count read zero because dnf5 takes a bare `security` as an advisory
-# name, the reboot question went unasked for want of a binary dnf5 does not
-# ship, the timer read as off forever because its name is an alias, and the
-# fix enabled a timer whose default is to install nothing.
+# dnf5 differs from dnf4 in ways a fake runner does not show: a bare `security`
+# is an advisory name, the timer's name is an alias, and the timer's default is
+# to install nothing.
 scenario_fedora_updates() {
     command -v dnf5 >/dev/null || fail "this scenario is for a dnf5 host (Fedora 41 or later)"
 
     step "updates.pending-security: Hostveil counts what dnf lists"
-    # Scan first and list after, so both read the metadata the scan just
-    # refreshed; listing first compared against a cache the scan replaced.
+    # Scan first, so both read the metadata the scan refreshed.
     local reported listed
     reported=$(count updates.pending-security)
     listed=$(dnf -q -C updateinfo list --security 2>/dev/null | awk '$2 == "security"' | wc -l)
@@ -727,23 +708,17 @@ scenario_fedora_updates() {
 # --- Fedora firewall ---------------------------------------------------------
 
 # reachable PORT: whether PORT answers from off this host. scripts/e2e/vm.sh
-# forwards it from the machine running the VM and names the way back in as
-# HOSTVEIL_E2E_OUTSIDE, so the connection arrives on the VM's own network card
-# and firewalld decides it.
+# forwards it from outside and names the way back in as HOSTVEIL_E2E_OUTSIDE, so
+# firewalld decides the connection.
 #
-# An HTTP answer: QEMU accepts the connection on the far
-# side of the forward before it tries the guest, so a bare connect succeeds
-# whatever the firewall does. The listener is an HTTP server so that only a
-# packet the firewall let through produces a 200.
+# It needs an HTTP 200, because QEMU accepts the connection on the far side
+# before it tries the guest, and a bare connect always succeeds.
 reachable() {
     local host=${HOSTVEIL_E2E_OUTSIDE%:*} base=${HOSTVEIL_E2E_OUTSIDE#*:}
     [[ $(curl -s -m 3 -o /dev/null -w '%{http_code}' "http://$host:$((base + $1))/") == 200 ]]
 }
 
-# Every firewall fix was ufw-only, so on firewalld (Fedora's and the RHEL
-# family's default) none of these findings had a fix. And the reading was
-# wrong too: a port firewalld refused was reported reachable, and a stopped
-# firewalld read as "cannot read firewall state".
+# firewalld is the default on Fedora and the RHEL family.
 scenario_fedora_firewall() {
     [[ -n ${HOSTVEIL_E2E_OUTSIDE:-} ]] || fail "run this through scripts/e2e/vm.sh, which provides the outside view"
     command -v firewall-cmd >/dev/null || fail "this scenario is for a host with firewalld"

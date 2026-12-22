@@ -1,22 +1,12 @@
 name: Nightly
 
-# The checks that are worth running on a schedule.
-#
-# govulncheck gates every pull request, but a new advisory against a
-# dependency lands on a schedule outside this repository, so with PR-only triggers a
-# vulnerability in a shipped release stays invisible until somebody happens
-# to open a pull request. For a tool whose entire job is telling operators
-# about vulnerabilities, that is the wrong way round.
-#
-# Fuzzing is the other half. Five targets exist and CI has only ever
-# executed their committed seeds, which is the one thing a seed corpus
-# already guarantees. Time is the input fuzzing needs and a pull request
-# cannot afford to give it.
+# govulncheck gates every pull request, but an advisory can arrive when no pull
+# request is open. CI only runs the committed fuzz seeds; fuzzing itself needs
+# more time than a pull request can give it.
 on:
   schedule:
-    # 04:17 UTC; off the hour, because everything else in the world runs at
-    # :00 and a scheduled job that queues behind GitHub's peak gets delayed
-    # or dropped.
+    # Off the hour, because GitHub delays or drops jobs scheduled at its :00
+    # peak.
     - cron: "17 4 * * *"
   workflow_dispatch:
 
@@ -44,8 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
-      # One failing target must not cancel the others: they cover unrelated
-      # parsers, and a crash in one says nothing about the rest.
+      # One failing target must not cancel the others.
       fail-fast: false
       matrix:
         include:
@@ -69,10 +58,8 @@ jobs:
       - name: Fuzz ${{ matrix.target }}
         run: go test ${{ matrix.package }} -run '^$' -fuzz '^${{ matrix.target }}$' -fuzztime 5m
 
-      # A crash is only useful if the input that caused it survives the
-      # runner. Go writes it under testdata/fuzz/<Target>/, which is exactly
-      # where it belongs in the repo, so the artifact is a file someone can
-      # commit as a regression seed.
+      # Go writes the crashing input under testdata/fuzz/<Target>/, so the
+      # artifact can be committed as a regression seed.
       - name: Upload crash corpus
         if: failure()
         uses: actions/upload-artifact@v7
@@ -82,11 +69,8 @@ jobs:
             **/testdata/fuzz/${{ matrix.target }}/**
           if-no-files-found: ignore
 
-  # The installer is the first thing a new user runs, and it is the one
-  # component CI cannot exercise from source: it downloads a published
-  # release. So it is checked here, against
-  # whatever is currently `latest`, which is also what catches a release
-  # that published badly, independent of the code in this branch.
+  # The installer downloads a published release, so it is checked here against
+  # whatever is `latest`. That also catches a release that published badly.
   installer:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -100,12 +84,9 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
             curl ca-certificates tar coreutils jq >/dev/null
-          # No sudo installed and no shim standing in for it.
-          # This container is root, which is what the installer has to handle
-          # on its own; Debian's default is root-only administration, and
-          # every `docker run … | bash` is the same shape. A fake sudo here
-          # passed the test while real users in this position hit
-          # "sudo: command not found" after the download and the checksum.
+          # No sudo and no shim for it. This container is root without sudo, like
+          # Debian's default and every `docker run ... | bash`, and the installer
+          # has to handle that.
 
       - name: Install the published release
         run: bash scripts/install.sh --yes --no-trivy
@@ -127,6 +108,5 @@ jobs:
           mkdir -p /var/lib/hostveil
           bash scripts/install.sh --uninstall
           test ! -e /usr/bin/hostveil
-          # The checkpoints are backups of files Hostveil edited; removing
-          # the tool must not throw them away.
+          # The checkpoints are backups of files Hostveil edited.
           test -d /var/lib/hostveil

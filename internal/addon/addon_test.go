@@ -35,8 +35,8 @@ func TestAnInstalledAddonIsFoundAndRemoved(t *testing.T) {
 	}
 }
 
-// Hostveil runs the add-on as root, so each of these is a way for another
-// account to run code as root.
+// Hostveil runs the add-on as root, so each of these would let another account
+// run code as root.
 func TestAnAddonSomeoneElseCouldWriteIsRefused(t *testing.T) {
 	for name, spoil := range map[string]func(path, dir string) error{
 		"group-writable file":      func(p, _ string) error { return os.Chmod(p, 0o775) },

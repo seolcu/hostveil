@@ -1,11 +1,9 @@
-// Package addon installs and finds the programs that extend Hostveil without
-// being part of its binary.
+// Package addon installs and finds programs that extend Hostveil without being
+// part of its binary.
 //
-// An add-on is a separate executable at a fixed path. Hostveil runs it with
-// the operator's arguments and shares nothing else with it, so an add-on needs
-// no plugin interface and cannot change a scan or a fix. Because it may run as
-// root, only the add-ons listed in All can be installed, their archives go
-// through the same verification as a Hostveil update, and Find refuses a file
+// An add-on is a separate executable at a fixed path, and cannot change a scan or
+// a fix. It may run as root, so only the ones listed in All can be installed,
+// their archives are verified like a Hostveil update, and Find refuses a file
 // that anyone but root could have written.
 package addon
 

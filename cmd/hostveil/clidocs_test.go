@@ -15,15 +15,6 @@ import (
 	"github.com/seolcu/hostveil/internal/selfupdate"
 )
 
-// The CLI reference on the website restates this package's flag sets, and
-// nothing checked the restatement. It was wrong in both directions at once:
-// the fix table listed a --no-color flag that does not exist (typing it exits
-// 2), and rollback was documented as taking no flags months after --force was
-// added; the flag that stands between an operator and an unrecoverable
-// overwrite of their own edits.
-//
-// Prose cannot fail a build. This gives it a way to.
-
 // docSection maps a function in this package to the <h2 id="…"> section of
 // the CLI reference that documents it.
 var docSection = map[string]string{
@@ -63,10 +54,9 @@ func repoRoot(t *testing.T) string {
 	}
 }
 
-// declaredFlags walks this package's own source for the flag names each
-// subcommand registers. Reading the AST keeps the production code free of test seams: the flag sets are built
-// inside the cmd functions, which cannot be called without running the
-// command they belong to.
+// declaredFlags reads this package's source for the flag names each subcommand
+// registers. The flag sets are built inside the cmd functions, which cannot be
+// called without running the command.
 func declaredFlags(t *testing.T) map[string][]string {
 	t.Helper()
 	entries, err := os.ReadDir(".")
@@ -94,10 +84,7 @@ func declaredFlags(t *testing.T) map[string][]string {
 				continue
 			}
 			// Seed the section even when the command registers nothing, so
-			// "documented as taking no flags" is a checked claim rather
-			// than an absence. `history` is the case: it accepted no flags
-			// and also parsed none, so an unknown one was silently ignored
-			// instead of exiting 2 like every other subcommand.
+			// "documented as taking no flags" is checked too.
 			if _, ok := out[section]; !ok {
 				out[section] = []string{}
 			}
@@ -115,12 +102,12 @@ func declaredFlags(t *testing.T) map[string][]string {
 	return out
 }
 
-// flagNameOf returns the flag registered by a `fs.Bool("name", …)` or
-// `fs.StringVar(&v, "name", …)` call, or "" for anything else.
-// sharedFlagHelpers maps each helper that registers a flag on the FlagSet it
-// is handed to the flag it registers.
+// sharedFlagHelpers maps each helper that registers a flag on the FlagSet it is
+// handed to the flag it registers.
 var sharedFlagHelpers = map[string]string{"addWithFlag": "with"}
 
+// flagNameOf returns the flag registered by a `fs.Bool("name", …)` or
+// `fs.StringVar(&v, "name", …)` call, or "" for anything else.
 func flagNameOf(n ast.Node) string {
 	call, ok := n.(*ast.CallExpr)
 	if !ok {
@@ -160,9 +147,8 @@ func flagNameOf(n ast.Node) string {
 var (
 	// <h2 id="scan"> … up to the next <h2, i.e. one subcommand's section.
 	docHeading = regexp.MustCompile(`<h2 id="([a-z-]+)">`)
-	// The first cell of a table row, which is where a flag table puts the
-	// flag: <tr><td><code>--action N</code></td>… Prose mentions of a flag
-	// are outside a <tr>, so they cannot be mistaken for documentation of one.
+	// The first cell of a table row, which is where a flag table puts the flag.
+	// Flags mentioned in prose are outside a <tr>.
 	flagCell = regexp.MustCompile(`<tr><td>((?:<code>-[^<]*</code>\s*,?\s*)+)</td>`)
 	flagName = regexp.MustCompile(`<code>(--?[A-Za-z0-9][A-Za-z0-9-]*)[^<]*</code>`)
 )
@@ -224,9 +210,8 @@ func TestCLIReferenceMatchesTheFlagSets(t *testing.T) {
 	}
 }
 
-// A subcommand with no section at all would slip past the comparison above,
-// since an absent section documents an empty set of flags for a command that
-// may well have none.
+// A missing section reads as an empty set of flags, which the comparison above
+// would accept for a command that has none.
 func TestEverySubcommandHasAReferenceSection(t *testing.T) {
 	for _, lang := range docLangs {
 		documented := documentedFlags(t, lang)
@@ -243,16 +228,8 @@ func TestEverySubcommandHasAReferenceSection(t *testing.T) {
 	}
 }
 
-// Every subcommand this package defines has to be classified and documented.
-//
-// Both lists that decide those things are hand-maintained maps (docSection
-// here, and needsRoot's switch) and adding a subcommand fails neither of
-// them. A command missing from needsRoot runs unprivileged and
-// discovers it needed root half way through; one missing from the CLI
-// reference is a command users find by reading the help text and nowhere else.
-//
-// The harvest is from the dispatch switch, so
-// a cmdXxx helper that is not a subcommand does not have to be excused here.
+// A command missing from needsRoot runs unprivileged and fails halfway through.
+// The list of commands comes from the dispatch switch in main.go.
 func TestEverySubcommandIsClassifiedAndDocumented(t *testing.T) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "main.go", nil, 0)
@@ -308,24 +285,15 @@ func TestEverySubcommandIsClassifiedAndDocumented(t *testing.T) {
 	}
 }
 
-// runsAsInvokingUser are the commands that do real work and still must not
-// elevate, each with the reason. It is an explicit list so that leaving a new command out of needsRoot by accident still
-// fails the test above.
+// runsAsInvokingUser are the commands that do real work and must not elevate,
+// each with the reason.
 var runsAsInvokingUser = map[string]string{
 	"triage": "the add-on elevates itself, because only collecting evidence needs root",
 }
 
-// The version this binary is stamped with and the version the updater resolves
-// have to compare equal when they are the same release.
-//
-// They are produced by different things and disagree about the leading v:
-// goreleaser passes `-X main.version=v{{.Version}}`, and the updater trims the
-// tag because an asset URL needs it trimmed. Comparing them raw is never true,
-// and the symptom is that `hostveil update` on a current host announces an
-// update and reinstalls what is already there.
-//
-// Pinned against the real `version` variable, so a change
-// to how the build stamps it lands here.
+// goreleaser stamps `version` with a leading v and the updater trims it from the
+// tag. Compared raw they are never equal, and `hostveil update` would reinstall
+// the current release.
 func TestTheStampedVersionComparesAgainstAResolvedTag(t *testing.T) {
 	stamped := version
 	if !strings.HasPrefix(stamped, "v") {
@@ -338,15 +306,8 @@ func TestTheStampedVersionComparesAgainstAResolvedTag(t *testing.T) {
 	}
 }
 
-// The update path needs two HTTP clients with opposite redirect behaviour, and
-// sharing one is a bug that hides until the first real download.
-//
-// Latest learns the version from the Location header of /releases/latest, so
-// its client must not follow redirects. A release asset URL answers 302 and
-// sends the caller to objects.githubusercontent.com, so the download client
-// must. One shared no-redirect client made every download fail with "returned
-// 302 Found", on the one path a `--check` smoke test never reaches, which is
-// exactly how it survived being tested.
+// Latest reads the Location header of /releases/latest, so its client must not
+// follow redirects. A release asset URL answers 302, so the download client must.
 func TestTheUpdateClientsDisagreeAboutRedirectsOnPurpose(t *testing.T) {
 	if resolveClient().CheckRedirect == nil {
 		t.Error("the resolving client follows redirects, so Latest would read the release page instead of the tag")
@@ -356,18 +317,6 @@ func TestTheUpdateClientsDisagreeAboutRedirectsOnPurpose(t *testing.T) {
 	}
 }
 
-// TestTheBuiltInHelpDocumentsEveryFlag.
-//
-// The site's flag tables are held to the flag sets by the test above, and
-// `hostveil help` was held to a hand-written list of four flags, so six
-// drifted out of it and nothing said anything. `fix --review`,
-// `history --scans`, `update --yes` and `uninstall --yes` all existed,
-// worked, and were absent from the only reference a user has without a
-// browser; the `--all` line went further and stated that Review fixes are
-// left alone, which `--review` had made untrue.
-//
-// The site pages and the built-in help are the same claim in two places, and
-// only one of them was pinned. This is the other one.
 func TestTheBuiltInHelpDocumentsEveryFlag(t *testing.T) {
 	help, err := os.ReadFile("main.go")
 	if err != nil {

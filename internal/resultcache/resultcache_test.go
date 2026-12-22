@@ -12,7 +12,6 @@ func key(i int) string {
 	return strings.Repeat("0", 60) + string("0123456789abcdef"[i/16]) + string("0123456789abcdef"[i%16]) + "ab"
 }
 
-// Prune keeps the most recently used entries and drops the rest.
 func TestPruneKeepsTheNewest(t *testing.T) {
 	dir := t.TempDir()
 	d := New(dir, 4, 1<<20)
@@ -36,7 +35,6 @@ func TestPruneKeepsTheNewest(t *testing.T) {
 	}
 }
 
-// A hit counts as a use, so an old entry that is still read survives.
 func TestGetRefreshesAnEntry(t *testing.T) {
 	dir := t.TempDir()
 	d := New(dir, 1, 1<<20)
@@ -55,8 +53,6 @@ func TestGetRefreshesAnEntry(t *testing.T) {
 	}
 }
 
-// A key is a hex digest, so nothing a caller passes can name a path outside
-// the directory.
 func TestKeysCannotEscapeTheDirectory(t *testing.T) {
 	dir := t.TempDir()
 	d := New(filepath.Join(dir, "cache"), 4, 1<<20)
@@ -73,7 +69,6 @@ func TestKeysCannotEscapeTheDirectory(t *testing.T) {
 	}
 }
 
-// An entry larger than the bound is a miss.
 func TestOversizedEntryIsAMiss(t *testing.T) {
 	d := New(t.TempDir(), 4, 8)
 	d.Put(key(0), []byte(`{"a":"0123456789"}`))

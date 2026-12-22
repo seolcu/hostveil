@@ -1,24 +1,14 @@
-// The measured host is a claim about the product, so it is checked against
-// the product.
-//
-// scripts/measure/seed.sh puts a throwaway host into the profile the published
-// figures were taken on, and demo/provision.sh puts the Vagrant VM into the
-// same one. Both write files whose *paths* only mean something because a
-// checker looks there, and a path that drifts does not fail: the domain
-// reports "nothing found", which is a clean result, on a host seeded to be
-// dirty.
-//
-// That is not hypothetical. An earlier copy of the measurement seeding wrote
-// the OpenClaw config to ~/.config/openclaw/config.json: a plausible path,
-// and not one internal/check/agent scans. The agent domain came back N/A on a
-// host whose description, on the same page, said it ran two agent runtimes.
-// Nothing failed, because nothing was comparing the two.
+// scripts/measure/seed.sh builds the host the published figures were measured on,
+// and demo/provision.sh builds the demo VM. When a path they write is not one a
+// checker reads, the domain reports a clean result on a host seeded to be dirty.
 package docs
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,22 +17,16 @@ import (
 	"github.com/seolcu/hostveil/internal/json5"
 )
 
-// seeders are the scripts that build a host Hostveil is then measured or
-// demonstrated against.
 var seeders = []string{
 	filepath.Join("scripts", "measure", "seed.sh"),
 	filepath.Join("demo", "provision.sh"),
 }
 
-// homeRelWrite finds paths a seeder installs under a home directory. Both
-// scripts write them through install(1) with the destination last, either
-// under "$SEED_HOME/" or under a literal /home/<user>/.
+// homeRelWrite finds paths a seeder installs under a home directory.
 var homeRelWrite = regexp.MustCompile(`(?:\$SEED_HOME|/home/[a-z_][a-z0-9_-]*|/root)/(\.[^\s"']+)`)
 
-// writesAPath reports whether a line is a command that puts something at a
-// path. Prose that mentions one does not count. Both scripts explain themselves
-// at length, and a comment naming /root/.cache/trivy is not a fixture writing
-// an agent config there.
+// writesAPath reports whether a line is a command that puts something at a path.
+// A comment that mentions one does not count.
 func writesAPath(line string) bool {
 	t := strings.TrimSpace(line)
 	if t == "" || strings.HasPrefix(t, "#") {
@@ -59,13 +43,8 @@ func writesAPath(line string) bool {
 	return false
 }
 
-// TestSeedersWriteWhereTheAgentCheckerLooks is the pin the ~/.config/openclaw
-// bug would have failed.
-//
-// Every dot-path a seeder installs under a home directory must be one the
-// agent runtime table names: a marker, a config, an env file, or a mode rule.
-// The reverse is not required: a fixture is allowed to seed less
-// than the checker can read.
+// Every dot-path a seeder installs under a home directory must be one the agent
+// runtime table names. A seeder may write fewer than the checker reads.
 func TestSeedersWriteWhereTheAgentCheckerLooks(t *testing.T) {
 	known := map[string]bool{}
 	for _, rt := range agent.DefaultRuntimes() {
@@ -89,37 +68,21 @@ func TestSeedersWriteWhereTheAgentCheckerLooks(t *testing.T) {
 	for _, rel := range seeders {
 		body := readRepoFile(t, rel)
 		seen := 0
-		var writes []string
 		for _, line := range strings.Split(body, "\n") {
 			if !writesAPath(line) {
 				continue
 			}
 			for _, m := range homeRelWrite.FindAllStringSubmatch(line, -1) {
-				writes = append(writes, m[1])
-			}
-		}
-		for _, w := range writes {
-			p := strings.TrimSuffix(w, "/")
-			// A seeder legitimately creates parent directories the table does
-			// not name in their own right; those are covered by the marker or
-			// the mode rule beneath them.
-			if known[p] {
-				seen++
-				continue
-			}
-			covered := false
-			for k := range known {
-				if strings.HasPrefix(k, p+"/") {
-					covered = true
-					break
+				p := strings.TrimSuffix(m[1], "/")
+				// Creating the parent directory of a known path is fine.
+				if known[p] || slices.ContainsFunc(slices.Collect(maps.Keys(known)),
+					func(k string) bool { return strings.HasPrefix(k, p+"/") }) {
+					seen++
+					continue
 				}
+				t.Errorf("%s installs ~/%s, which internal/check/agent does not scan; "+
+					"the domain will report nothing found on a host seeded to have a runtime", rel, p)
 			}
-			if covered {
-				seen++
-				continue
-			}
-			t.Errorf("%s installs ~/%s, which internal/check/agent does not scan; "+
-				"the domain will report nothing found on a host seeded to have a runtime", rel, p)
 		}
 		if seen == 0 {
 			t.Errorf("%s: this test extracted no home-relative agent path at all. Either the "+
@@ -129,8 +92,7 @@ func TestSeedersWriteWhereTheAgentCheckerLooks(t *testing.T) {
 	}
 }
 
-// TestSeedScriptIsExecutableAndGuarded holds the two properties that make it
-// safe to publish a destructive script beside an invitation to run it.
+// seed.sh is destructive and its documentation invites people to run it.
 func TestSeedScriptIsExecutableAndGuarded(t *testing.T) {
 	rel := filepath.Join("scripts", "measure", "seed.sh")
 	fi, err := os.Stat(filepath.Join(repoRoot(t), rel))
@@ -153,20 +115,8 @@ func TestSeedScriptIsExecutableAndGuarded(t *testing.T) {
 	}
 }
 
-// TestSeededAgentConfigExercisesTheRegisteredFixes holds the fixture to the
-// registry.
-//
-// The paths test above asks whether the seeded host produces agent findings
-// at all. This asks the next question, and it is the one the measurements
-// page rests on: whether the findings it produces are the ones Hostveil can
-// now *fix*. The agent axis moved from "detects, cannot fix" to "fixes four
-// of seven" in this release, and a fixture that seeds only the three still
-// declined would publish an axis that does not move while nothing failed:
-// the same silence the path drift produced, one layer up.
-//
-// It reads scripts/measure/fixtures/seed/openclaw.json, the config the
-// measured host runs, and requires every registered agent config-key fix to
-// have a key in it to act on.
+// The measured host must have a key for every registered agent config fix. A
+// fixture without one publishes an axis that no fix can move.
 func TestSeededAgentConfigExercisesTheRegisteredFixes(t *testing.T) {
 	root := repoRoot(t)
 	raw, err := os.ReadFile(filepath.Join(root, "scripts", "measure", "fixtures", "seed", "openclaw.json"))
@@ -218,7 +168,6 @@ func TestDemoOpenClawConfigParses(t *testing.T) {
 	}
 }
 
-// lookupDotted walks a dotted key path, the way internal/check/agent does.
 func lookupDotted(m map[string]any, dotted string) (any, bool) {
 	var cur any = m
 	for _, part := range strings.Split(dotted, ".") {

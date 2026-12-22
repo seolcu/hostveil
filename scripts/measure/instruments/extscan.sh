@@ -1,47 +1,30 @@
 #!/usr/bin/env bash
 # What is reachable from off the host.
 #
-# This is the instrument that answers the question a score cannot: after the
-# fixes, is the datastore still answering the network? It runs from inside a
-# container on the default bridge, connecting back to the host's bridge
-# address, so it reaches exactly what a service bound to 0.0.0.0 exposes and
-# nothing bound to loopback, which is the distinction the whole exercise is
-# about.
+# It runs in a container on the default bridge and connects back to the bridge
+# address, so it reaches a service bound to 0.0.0.0 and nothing bound to
+# loopback. That is a different network namespace, subject to the host firewall.
 #
-# A container because it needs no fixture and
-# no credentials, and because the bridge address is off-host by every
-# definition that matters here: a different network namespace, arriving on an
-# interface, subject to the host firewall.
-#
-# Three outcomes. A port that answers, a port that refuses, and a
-# port whose packets vanish are three different states, and collapsing the
-# last two into "closed" would erase the difference between "the service
-# stopped listening" and "the firewall now drops it", which is the
-# distinction between two of the fixes being measured.
+# A port that refuses and one whose packets vanish are reported separately: the
+# first means nothing listens, the second means the firewall drops it.
 set -euo pipefail
 
 IMAGE=${EXTSCAN_IMAGE:-alpine:3.21}
-# The ports Hostveil itself has opinions about: SSH, the Docker API, the
-# datastores that ship with no password, the dashboards, and the two agent
-# gateways (11434 Ollama, 18789 OpenClaw).
+# SSH, the Docker API, datastores, dashboards, and the two agent gateways (11434
+# Ollama, 18789 OpenClaw).
 PORTS=${EXTSCAN_PORTS:-"22 80 443 2375 2376 3306 5432 6379 6380 8080 8086 8096 9000 9090 11211 11434 18789 27017"}
 
 gw=$(ip -4 addr show docker0 2>/dev/null | awk '/inet / { sub(/\/.*/, "", $2); print $2; exit }')
 [ -n "$gw" ] || { echo '{"error":"no docker0 bridge to scan from"}'; exit 0; }
 
-# busybox nc's -w is a *connect* timeout and nothing else: it does not bound
-# the wait for data. So a port that accepts and then says nothing hangs
-# forever, which is every one of the datastores this is pointed at. The outer
-# `timeout` is what bounds that, and the pair of them is also what separates
-# the three outcomes:
+# busybox nc's -w bounds only the connect, so a port that accepts and says
+# nothing would hang. The outer `timeout` bounds that. Together they separate the
+# outcomes:
 #
-#   rc 0 or 143   the connect succeeded  → open
-#                 (0 = the peer closed, 143 = it was still open when we gave up)
-#   rc≠0, fast    ECONNREFUSED           → refused, nothing is listening
-#   rc≠0, ~2s     nc's own -w expired    → filtered, the packets went nowhere
-#
-# One second of clock granularity is enough to tell the last two apart: a
-# refusal comes back in well under a second and a drop costs the full -w.
+#   rc 0 or 143   connected: open
+#                 (0 = the peer closed, 143 = still open when timeout ended it)
+#   rc != 0, fast ECONNREFUSED: refused, nothing is listening
+#   rc != 0, ~2s  nc's own -w expired: filtered
 raw=$(docker run --rm --network bridge "$IMAGE" sh -c "
   for p in $PORTS; do
     s=\$(date +%s)

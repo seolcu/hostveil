@@ -7,60 +7,30 @@ import (
 	"syscall"
 )
 
-// This file holds the file operations Hostveil uses on paths another account
-// can shape: anything under a user's home. Plain os.ReadFile, os.Stat, and
-// os.Chmod all follow symlinks, and Hostveil runs as root, so on such paths
-// each is a confused deputy: a user who replaces their own config file with a
-// symlink to /etc/passwd turns a routine permission fix into root chmod'ing
-// the password database, and one who replaces it with a FIFO parks the whole
-// scan inside an open(2) that never returns.
+// These functions are for paths another account can shape, such as anything under
+// a user's home. os.ReadFile and os.Chmod follow symlinks, so for root a config
+// file replaced with a link to /etc/passwd would redirect the operation there,
+// and a FIFO would block it in open(2).
 
-// ReadFileNoFollow reads a regular file, refusing symlinks in the final path
-// component, refusing anything that is not a regular file, never blocking on
-// open, and reading at most limit bytes.
-//
-// O_NONBLOCK is what makes the FIFO case safe: without it, opening a FIFO for
-// reading blocks until a writer appears, which for an attacker's FIFO is
-// never. On a regular file the flag is meaningless and the read proceeds
-// normally. The fstat check happens on the open descriptor, so there is no
-// gap for the file to be swapped between the check and the read.
+// ReadFileNoFollow reads a regular file of at most limit bytes. It refuses a
+// symlink in the final path component and does not block on a FIFO.
 func ReadFileNoFollow(path string, limit int64) ([]byte, error) {
-	// G304: the variable path is intended, and this function is the
-	// hardened way to open one; O_NOFOLLOW refuses a symlink, O_NONBLOCK
-	// refuses to hang on a FIFO, and the checks below run on the descriptor. Flagging the safe opener while the plain
-	// os.ReadFile calls it replaces go unflagged is the finding backwards.
-	//nolint:gosec // G304: this is the guarded open the callers were given
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s: not a regular file (%v)", path, fi.Mode().Type())
-	}
-
-	b, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
-		return nil, err
-	}
-	if int64(len(b)) > limit {
-		return nil, fmt.Errorf("%s: larger than %d bytes", path, limit)
-	}
-	return b, nil
+	return readRegular(path, syscall.O_NOFOLLOW, limit)
 }
 
-// ReadFileBounded reads a regular file without allowing a FIFO or device to
-// block the caller and without holding more than limit bytes in memory.
-// Symlinks are followed; system configuration commonly uses
-// them (for example /etc/sysctl.d/99-sysctl.conf on Ubuntu).
+// ReadFileBounded is ReadFileNoFollow for system files, where symlinks are
+// followed because distributions use them (/etc/sysctl.d/99-sysctl.conf on
+// Ubuntu).
 func ReadFileBounded(path string, limit int64) ([]byte, error) {
-	//nolint:gosec // G304: this is the bounded, type-checked opener for variable paths
-	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	return readRegular(path, 0, limit)
+}
+
+// readRegular opens with O_NONBLOCK, so a FIFO with no writer cannot block it,
+// and checks the type on the descriptor, so the file cannot be swapped between
+// the check and the read.
+func readRegular(path string, flags int, limit int64) ([]byte, error) {
+	//nolint:gosec // G304: this is the guarded opener for variable paths
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NONBLOCK|flags, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -89,16 +59,10 @@ func readLimited(r io.Reader, path string, limit int64) ([]byte, error) {
 	return b, nil
 }
 
-// ChmodNoFollow changes a file's or directory's permission bits without ever
-// following a symlink: the path is opened with O_NOFOLLOW and the mode is
-// applied through the descriptor, so the bits land on the inode that was
-// opened and nothing else. A symlink at path fails with ELOOP.
+// ChmodNoFollow changes a file's or directory's permission bits through a
+// descriptor opened with O_NOFOLLOW. A symlink at path fails with ELOOP.
 func ChmodNoFollow(path string, mode os.FileMode) error {
-	// G304: the variable path is intended, and this function is the
-	// hardened way to open one; O_NOFOLLOW refuses a symlink, O_NONBLOCK
-	// refuses to hang on a FIFO, and the checks below run on the descriptor. Flagging the safe opener while the plain
-	// os.ReadFile calls it replaces go unflagged is the finding backwards.
-	//nolint:gosec // G304: this is the guarded open the callers were given
+	//nolint:gosec // G304: this is the guarded opener for variable paths
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return err
@@ -107,9 +71,9 @@ func ChmodNoFollow(path string, mode os.FileMode) error {
 	return f.Chmod(mode)
 }
 
-// ChownNoFollow changes ownership through an opened descriptor and refuses a
-// final symlink. It is used when an elevated command creates an output file
-// for the account that invoked sudo.
+// ChownNoFollow changes a regular file's owner through a descriptor and refuses a
+// symlink. It is for an output file an elevated command created for the user who
+// ran sudo.
 func ChownNoFollow(path string, uid, gid int) error {
 	//nolint:gosec // G304: the descriptor is opened with O_NOFOLLOW
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
@@ -127,10 +91,8 @@ func ChownNoFollow(path string, uid, gid int) error {
 	return f.Chown(uid, gid)
 }
 
-// ChownNoFollowPath changes the owner of a regular file or directory through
-// a descriptor opened without following a symlink. It is ChownNoFollow for the
-// owner fix and its rollback, which act on system files and directories rather
-// than on an output file Hostveil created; gid -1 leaves the group alone.
+// ChownNoFollowPath is ChownNoFollow for the owner fix and its rollback, which
+// also act on directories. A gid of -1 leaves the group alone.
 func ChownNoFollowPath(path string, uid, gid int) error {
 	//nolint:gosec // G304: the descriptor is opened with O_NOFOLLOW
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)

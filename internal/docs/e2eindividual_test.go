@@ -9,17 +9,14 @@ import (
 	"github.com/seolcu/hostveil/internal/fix"
 )
 
-// scripts/e2e/individual.sh names the fixes it applies on a real host. A name
-// that stops matching a registered fix does not fail the script the way it
-// should: `hostveil fix` on an unknown ID errors, but a step that only
-// asserts a finding is gone would pass vacuously on an ID no checker reports. So
-// every finding ID the script mentions must be one the registry can fix.
+// individual.sh asserts that a finding is gone after a fix. With an ID no checker
+// reports, that would pass without testing anything.
 func TestTheIndividualFixE2ENamesRealFixes(t *testing.T) {
 	script := readRepoFile(t, filepath.Join("scripts", "e2e", "individual.sh"))
-	re := regexp.MustCompile(`\b(?:` + strings.Join(sourceNames(), "|") + `)\.[a-z0-9][a-z0-9-]*[a-z0-9]\b`)
+	re := regexp.MustCompile(`\b(?:` + sourceAlternation() + `)\.[a-z0-9][a-z0-9-]*[a-z0-9]\b`)
 	var ids []string
 	for _, loc := range re.FindAllStringIndex(script, -1) {
-		// Part of a host name (download.proxmox.com) not a finding ID.
+		// Part of a host name (download.proxmox.com).
 		if loc[0] > 0 && strings.ContainsRune("./", rune(script[loc[0]-1])) {
 			continue
 		}

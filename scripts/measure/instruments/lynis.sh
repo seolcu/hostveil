@@ -1,25 +1,16 @@
 #!/usr/bin/env bash
-# Lynis: an independent host auditor with its own rule set, its own opinions,
-# and no knowledge of hostveil. Its hardening index is the headline.
+# Lynis: an independent host auditor. Its hardening index is the headline.
 #
-# --quick skips the tests that wait for input; --quiet drops the running
-# commentary. The report file is the machine-readable output; the terminal
-# output is not meant to be parsed.
+# --quick skips the tests that wait for input, and --quiet drops the running
+# commentary. The report file is the machine-readable output.
 #
-# The index alone is too coarse to be evidence. It is one number over 245
-# tests, so a change to three SSH options can be real and still round to the
-# same integer, and "the index did not move" would then read as "nothing
-# happened", which is a different claim. So the test IDs behind every warning
-# and suggestion come out too: those are a set, and a set can be diffed. What
-# Hostveil cleared is exactly what leaves it.
+# The index is one rounded number over 245 tests, so a real change can leave it
+# where it was. The test IDs behind every warning and suggestion are reported
+# too, because a set can be diffed.
 set -euo pipefail
 
-# An auditor that did not run must not be reported as an auditor that found
-# nothing. Without this the block below emits hardening_index null with zero
-# warnings and zero suggestions, which is the JSON a perfectly hardened host
-# would produce, and the demo VM has no lynis, because the tools come from
-# scripts/measure/seed.sh and that is not what provisions it. dockerbench.sh
-# already refuses this way; this one was measuring its own absence as a pass.
+# Without this, a missing lynis would produce zero warnings and zero suggestions,
+# the same JSON as a perfectly hardened host.
 command -v lynis >/dev/null || { echo '{"error":"lynis not installed"}'; exit 0; }
 
 lynis audit system --quick --quiet --no-colors >/dev/null 2>&1 || true

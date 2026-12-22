@@ -12,33 +12,12 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// This file is measurements_test.go's idea applied to the other kind of
-// published number.
-//
-// A figure off a measurement run is checked against the committed JSON. A
-// figure about the *program* (how many findings it can report, how many of
-// them it can fix, how many fuzz targets run nightly) had nowhere to be
-// checked against, so it was published nowhere: the fix coverage appeared only
-// inside a release note, and the testing regime appeared in no README and on no
-// page. Those are among the strongest things here and a visitor could not find
-// any of them.
-//
-// The rule is the same as for a measurement: a number may be published only
-// where something computes it. Pages carry
-//
-//	<td data-counted="findings.fixable">38</td>
-//
-// and the READMEs carry a phrase built from the same quantities, because a
-// data attribute does not reach Markdown.
+// Figures about the program are held to the code. A page marks one with `<td
+// data-counted="findings.fixable">`, and the READMEs carry a sentence built from
+// the same quantities.
 var countedCell = regexp.MustCompile(`<[^<>]*data-counted="([^"]+)"[^<>]*>([^<]*)<`)
 
 // counts derives every publishable quantity from the code that owns it.
-//
-// Nothing here is a literal, so that adding a checker, or
-// registering a fix for a finding that did not have one, moves these numbers
-// and fails the build until the pages move with them, which is the mechanism
-// that has caught the domain table, the axis labels and the fuzz matrix
-// falling behind, applied to the figures that had no mechanism at all.
 func counts(t *testing.T) map[string]int {
 	t.Helper()
 
@@ -46,12 +25,9 @@ func counts(t *testing.T) map[string]int {
 	registry := fix.Default()
 
 	var fixable, auto, review int
-	// The registry reports the kind a user is shown (fix.checkerDeclaresReview
-	// floors the fixes whose checker always asks for Review), except where the
-	// kind depends on the finding itself.
+	// Build reports the kind a user is shown, except where it depends on the
+	// finding (see dependsOnFinding in cmd/sitegen/counts.go).
 	checkerReview := map[string]bool{
-		// The one fix whose kind depends on the finding; see
-		// fix.checkerDeclaresReview for why it cannot be floored there.
 		"agent.exec-unrestricted": true,
 	}
 	for _, id := range ids {
@@ -83,9 +59,7 @@ func counts(t *testing.T) map[string]int {
 	}
 }
 
-// A sanity floor, so a harvester that silently stops finding anything cannot
-// make every claim below vacuously true. emittedFindingIDs walking the wrong
-// directory would otherwise publish "0 findings" and pass.
+// A harvest that finds nothing would publish "0 findings" and pass.
 func TestTheCountsAreNotAccidentallyZero(t *testing.T) {
 	for name, n := range counts(t) {
 		if n == 0 {
@@ -128,13 +102,8 @@ func countedPages() []string {
 	}
 }
 
-// countClaim is publishedProseClaims' shape for the counted quantities: one
-// sentence a README makes, in its own words, with the figures filled in.
-//
-// Markdown has no attributes, and the READMEs are where most people read any
-// of this. Requiring the phrase verbatim is stricter than checking the digits:
-// it fails a README that quotes a right number inside a sentence that has
-// stopped being true around it.
+// countClaim is one sentence a README makes, with the figures left as %s. It is
+// matched verbatim, so the sentence around a right number is checked too.
 type countClaim struct {
 	file   string
 	what   string
@@ -175,17 +144,13 @@ func TestEveryReadmeCountClaimIsComputedFromTheCode(t *testing.T) {
 	want := counts(t)
 
 	for _, c := range publishedCountClaims() {
-		args := make([]any, 0, len(c.keys))
+		phrase := c.phrase
 		for _, k := range c.keys {
 			n, ok := want[k]
 			if !ok {
 				t.Fatalf("%s: counts() has no %q", c.file, k)
 			}
-			args = append(args, strconv.Itoa(n))
-		}
-		phrase := c.phrase
-		for _, a := range args {
-			phrase = strings.Replace(phrase, "%s", a.(string), 1)
+			phrase = strings.Replace(phrase, "%s", strconv.Itoa(n), 1)
 		}
 		if !strings.Contains(normalizeSpace(readRepoFile(t, c.file)), normalizeSpace(phrase)) {
 			t.Errorf("%s does not state %s the way the code counts it.\n  want the phrase: %s",
@@ -194,8 +159,7 @@ func TestEveryReadmeCountClaimIsComputedFromTheCode(t *testing.T) {
 	}
 }
 
-// normalizeSpace collapses runs of whitespace, so a claim may wrap wherever the
-// file wants it to.
+// A claim may wrap wherever the file wants it to.
 var spaceRun = regexp.MustCompile(`\s+`)
 
 func normalizeSpace(s string) string { return spaceRun.ReplaceAllString(s, " ") }

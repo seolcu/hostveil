@@ -8,11 +8,6 @@ import (
 	"testing"
 )
 
-// diagnostics replaced bugreport's --send path with nothing: it collects and
-// prints, and never reaches the network on its own. These tests are about
-// that boundary staying true, plus the two things it still has to get right:
-// writing to --output and telling the operator where to paste the result.
-
 func TestDiagnosticsWritesToOutputWithoutPrinting(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root; HOME does not redirect history.DefaultDir")
@@ -83,8 +78,6 @@ func TestDiagnosticsWithoutOutputPrintsAndNamesWhereToPasteIt(t *testing.T) {
 	}
 }
 
-// --unredacted is the one flag that changes the content, and it used to also gate --send; there is nothing left to
-// refuse combining it with.
 func TestDiagnosticsUnredactedKeepsIPsVerbatim(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("running as root; HOME does not redirect history.DefaultDir")

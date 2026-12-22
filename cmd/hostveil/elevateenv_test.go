@@ -12,38 +12,22 @@ import (
 	"testing"
 )
 
-// The re-exec discards every variable a user set, and always has.
-//
-// sudo's env_reset keeps only what env_keep names (TERM, LANG, LC_* and a
-// short list) never an application's own. alreadyElevated's comment says so,
-// and drew the conclusion about exactly one variable: the marker this code
-// used to pass itself. It applies identically to every variable a user sets
-// on Hostveil's own command line.
-//
-// So the line Hostveil documents most loudly did nothing.
-// `HOSTVEIL_DEBUG=1 hostveil scan` appears in `hostveil help`, in the README
-// and on both troubleshooting pages as the thing to attach to a bug report,
-// and on the ordinary non-root host it produced no trace, no error, and no
-// hint that the variable had been dropped. HOSTVEIL_THEME and HOSTVEIL_GLYPHS
-// were ignored the same way.
-//
-// The end-to-end job never caught it because it runs as root with
-// HOSTVEIL_NO_SUDO=1: both of the branches that skip the re-exec.
+// sudo's env_reset drops every variable the user set unless the re-exec names it,
+// so HOSTVEIL_DEBUG and the theme would be ignored on a non-root host.
 func TestElevationCarriesTheVariablesTheUserSet(t *testing.T) {
 	set := map[string]string{
 		"HOSTVEIL_DEBUG":  "1",
 		"HOSTVEIL_THEME":  "nord",
 		"HOSTVEIL_GLYPHS": "nerd",
 	}
-	argv := append(elevatedArgv("/usr/local/bin/hostveil", nil, func(k string) string { return set[k] }),
+	argv := append(elevatedArgv("/usr/local/bin/hostveil", func(k string) string { return set[k] }),
 		"scan", "--json")
 
 	if argv[0] != "sudo" {
 		t.Fatalf("argv does not start with sudo: %v", argv)
 	}
-	// Order matters to sudo: flags come before the command, and the command's
-	// own arguments after it. Getting this wrong turns a flag into an argument
-	// Hostveil then rejects as an unknown flag.
+	// sudo's own flags come before the command, and the command's arguments after
+	// it.
 	exe := slices.Index(argv, "/usr/local/bin/hostveil")
 	if exe < 0 {
 		t.Fatalf("the executable is missing from argv: %v", argv)
@@ -70,7 +54,7 @@ func TestElevationDoesNotLeakSecretsInArgv(t *testing.T) {
 		"ANTHROPIC_API_KEY":       anthropicSecret,
 		"HOSTVEIL_OPENAI_API_KEY": openaiSecret,
 	}
-	argv := elevatedArgv("/usr/local/bin/hostveil", nil, func(k string) string { return set[k] })
+	argv := elevatedArgv("/usr/local/bin/hostveil", func(k string) string { return set[k] })
 	if len(argv) != 3 || !strings.HasPrefix(argv[1], "--preserve-env=") {
 		t.Fatalf("unexpected argv: %v", argv)
 	}
@@ -87,27 +71,16 @@ func TestElevationDoesNotLeakSecretsInArgv(t *testing.T) {
 	}
 }
 
-// A host with none of them set must build exactly the argv it built before
-// this existed. The re-exec is on the path every non-root user takes, and a
-// change there that is not opt-in is a change to how Hostveil starts.
 func TestElevationIsUnchangedWhenNothingIsSet(t *testing.T) {
-	argv := elevatedArgv("/usr/local/bin/hostveil", nil, func(string) string { return "" })
+	argv := elevatedArgv("/usr/local/bin/hostveil", func(string) string { return "" })
 	if !slices.Equal(argv, []string{"sudo", "/usr/local/bin/hostveil"}) {
 		t.Errorf("argv = %v, want just sudo and the binary", argv)
 	}
 }
 
-// TestEveryReadVariableIsCarriedOrExcusedOnPurpose closes the loop from the
-// other end.
-//
-// The list above is hand-written, and a hand-written list of variables is the
-// shape of thing that falls behind the code reading them, which here is
-// silent by construction: the variable simply stops working under sudo, on
-// the path most users take, with nothing to report.
-//
-// So this harvests what the binary reads and requires each name to
-// be either carried or excused with a reason. Excusing one is a sentence, not
-// a deletion.
+// A variable that is read but not carried stops working under sudo with no error.
+// Each one read in cmd/hostveil is either in carriedThroughSudo or excused in
+// notCarried with a reason.
 func TestEveryReadVariableIsCarriedOrExcusedOnPurpose(t *testing.T) {
 	for _, name := range readEnvNames(t) {
 		if slices.Contains(carriedThroughSudo, name) {
@@ -142,12 +115,8 @@ var notCarried = map[string]string{
 	"HOSTVEIL_SNAPSHOT": "test-only, and it gates a test that never elevates",
 }
 
-// readEnvNames harvests the variable names cmd/hostveil reads.
-//
-// It walks the package's own source, and it
-// resolves single-assignment consts, because two of the names are held that
-// way (themeEnv, glyphsEnv): a harvest that only looked at call arguments
-// would miss exactly the two variables a user is most likely to set.
+// readEnvNames harvests the variable names cmd/hostveil reads. It resolves
+// single-assignment consts, because themeEnv and glyphsEnv are held that way.
 func readEnvNames(t *testing.T) []string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -194,14 +163,8 @@ func readEnvNames(t *testing.T) []string {
 			if !ok || len(call.Args) == 0 {
 				return true
 			}
-			// os.Getenv("X"), and also getenv("X") where getenv is an
-			// injected func(string) string. The second shape is how this
-			// package tests anything that reads the environment, and it was
-			// invisible here: sshHint takes os.Getenv as a parameter, so the
-			// name it reads appeared in no os.Getenv call anywhere and the
-			// harvest below found nothing to check. A variable read through
-			// one indirection is exactly as silently empty under sudo as one
-			// read directly.
+			// os.Getenv("X"), and also getenv("X") where getenv is an injected
+			// func(string) string, as in sshHint.
 			switch fn := call.Fun.(type) {
 			case *ast.SelectorExpr:
 				if fn.Sel.Name != "Getenv" && fn.Sel.Name != "LookupEnv" {
@@ -214,11 +177,8 @@ func readEnvNames(t *testing.T) []string {
 				if !strings.EqualFold(fn.Name, "getenv") && !strings.EqualFold(fn.Name, "lookupenv") {
 					return true
 				}
-				// Literals only for the injected shape. The one non-literal
-				// read in this package is elevatedArgv's own loop over
-				// carriedThroughSudo, whose names are on the list by
-				// construction: erroring on it would make the list fail the
-				// test that exists to keep the list accurate.
+				// Literals only: elevatedArgv's loop over carriedThroughSudo
+				// passes a variable, and those names are on the list already.
 				if lit, ok := call.Args[0].(*ast.BasicLit); ok {
 					if str, ok := stringLit(lit); ok {
 						names = append(names, str)
@@ -242,13 +202,8 @@ func readEnvNames(t *testing.T) []string {
 						"a variable it cannot see is one nothing checks", sel.Sel.Name, arg.Name)
 				}
 			default:
-				// Anything else (os.Getenv(pkg.Const), os.Getenv(name)) is a
-				// read this harvest cannot resolve, and the arm above already
-				// says why that must be loud. It used to fall out of the
-				// switch instead, so a qualified constant was invisible: the
-				// variable would be undocumented and uncarried with every test
-				// here still green, which is the failure this whole file is a
-				// written to prevent, arriving through the test.
+				// A read the harvest cannot resolve has to fail, or that variable
+				// would go unchecked.
 				t.Errorf("os.%s is called with a %T this harvest cannot resolve. Give the name a "+
 					"const in this package, or teach the harvest to see it: do not leave it "+
 					"unreadable, because an unread variable is silently empty under sudo",
@@ -260,9 +215,6 @@ func readEnvNames(t *testing.T) []string {
 	slices.Sort(names)
 	names = slices.Compact(names)
 
-	// Nothing-extracted guard. cmd/hostveil reads several; a harvest that
-	// stopped matching would pass this test vacuously while the list it
-	// checks silently stopped being checked.
 	if len(names) < 5 {
 		t.Fatalf("only %d environment reads harvested from cmd/hostveil (%v): the harvest is "+
 			"broken", len(names), names)

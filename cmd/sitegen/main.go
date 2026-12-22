@@ -1,18 +1,13 @@
 // Command sitegen renders the Hostveil website (site/) from shared templates,
 // per-page content fragments, and one metadata manifest (pages.json).
 //
-// It is the single source of truth for the site's chrome (head, nav, sidebar,
-// footer) and the en/ko split. Regenerate and commit the output:
+// Regenerate from the repository root and commit the output, which CI checks is
+// up to date:
 //
 //	go run ./cmd/sitegen         # writes into ./site
 //	go run ./cmd/sitegen out     # writes into ./out
 //
-// Run it from the repository root. The output directory is resolved against
-// the working directory, and so are CHANGELOG.md and CHANGELOG.ko.md, which
-// the changelog page is generated from: see changelog.go.
-//
-// The output is meant to stay byte-identical unless a template, fragment, or
-// manifest entry changes: CI enforces that with a git status check on site/.
+// The output must be the same for the same commit, so it carries no timestamps.
 package main
 
 import (
@@ -35,9 +30,8 @@ const siteURL = "https://hostveil.seolcu.com"
 //go:embed all:content
 var assets embed.FS
 
-// Metadata scalars in pages.json are plain text; these re-escape them for the
-// two HTML contexts they land in. Apostrophes are intentionally left literal
-// (as the original hand-written site had them).
+// Metadata scalars in pages.json are plain text; these escape them for the two
+// HTML contexts they land in. Apostrophes stay literal.
 var (
 	textReplacer = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
 	attrReplacer = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;")
@@ -123,11 +117,11 @@ var chrome = map[string]Strings{
 
 var langName = map[string]string{"en": "English", "ko": "한국어"}
 
-// Group is one labelled sidebar section.
-// Item is one sidebar link. ExtraAttrs carries anything the link needs beyond
-// its href and active state: today only the flag that keeps a page out of the
-// docs search index.
+// Item is one sidebar link. ExtraAttrs is anything beyond its href and active
+// state.
 type Item struct{ Href, Label, ActiveAttr, ExtraAttrs string }
+
+// Group is one labelled sidebar section.
 type Group struct {
 	Heading string
 	Items   []Item
@@ -174,8 +168,7 @@ func landingPath(lang string) string {
 	return "/"
 }
 
-// assetLinks builds the <link>/<script> block for a page type and language,
-// matching the exact ordering and per-language depth of the original site.
+// assetLinks builds the <link>/<script> block for a page type and language.
 func assetLinks(kind, lang string) string {
 	var prefix string
 	switch {
@@ -189,22 +182,14 @@ func assetLinks(kind, lang string) string {
 	var b strings.Builder
 	link := func(href string) { fmt.Fprintf(&b, "    <link rel=\"stylesheet\" href=\"%s\">\n", href) }
 	script := func(src string) { fmt.Fprintf(&b, "    <script src=\"%s\" defer></script>\n", src) }
-	// The tab icon is the same file the dashboard serves, and it is emitted
-	// here because it is the one <link> whose href
-	// depends on how deep the page is. It used to be an inline data URI of a
-	// figure drawn nowhere else, which is how the site ended up with a mark
-	// of its own that nothing kept in step with the product's.
 	fmt.Fprintf(&b, "    <link rel=\"icon\" type=\"image/svg+xml\" href=\"%sassets/favicon.svg\">\n", prefix)
 	link(prefix + "styles.css")
 	if kind == "docs" {
 		link(prefix + "docs.css")
 	}
-	// Korean pages only, and last of the stylesheets: korean.css supplies the
-	// Hangul webfaces neither Georgia nor the monospace stack has a glyph for,
-	// and retunes the tracking and leading around them, which means overriding
-	// styles.css and docs.css at equal specificity. Linking it everywhere would
-	// have an English page fetch a 112KB serif to draw the three syllables in
-	// its 한국어 switcher.
+	// Last of the stylesheets, because it overrides styles.css and docs.css at
+	// equal specificity. Korean pages only, so an English page does not fetch the
+	// Hangul fonts for the word in its language switcher.
 	if lang == "ko" {
 		link(prefix + "korean.css")
 	}
@@ -262,13 +247,9 @@ func sidebar(m Manifest, lang, current string) []Group {
 			if d.Slug == current {
 				active = ` class="active" aria-current="page"`
 			}
-			// The changelog stays out of the docs search index. The index is
-			// built in the browser by fetching every page in this sidebar and
-			// splitting it per heading, and the changelog is thirty-one
-			// releases of prose about the same subjects the docs cover: it
-			// would outweigh every real page in the results and blow the
-			// sessionStorage cache the index is kept in. It is an archive with
-			// a heading per release, which is what its own page is for.
+			// The search index is built in the browser from every page in this
+			// sidebar. The changelog would outweigh the docs in the results and
+			// overflow the sessionStorage cache.
 			extra := ""
 			if d.Slug == changelogSlug {
 				extra = ` data-noindex`
@@ -305,10 +286,6 @@ func render(t *template.Template, name, out string, v View) error {
 		return err
 	}
 	body := strings.TrimRight(buf.String(), "\n") + "\n"
-	// G301/G306: sitegen writes the published website into the repository.
-	// A directory no one can enter and a file no one can read do not make a site,
-	// and this never runs on a host; it runs in CI and on a maintainer's
-	// machine, producing content that is then committed and served.
 	//nolint:gosec // G301: generated site output, meant to be readable
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return err
@@ -330,14 +307,8 @@ func fragment(kind, lang, slug string) (string, error) {
 	}
 	frag := strings.TrimRight(string(b), "\n")
 
-	// The changelog page is its introduction, the releases themselves, and
-	// its pager, and only the middle one is generated. It is converted from
-	// CHANGELOG.md / CHANGELOG.ko.md so the page cannot say a different thing
-	// from the file; see cmd/sitegen/changelog.go.
-	//
-	// A marker, so the fragment keeps deciding what
-	// comes before the entries and what comes after. Appending would have put
-	// the page's own footer above three thousand lines of release notes.
+	// Only the releases are generated. The fragment holds the introduction and
+	// the pager, and a marker says where the releases go between them.
 	if kind == "docs" && slug == changelogSlug {
 		if !strings.Contains(frag, changelogMarker) {
 			return "", fmt.Errorf("content/%s/docs/%s.html has no %s, so the releases have nowhere to go",
@@ -350,11 +321,6 @@ func fragment(kind, lang, slug string) (string, error) {
 		frag = strings.Replace(frag, changelogMarker, entries, 1)
 	}
 
-	// The checks page's "what each fix does" section. Same marker
-	// shape as the changelog; two cases do not justify one
-	// shared mechanism. Every language with the marker gets the
-	// section and its Fix-column links: see renderFixActions's doc comment
-	// for what is and is not localized within it.
 	if kind == "docs" && slug == checksSlug {
 		if !strings.Contains(frag, fixActionsMarker) {
 			return "", fmt.Errorf("content/%s/docs/%s.html has no %s, so the fix actions have nowhere to go",
@@ -369,21 +335,19 @@ func fragment(kind, lang, slug string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		frag = linkFixColumnRows(synced, fix.Default(), lang)
+		frag = linkFixColumnRows(synced, fix.Default())
 	}
 	return frag, nil
 }
 
-// changelogSlug is the one page whose body is partly generated, and
-// changelogMarker is where the generated part goes.
+// changelogSlug is the page the releases go into, and changelogMarker is where.
 const (
 	changelogSlug   = "changelog"
 	changelogMarker = "<!--releases-->"
 )
 
-// prune removes previously-generated HTML so a removed or renamed slug does not
-// leave an orphaned page behind. It only touches the generated locations;
-// styles.css/docs.js/assets/ etc. live outside these globs and are untouched.
+// prune removes previously generated files, so a removed or renamed slug does not
+// leave an orphaned page behind.
 func prune(outDir string) error {
 	for _, g := range []string{"*.html", "ko/*.html", "docs/*.html", "ko/docs/*.html", "sitemap.xml", "robots.txt"} {
 		matches, err := filepath.Glob(filepath.Join(outDir, g))
@@ -391,9 +355,6 @@ func prune(outDir string) error {
 			return err
 		}
 		for _, m := range matches {
-			// G703: the paths come from a glob rooted at outDir, which is the
-			// site directory this program owns and rewrites on every run. There
-			// is no external input anywhere in the expression.
 			//nolint:gosec // G703: globbed from the output directory it owns
 			if err := os.Remove(m); err != nil {
 				return err
@@ -424,8 +385,7 @@ func main() {
 	must(prune(outDir))
 
 	count := 0
-	// Captured as pages are rendered, so the sitemap cannot list a page that
-	// was not written or miss one that was. See sitemap.go.
+	// Collected as pages are rendered, so the sitemap lists exactly those.
 	var pages []page
 	for _, lang := range []string{"en", "ko"} {
 		landingMeta := m.Landing.En

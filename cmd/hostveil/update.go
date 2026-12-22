@@ -14,17 +14,9 @@ import (
 	"github.com/seolcu/hostveil/internal/selfupdate"
 )
 
-// The update path needs two clients, and sharing one is a bug that hides
-// until the first real download.
-//
-// resolveClient must NOT follow redirects: Latest learns the version by
-// reading the Location header of /releases/latest, and a client that followed
-// it would return the release page's HTML with no version in it.
-//
-// downloadClient must follow them: a release asset URL answers 302 and sends
-// the caller on to objects.githubusercontent.com. One shared no-redirect
-// client made every download fail with "returned 302 Found", on the one path
-// a `--check` smoke test never reaches.
+// resolveClient must not follow redirects: Latest reads the version from the
+// Location header of /releases/latest. downloadClient must follow them, because a
+// release asset URL answers 302.
 func resolveClient() *http.Client {
 	return &http.Client{
 		Timeout:       30 * time.Second,
@@ -44,11 +36,8 @@ func cmdUpdate(ctx context.Context, args []string) int {
 	)
 	fs.BoolVar(&check, "check", false, "report whether a newer version exists and exit without installing")
 	fs.BoolVar(&yes, "yes", false, "do not ask before installing")
-	// Parsed before elevating, and elevated only where root is
-	// needed. This is the one command whose need for root depends on its
-	// flags: --check makes a single HTTP request and writes nothing, so
-	// asking for a password to run it is the same defect as asking for one
-	// before a usage error.
+	// Elevation depends on the flags here: --check makes one HTTP request and
+	// writes nothing, so it must not ask for a password.
 	if code := parseFlags(fs, args); code >= 0 {
 		return code
 	}
@@ -61,7 +50,7 @@ func cmdUpdate(ctx context.Context, args []string) int {
 	runner := platform.DefaultRunner{Timeout: 5 * time.Minute}
 	origin := selfupdate.DetectOrigin(ctx, runner, exe)
 	if !check && origin != selfupdate.OriginGoInstall {
-		maybeElevate("update") // on success the process is replaced and does not return
+		maybeElevate("update")
 	}
 
 	rel, err := selfupdate.Latest(ctx, resolveClient())
@@ -79,8 +68,7 @@ func cmdUpdate(ctx context.Context, args []string) int {
 	}
 	fmt.Printf("Hostveil %s is installed; %s is available.\n", version, rel.Version)
 	if check {
-		// A distinct status so a cron job or a CI step can branch on it
-		// without parsing the sentence above.
+		// A distinct status, so a cron job can branch on it.
 		return 10
 	}
 	if origin == selfupdate.OriginUnknown {
@@ -95,10 +83,8 @@ func cmdUpdate(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
 		return 1
 	}
-	// Confirmed. `apt-get install` on a package whose version
-	// dpkg already records exits 0 having done nothing, and a `go install`
-	// that resolves to a cached build does the same. Printing a tick over
-	// that is the one thing this project refuses to do anywhere else.
+	// Ask the binary: `apt-get install` on a version dpkg already records, and
+	// `go install` from a cached build, exit 0 without changing it.
 	switch now, err := selfupdate.InstalledVersion(ctx, runner, exe); {
 	case err != nil:
 		fmt.Printf("Hostveil %s was installed, but asking the binary its version failed: %v\n", rel.Version, err)
@@ -123,8 +109,7 @@ func addonUpdateCode(ctx context.Context, r platform.CommandRunner, check bool) 
 	return 1
 }
 
-// runUpdate does the origin's own kind of update. Each path verifies before it
-// touches anything, and only the standalone one writes to /usr/bin directly.
+// runUpdate does the origin's own kind of update.
 func runUpdate(ctx context.Context, r platform.CommandRunner, o selfupdate.Origin, exe string, rel selfupdate.Release) error {
 	if o == selfupdate.OriginGoInstall {
 		fmt.Println("  · rebuilding from source with the Go toolchain")
@@ -205,9 +190,6 @@ func cmdUninstall(ctx context.Context, args []string) int {
 	}
 
 	fmt.Printf("This will remove Hostveil %s, installed by %s.\n", version, origin)
-	// Said before the prompt. The checkpoints are the backups of
-	// every file Hostveil edited here, and whether they matter is exactly what
-	// the operator is being asked to decide.
 	if note := selfupdate.StateNote(history.DefaultDir()); note != "" {
 		fmt.Println("\n" + note)
 	}
@@ -241,12 +223,9 @@ func cmdUninstall(ctx context.Context, args []string) int {
 // noUpdateCheckEnv turns the background check off entirely.
 const noUpdateCheckEnv = "HOSTVEIL_NO_UPDATE_CHECK"
 
-// startUpdateCheck refreshes the cached "is there a newer release" answer, at
-// most once a day, without the scan waiting for it.
-//
-// Opt-out, because a security tool that reaches the network on its own has to
-// be stoppable: HOSTVEIL_NO_UPDATE_CHECK=1 and Hostveil never contacts GitHub
-// unless you type `hostveil update`.
+// startUpdateCheck refreshes the cached answer to "is there a newer release", at
+// most once a day, without the scan waiting for it. HOSTVEIL_NO_UPDATE_CHECK
+// turns it off.
 func startUpdateCheck(ctx context.Context) {
 	if os.Getenv(noUpdateCheckEnv) != "" {
 		return
@@ -254,8 +233,7 @@ func startUpdateCheck(ctx context.Context) {
 	selfupdate.CheckInBackground(ctx, resolveClient(), stateDir(), time.Now())
 }
 
-// updateNotice is the one line to append to human output, or "" when there is
-// nothing to say.
+// updateNotice is the one line to append to human output, or "".
 func updateNotice() string {
 	if os.Getenv(noUpdateCheckEnv) != "" {
 		return ""

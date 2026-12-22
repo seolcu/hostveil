@@ -15,8 +15,6 @@ func cmdRollback(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("rollback", flag.ContinueOnError)
 	force := fs.Bool("force", false, "restore even if the file changed after the fix was applied")
 
-	// Accept the ID before the flags ("rollback <id> --force"), matching how
-	// `fix` handles the same shape.
 	var id string
 	if len(args) > 0 && args[0] != "" && args[0][0] != '-' {
 		id, args = args[0], args[1:]
@@ -35,10 +33,8 @@ func cmdRollback(ctx context.Context, args []string) int {
 	engine := newEngine()
 	out, err := engine.Rollback(id)
 
-	// Declining is not failing. The file changed after Hostveil wrote it, so
-	// restoring the backup would discard whatever was done in between, and
-	// rollback keeps no checkpoint of its own, so there would be no way back.
-	// Say exactly that, and let the user decide.
+	// The file changed after Hostveil wrote it. Rollback keeps no checkpoint of
+	// its own, so overwriting that edit could not be undone.
 	if core.IsExternalEdit(err) {
 		if !*force {
 			fmt.Fprintf(os.Stderr, "hostveil: %v\n", err)
@@ -64,12 +60,8 @@ func cmdRollback(ctx context.Context, args []string) int {
 	return 0
 }
 
-// cmdHistory takes no flags, which is not the same as ignoring them. It
-// used to discard args entirely, so `hostveil history --json` (a flag a
-// user has every reason to expect, and which the CLI reference says does
-// not exist) printed the human table and exited 0. Every other subcommand
-// exits 2 on an unknown flag. Parsing an empty flag set is what makes the
-// documented "no flags" true.
+// cmdHistory lists the applied fixes, or with --scans the score of every saved
+// scan.
 func cmdHistory(_ context.Context, args []string) int {
 	fs := flag.NewFlagSet("history", flag.ContinueOnError)
 	scans := fs.Bool("scans", false, "show the score of every past scan instead of the applied-fix log")
@@ -80,10 +72,8 @@ func cmdHistory(_ context.Context, args []string) int {
 		return printScanHistory()
 	}
 	cps, err := newEngine().ListCheckpoints()
-	// An unreadable checkpoint is a warning over a usable list:
-	// the entries that survived still name fixes the operator can roll back,
-	// and staying silent about the rest would hide that part of their recovery
-	// history is gone.
+	// The entries that survived still name fixes the operator can roll back, so
+	// an unreadable checkpoint is a warning.
 	if core.IsIncompleteHistory(err) {
 		fmt.Fprintln(os.Stderr, "hostveil: warning:", err)
 	} else if err != nil {
@@ -110,15 +100,9 @@ func cmdHistory(_ context.Context, args []string) int {
 	return 0
 }
 
-// warnAboutStateDirectory explains an empty history that is not really
-// empty.
-//
-// Checkpoints live in /var/lib/hostveil when root and ~/.local/share/hostveil
-// otherwise, so a fix applied as root and a later unprivileged `hostveil
-// history` read different directories. The user is then told "No fixes have
-// been applied yet" about a host they fixed ten minutes ago, with nothing
-// pointing at the reason. Only shown when the history is empty *and* the run
-// is unprivileged, so it never nags anyone whose setup is fine.
+// warnAboutStateDirectory explains that an unprivileged run reads
+// ~/.local/share/hostveil while fixes applied as root are recorded in
+// /var/lib/hostveil, so an empty history may be the wrong one.
 func warnAboutStateDirectory() {
 	if os.Geteuid() == 0 {
 		return
@@ -129,12 +113,7 @@ func warnAboutStateDirectory() {
 		history.DefaultDir())
 }
 
-// printScanHistory shows how the host's score has moved.
-//
-// The snapshots have been kept and pruned since the store was written and
-// nothing ever read more than the newest one, so every interface could
-// answer "did that round of fixes help?" and none could answer "is this
-// host getting better?". The data was already on disk.
+// printScanHistory lists the score of every saved scan.
 func printScanHistory() int {
 	points, err := newEngine().ScoreHistory()
 	if err != nil {
@@ -151,9 +130,8 @@ func printScanHistory() int {
 	var prev *model.ScorePoint
 	for i := range points {
 		p := points[i]
-		// N/A, not 0. A scan where every domain was skipped or failed has
-		// no score, and printing a number for it would draw a cliff where
-		// the truth is that the scan could not look.
+		// A scan where every domain was skipped or failed has no score. Printing
+		// 0 would show a drop that never happened.
 		score := "  N/A"
 		if p.Applicable {
 			score = fmt.Sprintf("%3d/100", p.Overall)
@@ -165,10 +143,8 @@ func printScanHistory() int {
 	return 0
 }
 
-// scoreMove renders the change from the previous scan.
-//
-// A move is only meaningful between two scans that both produced a score:
-// comparing against an N/A run would report a jump the host never made.
+// scoreMove renders the change from the previous scan, or nothing when either
+// scan has no score.
 func scoreMove(prev *model.ScorePoint, cur model.ScorePoint) string {
 	if prev == nil || !prev.Applicable || !cur.Applicable {
 		return ""

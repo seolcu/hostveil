@@ -79,9 +79,8 @@ func cmdScan(ctx context.Context, args []string) int {
 		}
 	} else {
 		engine := newEngine()
-		// Fired before the scan and read after it, so it costs the scan nothing:
-		// whatever it learns is picked up by this run if it came back in time and
-		// by the next one otherwise.
+		// Runs beside the scan. An answer that arrives too late is shown by the
+		// next run.
 		startUpdateCheck(ctx)
 		report = scanWithProgress(ctx, engine, scanOpts)
 		delta = engine.LastDelta()
@@ -104,8 +103,6 @@ func cmdScan(ctx context.Context, args []string) int {
 		}
 		rendered = out + "\n"
 	default:
-		// A report written to a file is read later, without the terminal it
-		// was produced on; never color it.
 		opts := clirender.Options{
 			Color: output == "" && !noColor && colorEnabled(), Verbose: verbose, Glyphs: gl,
 		}
@@ -113,10 +110,8 @@ func cmdScan(ctx context.Context, args []string) int {
 		if delta.HasChanges() {
 			rendered += clirender.DeltaSummary(delta, opts)
 		}
-		// Human output only, and never to a file. --json and --sarif are read
-		// by machines that would have to be taught to ignore it, and a report
-		// written to a file is read later, when the notice is either stale or
-		// somebody else's business.
+		// Human output on a terminal only: --json and --sarif are read by
+		// machines, and a file is read later, when the notice may be stale.
 		if output == "" {
 			if note := updateNotice(); note != "" {
 				rendered += "\n" + note + "\n"
@@ -141,8 +136,7 @@ func cmdScan(ctx context.Context, args []string) int {
 			fmt.Fprintln(os.Stderr, "hostveil: notification failed:", err)
 		}
 	}
-	// The exit code is the CI contract and does not vary by output format
-	// or destination.
+	// The exit code is the CI contract and is the same for every output format.
 	return exitCode(report)
 }
 
@@ -171,13 +165,8 @@ func writeReport(path string, data []byte) error {
 	return nil
 }
 
-// scanWithProgress runs a scan, showing which domains are still working
-// while it does.
-//
-// The display goes to stderr and only when stderr is a terminal, so `--json`,
-// a redirect, and a cron run all produce exactly the bytes they did before.
-// When there is nowhere useful to draw, the scan runs with a nil channel and
-// no goroutine: the same path as before this existed.
+// scanWithProgress runs a scan and shows on stderr which domains are still
+// working, when stderr is a terminal.
 func scanWithProgress(ctx context.Context, engine *core.Engine, opts core.ScanOptions) model.Report {
 	if !isCharDevice(os.Stderr) {
 		return engine.ScanWith(ctx, nil, opts)
@@ -187,11 +176,8 @@ func scanWithProgress(ctx context.Context, engine *core.Engine, opts core.ScanOp
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		// A panic in the progress bar's own rendering must not take the scan
-		// with it: this goroutine has no caller left to catch one, and the
-		// caller below is blocked on <-done, which the deferred close still
-		// delivers even mid-panic; recovering here is what keeps that from
-		// continuing to unwind and killing the process once it does.
+		// A panic while drawing must not end the scan. No caller of this
+		// goroutine could catch it.
 		defer func() { _ = recover() }()
 		clirender.Progress(os.Stderr, events)
 	}()
@@ -202,9 +188,7 @@ func scanWithProgress(ctx context.Context, engine *core.Engine, opts core.ScanOp
 	return report
 }
 
-// scanSelection turns --only/--skip into ScanOptions, validating domain
-// names against the real source set so a typo is a usage error naming the
-// valid choices.
+// scanSelection turns --only/--skip into ScanOptions, or returns a usage error.
 func scanSelection(only, skip string) (core.ScanOptions, string) {
 	if only != "" && skip != "" {
 		return core.ScanOptions{}, "--only and --skip are mutually exclusive"
@@ -242,8 +226,8 @@ func scanSelection(only, skip string) (core.ScanOptions, string) {
 
 	var out []model.Source
 	for _, s := range model.AllSources() {
-		// --skip lists what to leave out of a full scan, and a full scan
-		// leaves out the opt-in domains --with did not name.
+		// A full scan leaves out the opt-in domains --with did not name, so
+		// --skip does too.
 		if only == "" && s.OptIn() && !slices.Contains(withDomains, s) {
 			continue
 		}
@@ -257,41 +241,24 @@ func scanSelection(only, skip string) (core.ScanOptions, string) {
 	return core.ScanOptions{Only: out}, ""
 }
 
-// Exit codes for scan. These are the CI and cron contract, so they are
-// named constants.
+// Exit codes for scan. They are the contract with CI and cron.
 const (
 	exitClean      = 0 // the scan ran and found nothing serious
 	exitFindings   = 1 // unfixed High findings
 	exitIncomplete = 3 // a domain failed completely; the result describes less than the host
 )
 
-// exitCode is what a CI or cron gate reads.
+// exitCode is what a CI or cron gate reads. An unfixed High finding comes first.
+// A domain in ScanError is next, because it contributes no findings and the host
+// would otherwise look clean.
 //
-// Findings come first: an unfixed High finding is the answer the gate
-// exists for, and it stays 1 whatever else happened.
-//
-// High is exactly the set the old Critical and High were together (both
-// folded into it when the scale went to three levels) so a pipeline that has
-// been gating on this code sees no change.
-//
-// A domain in ScanError is the second answer, and it used to have none.
-// The code was derived from findings alone, and a failed domain contributes
-// zero findings, so an unreachable Docker socket silenced the two heaviest
-// axes and the pipeline saw exit 0. A blind scan and a clean host were
-// indistinguishable to the one consumer that cannot look at the output.
-//
-// Skipped and Degraded do not qualify. Skipped is the ordinary
-// state of a host that has no Docker or no Trivy, and failing every such
-// pipeline would train people to ignore the code. Degraded means the checker
-// covered part of its ground and said so, and those findings are real and
-// scored; it is reported in the output and leaves the exit status alone.
+// Skipped does not count: it is normal on a host without Docker or Trivy. Neither
+// does Degraded, whose findings are real and scored, and which the output
+// reports.
 func exitCode(r model.Report) int {
 	for _, f := range r.Findings {
-		// Active, not !Fixed, so the gate keeps meaning what it says: a High
-		// whose fix is written and not yet in force has not been dealt with.
-		// Defensive today (cmdScan always renders a fresh scan and ScanWith
-		// replaces the report wholesale, so neither flag survives into here)
-		// which is why it is spelled out here.
+		// Active, not !Fixed: a fix that is written and not yet in force has not
+		// removed the exposure.
 		if !f.Active() {
 			continue
 		}
@@ -307,8 +274,7 @@ func exitCode(r model.Report) int {
 	return exitClean
 }
 
-// colorEnabled reports whether to emit ANSI color: honored only when
-// stdout is a terminal and NO_COLOR is unset.
+// colorEnabled reports whether stdout is a terminal and NO_COLOR is unset.
 func colorEnabled() bool {
 	if _, ok := os.LookupEnv("NO_COLOR"); ok {
 		return false

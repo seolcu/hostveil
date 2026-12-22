@@ -7,12 +7,9 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// FromEnv builds the Explainer selected by HOSTVEIL_AI_PROVIDER: "ollama"
-// (the default; local, so nothing leaves the host), "anthropic" (the
-// Claude API), or "openai" (any vendor speaking the OpenAI chat-completions
-// shape). Ollama and openai are the same client pointed at different
-// servers. An operator must name an off-host provider explicitly; enabling
-// --ai never sends anything off the host on its own.
+// FromEnv builds the Explainer selected by HOSTVEIL_AI_PROVIDER: "ollama" (the
+// default, local), "anthropic" (the Claude API), or "openai" (any vendor with an
+// OpenAI-compatible API).
 func FromEnv() Explainer {
 	switch p := envOr("HOSTVEIL_AI_PROVIDER", "ollama"); p {
 	case "ollama":
@@ -26,11 +23,8 @@ func FromEnv() Explainer {
 	}
 }
 
-// unknownProvider reports itself Available so the engine calls
-// Explain and surfaces which value was wrong. The generic
-// "no AI provider is reachable" message every other misconfiguration
-// produces: a typo in HOSTVEIL_AI_PROVIDER is a configuration error, not
-// an unreachable server, and deserves to say so.
+// unknownProvider reports itself Available so the engine calls Explain and shows
+// which value was wrong. Otherwise a typo would read as an unreachable server.
 type unknownProvider struct{ name string }
 
 func (unknownProvider) Available(context.Context) bool { return true }

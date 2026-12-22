@@ -30,27 +30,12 @@ archives:
       {{ .ProjectName }}-{{ .Os }}-{{ .Arch }}
     formats: ["tar.gz"]
 
-# Native packages, for the audience this tool is for. Hostveil
-# runs meaningfully only on Linux, and its users administer servers, where
-# `apt install ./hostveil.deb` is the ordinary way software arrives and a
-# tarball extracted into /usr/bin is the exception. Until now the only
-# supported path was piping install.sh to bash, which is exactly the habit
-# a security tool should not be teaching.
+# Native packages, Linux only. They install the binary to /usr/bin/hostveil, the
+# path install.sh uses, so moving from one to the other leaves one copy on PATH.
 #
-# Linux only: nfpms builds .deb and .rpm, and a macOS build has no business
-# in either. The darwin binaries still ship as archives.
-#
-# The package installs the same single binary to the same path install.sh
-# uses, /usr/bin/hostveil, so the two are interchangeable: an operator can
-# move from one to the other without ending up with two copies on PATH.
-#
-# There is no postinstall script, no service unit, and no config file to
-# ship. Hostveil is a command you run, its state lives in /var/lib/hostveil
-# (created on first use as root), and it has no daemon. Packaging it as
-# though it did would invent a lifecycle the tool does not have, and a
-# package that removed /var/lib/hostveil on purge would delete the
-# checkpoints that are the only backup of every file it ever edited, which
-# is why install.sh --uninstall leaves them alone too.
+# There is no postinstall script, service unit or config file. A purge must not
+# remove /var/lib/hostveil: it holds the checkpoints, the only backup of every
+# file Hostveil edited.
 nfpms:
   - id: packages
     package_name: hostveil
@@ -67,10 +52,8 @@ nfpms:
     section: admin
     bindir: /usr/bin
     mtime: "{{ .CommitDate }}"
-    # Every one of these is optional and each unlocks a domain: no Docker means the container and CVE domains
-    # report N/A and Hostveil still runs. Recommends, never Depends:
-    # pulling Docker onto a host as a side effect of installing a scanner
-    # would be indefensible.
+    # Each of these enables an optional domain. Recommends and never Depends, so
+    # installing a scanner does not pull in Docker.
     overrides:
       deb:
         recommends:
@@ -95,22 +78,15 @@ checksum:
   name_template: "{{ .ProjectName }}-checksums.txt"
   algorithm: sha256
 
-# One SBOM per archive, so anyone auditing a Hostveil binary can see the
-# dependency set it was built from without trusting a build log.
+# One SBOM per archive and per package, so an auditor can see the dependencies.
 sboms:
   - id: archive-sbom
     artifacts: archive
-  # And one per package, for the same reason. A .deb is the artifact most
-  # likely to be installed without anyone reading a release page, so it is
-  # the one that most needs its dependency set to be auditable afterwards.
   - id: package-sbom
     artifacts: package
 
-# The changelog is written by hand into CHANGELOG.md and the release body
-# before this runs, derived from conventional-commit history (see docs/RELEASING.md).
-# A second git-log-derived changelog here would be a competing source of truth
-# for the same text, and goreleaser's would land in a release body that
-# already has one.
+# The changelog is written by hand into CHANGELOG.md and the release body before
+# this runs (see docs/RELEASING.md).
 changelog:
   disable: true
 
@@ -119,11 +95,7 @@ release:
     owner: seolcu
     name: hostveil
   name_template: "v{{.Version}}"
-  # The release already exists by the time this runs: a maintainer creates it,
-  # and the tag with it, which is what starts the release workflow. Under
-  # keep-existing goreleaser finds that release and only uploads archives,
-  # checksums, and SBOMs to it, leaving the body alone. Any other mode would
-  # splice goreleaser's own notes over the hand-written release notes. This is
-  # goreleaser's default, said out loud because the whole arrangement depends
-  # on it.
+  # A maintainer creates the release and its tag before this runs. keep-existing
+  # uploads the artifacts and leaves the hand-written notes alone. It is
+  # goreleaser's default, set here because the release process depends on it.
   mode: keep-existing

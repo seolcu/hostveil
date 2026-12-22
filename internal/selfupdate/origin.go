@@ -9,22 +9,15 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// DetectOrigin works out how the binary at path got there.
-//
-// The question it is really answering is "which tool should do this", and the
-// default when it cannot tell is none of them. Every branch has to produce a
-// definite answer before Hostveil will act, because the failure it prevents is
-// silent: overwriting a dpkg-owned binary leaves the package database
-// describing a file that is no longer there, and the next `apt upgrade` either
-// reverts the update or refuses to proceed, neither of which points back at
-// hostveil.
+// DetectOrigin works out how the binary at path was installed, and so which tool
+// may replace it. Overwriting a dpkg-owned file leaves the package database
+// wrong, and the next `apt upgrade` reverts the update or refuses, so anything
+// uncertain is OriginUnknown.
 func DetectOrigin(ctx context.Context, r platform.CommandRunner, path string) Origin {
 	if path == "" {
 		return OriginUnknown
 	}
-	// Ask the package managers first. A file can be both inside GOBIN and
-	// owned by a package on a host that has done unusual things, and the
-	// package answer is the one that must win.
+	// Package managers first: a file inside GOBIN can also be owned by a package.
 	if ownedByDpkg(ctx, r, path) {
 		return OriginDeb
 	}
@@ -34,8 +27,7 @@ func DetectOrigin(ctx context.Context, r platform.CommandRunner, path string) Or
 	if underGoBin(path) {
 		return OriginGoInstall
 	}
-	// The install script's destination. Anything else is a copy somebody put
-	// somewhere, and moving it is not this program's business.
+	// The install script's destination.
 	if filepath.Clean(path) == "/usr/bin/hostveil" {
 		return OriginStandalone
 	}
@@ -78,12 +70,9 @@ func ownedByRPM(ctx context.Context, r platform.CommandRunner, path string) bool
 	return err == nil && strings.Contains(string(out), "hostveil")
 }
 
-// underGoBin reports whether the path is where `go install` would have put it.
-//
-// GOBIN wins when it is set, then GOPATH/bin, then the default ~/go/bin. The
-// environment is read directly, because a host
-// running a release binary usually has no Go toolchain and the question is
-// about a path.
+// underGoBin reports whether the path is where `go install` would have put it. It
+// reads the environment directly, because the host may no longer have a Go
+// toolchain.
 func underGoBin(path string) bool {
 	clean := filepath.Clean(path)
 	var dirs []string

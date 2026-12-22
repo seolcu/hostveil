@@ -33,26 +33,17 @@ func cmdServe(ctx context.Context, args []string) int {
 		return code
 	}
 
-	// The dashboard serves this as its starting palette; a
-	// choice made in the browser's own picker is remembered per browser and
-	// overrides them, so two people pointed at one dashboard can read it
-	// differently.
+	// The starting palette. A choice made in the browser's own picker is
+	// remembered per browser and overrides it.
 	t, err := resolveTheme(*themeID)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
 		return 2
 	}
 
-	// What gates access is the Host header: the
-	// dashboard answers only requests addressed to a loopback name, which is
-	// the DNS-rebinding defense and is not negotiable from a flag.
-	//
-	// So the old warning; "binding to a non-loopback address exposes it to
-	// the network"; was wrong in both directions. It does not expose the
-	// dashboard, because a client that addresses this machine by IP or
-	// hostname is refused. And it is not necessarily useless, because a
-	// port-forward still works: the browser says localhost either way, which
-	// is exactly how the Vagrant demo reaches it.
+	// Binding elsewhere does not expose the dashboard: it answers only requests
+	// whose Host is a loopback name, which is the DNS-rebinding defence. A
+	// port-forward still works, because the browser sends localhost.
 	if !isLoopbackAddr(addr) {
 		fmt.Fprintf(os.Stderr,
 			"hostveil: bound to %s, but the dashboard still answers only requests addressed to localhost.\n"+
@@ -61,29 +52,18 @@ func cmdServe(ctx context.Context, args []string) int {
 				"tunnel: ssh -L 8787:127.0.0.1:8787 you@this-host\n", addr)
 	}
 
-	// The dashboard gets the advisory AI provider wired in: /api/explain
-	// offers an AI explanation on request. Construction does no I/O, and
-	// with no provider reachable the route degrades to the deterministic
-	// explanation plus a note, so this costs a host without AI nothing.
+	// Construction does no I/O. With no provider reachable, /api/explain returns
+	// the deterministic explanation and a note.
 	srv := web.New(buildEngineWithAI(true), addr, web.Opts{Theme: t.ID})
-	// The URL carries a one-off access token, because loopback keeps the
-	// dashboard off the network but not away from other accounts on this
-	// machine, and every route here applies fixes or reads a scan of
-	// /etc/shadow, as root.
-	// Say "scanning first": the initial scan runs
-	// before the listener opens, and on a host with many images that is
-	// minutes. Announcing the URL as live meant the operator opened it,
-	// got connection-refused, and had nothing to tell them to wait.
 	startUpdateCheck(ctx)
-	// Before the URL, so the URL stays the last thing on screen and the line
-	// somebody is about to copy is not the one above the one they wanted.
+	// Before the URL, so that the URL is the last thing on screen.
 	if note := updateNotice(); note != "" {
 		fmt.Println(note + "\n")
 	}
+	// The first scan runs before the listener opens and can take minutes, so
+	// the URL is not announced as live.
 	fmt.Printf("Hostveil is scanning the host; the dashboard opens on %s when it finishes.\n", addr)
-	// An SSH session is the common case for this command and the one where
-	// the URL below is correct and unusable: 127.0.0.1 typed into the browser
-	// on the operator's laptop is the laptop. Say so, and say what to run.
+	// Over SSH, 127.0.0.1 in the operator's browser is their own machine.
 	where := "Then open this exact URL"
 	if hint := sshHint(os.Getenv, addr); hint != "" {
 		fmt.Printf("\nYou are connected over SSH, so that address is this machine. Your own computer is a different one.\n"+

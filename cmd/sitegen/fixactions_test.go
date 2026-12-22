@@ -7,14 +7,6 @@ import (
 	"github.com/seolcu/hostveil/internal/fix"
 )
 
-// TestFixActionsCoversEveryRegisteredID guards the one thing generation
-// cannot check about itself: that it ran to completion and said something
-// about every fix it was supposed to. Whether what it says matches the
-// registry is not this test's job: it cannot drift, because it is read
-// from the registry at the moment this test runs the same as at the moment
-// sitegen does. Checked in both languages: the Korean section is generated
-// from the same registry through the same function, just with a different
-// heading/kind vocabulary.
 func TestFixActionsCoversEveryRegisteredID(t *testing.T) {
 	for _, lang := range docLangs {
 		out, err := renderFixActions(lang)
@@ -32,9 +24,8 @@ func TestFixActionsCoversEveryRegisteredID(t *testing.T) {
 	}
 }
 
-// TestFixActionsNeverPublishesTestScaffolding is the regression guard the
-// doc comment on fixtest.Finding promises: a fixture path that looks like a
-// test wrote it (under /tmp) reads as broken on a real docs page. This is what would have caught it before a human had to.
+// fixtest builds these fixes against placeholder paths, and one under /tmp would
+// look broken on a docs page.
 func TestFixActionsNeverPublishesTestScaffolding(t *testing.T) {
 	out, err := renderFixActions("en")
 	if err != nil {
@@ -47,10 +38,6 @@ func TestFixActionsNeverPublishesTestScaffolding(t *testing.T) {
 	}
 }
 
-// TestFixActionsRendersNoLiteralBackticks catches a Label or Warning string
-// whose backtick-quoted command or path reached the page unconverted:
-// inline() exists to turn those into <code> spans, and a literal backtick
-// in the output means some text bypassed it.
 func TestFixActionsRendersNoLiteralBackticks(t *testing.T) {
 	out, err := renderFixActions("en")
 	if err != nil {
@@ -61,14 +48,7 @@ func TestFixActionsRendersNoLiteralBackticks(t *testing.T) {
 	}
 }
 
-// TestFixColumnLinksResolveAndCoverEveryFixableRow checks the two directions
-// linkFixColumnRows needs to get right on the real checks.html source for
-// each language: every Auto/Review row for a
-// registered ID becomes a link, and every link it produces points at an id
-// renderFixActions emitted; a stray anchor pointing at nothing
-// would be a worse reading experience than the plain text it replaced. This
-// is the test that would have caught the Korean page shipping the section
-// but linking to it with the English word.
+// Every fixable row links to its entry, and every link has an entry to land on.
 func TestFixColumnLinksResolveAndCoverEveryFixableRow(t *testing.T) {
 	registry := fix.Default()
 	for _, lang := range docLangs {
@@ -76,7 +56,7 @@ func TestFixColumnLinksResolveAndCoverEveryFixableRow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: reading checks.html: %v", lang, err)
 		}
-		linked := linkFixColumnRows(string(src), registry, lang)
+		linked := linkFixColumnRows(string(src), registry)
 
 		actions, err := renderFixActions(lang)
 		if err != nil {

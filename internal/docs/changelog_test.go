@@ -5,26 +5,13 @@ import (
 	"testing"
 )
 
-// The changelog is published in two languages, and the second one is the one
-// that goes stale.
-//
-// Nothing structural stops a release being written up in English and merged,
-// and there is no moment afterwards when anybody is reminded: the release is
-// already out, the tag is immutable, and the missing Korean entry looks
-// exactly like a release that had nothing to say. That is the same failure the
-// measurement figures had: a second copy of something, with no check that the
-// two agree.
-//
-// So the rule is mechanical. A version that appears in one changelog appears
-// in the other, from 3.20.1 on, which is where the Korean file starts.
 var changelogVersion = regexp.MustCompile(`(?m)^## \[(\d+\.\d+\.\d+)\]`)
 
-// koChangelogStartsAt is the first release written up in Korean. Everything
-// before it is English-only and not backfilled: inventing a
-// translation of a release that never had one is worse than saying where the
-// record begins, which CHANGELOG.ko.md does in its own opening lines.
+// koChangelogStartsAt is the first release written up in Korean. Older ones are
+// English only.
 const koChangelogStartsAt = "3.20.1"
 
+// A release written up in one language looks like an empty release in the other.
 func TestBothChangelogsCoverTheSameReleases(t *testing.T) {
 	en := changelogVersions(t, "CHANGELOG.md")
 	ko := changelogVersions(t, "CHANGELOG.ko.md")
@@ -32,7 +19,7 @@ func TestBothChangelogsCoverTheSameReleases(t *testing.T) {
 	if len(en) == 0 || len(ko) == 0 {
 		t.Fatalf("a changelog with no version headings: en=%d ko=%d", len(en), len(ko))
 	}
-	// Newest first, which is the order both files are written in.
+	// Both files are newest first.
 	if en[0] != ko[0] {
 		t.Errorf("the newest release is %s in CHANGELOG.md and %s in CHANGELOG.ko.md.\n"+
 			"  A release written up in one language only ships as though it had nothing to say\n"+

@@ -5,13 +5,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
-// The interval is the whole reason the cache exists. A check that ran on every
-// scan would put a request to GitHub behind every cron entry on every host,
-// which is a cost paid by somebody else for an answer that has not changed.
 func TestTheCacheDecidesWhenToAskAgain(t *testing.T) {
 	now := time.Date(2026, 8, 13, 12, 0, 0, 0, time.UTC)
 	for _, tc := range []struct {
@@ -24,8 +22,6 @@ func TestTheCacheDecidesWhenToAskAgain(t *testing.T) {
 		{"checked just under the interval", now.Add(-CheckInterval + time.Second), false},
 		{"checked exactly the interval ago", now.Add(-CheckInterval), true},
 		{"checked a week ago", now.Add(-7 * 24 * time.Hour), true},
-		// A host whose clock moved backwards, or a cache copied from
-		// elsewhere. Asking again is the harmless direction to be wrong in.
 		{"checked in the future", now.Add(time.Hour), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -49,8 +45,7 @@ func TestTheCacheSurvivesTheTripThroughDisk(t *testing.T) {
 		t.Errorf("read back %+v, want 3.18.0 at %v", got, when)
 	}
 
-	// Damage is not an error either. This is a convenience on the side of a
-	// scan, and a scan must never fail because of it.
+	// Damage must not make a scan fail.
 	if err := os.WriteFile(filepath.Join(dir, cacheName), []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -59,10 +54,6 @@ func TestTheCacheSurvivesTheTripThroughDisk(t *testing.T) {
 	}
 }
 
-// The three silences matter more than the one sentence. A notice printed under
-// every scan on a host that is already current, or on a development build that
-// will never compare equal to anything, is noise the operator cannot turn off
-// by doing what it says.
 func TestTheNoticeStaysQuietUnlessThereIsSomethingToSay(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -87,24 +78,14 @@ func TestTheNoticeStaysQuietUnlessThereIsSomethingToSay(t *testing.T) {
 			if (note != "") != tc.want {
 				t.Fatalf("Notice = %q, want something=%v", note, tc.want)
 			}
-			if tc.want && !contains(note, "hostveil update") {
+			if tc.want && !strings.Contains(note, "hostveil update") {
 				t.Errorf("the notice does not say what to do about it: %q", note)
 			}
 		})
 	}
 }
 
-func contains(s, sub string) bool {
-	for i := 0; i+len(sub) <= len(s); i++ {
-		if s[i:i+len(sub)] == sub {
-			return true
-		}
-	}
-	return false
-}
-
-// slowClient blocks until released, so the test can prove the caller was not
-// waiting on it.
+// slowClient blocks until released, so a test can tell whether the caller waited.
 type slowClient struct{ release chan struct{} }
 
 func (c slowClient) Do(*http.Request) (*http.Response, error) {
@@ -112,8 +93,6 @@ func (c slowClient) Do(*http.Request) (*http.Response, error) {
 	return nil, os.ErrDeadlineExceeded
 }
 
-// A scan's timing is a property of the host being scanned. An update check has
-// no business appearing in it, so the call returns before the request does.
 func TestTheBackgroundCheckDoesNotHoldUpTheCaller(t *testing.T) {
 	c := slowClient{release: make(chan struct{})}
 	defer close(c.release)
@@ -130,8 +109,6 @@ func TestTheBackgroundCheckDoesNotHoldUpTheCaller(t *testing.T) {
 	}
 }
 
-// The cache is what stops the request, so a fresh one must stop it before the
-// client is ever touched.
 func TestAFreshCacheMakesNoRequestAtAll(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Now()
@@ -153,13 +130,10 @@ func (c countingClient) Do(*http.Request) (*http.Response, error) {
 	return nil, os.ErrDeadlineExceeded
 }
 
-// The check outlives the context the scan was cancelled with, but only up to
-// its own timeout: it is detached so a fast scan does not abort it mid-flight,
-// and bounded so it cannot outlive the process usefully.
+// The check is detached, so a fast scan does not abort it.
 func TestTheCheckOutlivesTheScanContextItWasStartedFrom(t *testing.T) {
 	dir := t.TempDir()
 	c := stubClient{head: "https://github.com/seolcu/hostveil/releases/tag/v3.18.0"}
-	// A cancelled context, to prove the goroutine does not inherit it.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
@@ -174,9 +148,8 @@ func TestTheCheckOutlivesTheScanContextItWasStartedFrom(t *testing.T) {
 	t.Fatal("the check did not record its result; a cancelled scan context stopped it")
 }
 
-// ctxRespecting refuses a request whose context is already done, which is what
-// net/http does and what a stub that ignores the context does not. Without it
-// the test above passes with the detachment removed.
+// ctxRespecting refuses a request whose context is already done, as net/http
+// does. Without it the test above would pass with the detachment removed.
 type ctxRespecting struct{ inner Client }
 
 func (c ctxRespecting) Do(req *http.Request) (*http.Response, error) {

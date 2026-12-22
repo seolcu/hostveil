@@ -39,24 +39,18 @@ func cmdTUI(ctx context.Context, args []string) int {
 		Initial: t,
 		Save:    func(id string) error { return theme.Save(dir, id) },
 	}
-	// writeReport is the same atomic-write-plus-elevation-chown-back path
-	// `scan --output` uses. The TUI cannot do this itself: it has no way to
-	// tell whether it is running elevated, and the layering test forbids it
-	// from importing internal/platform to find out.
+	// The TUI may not import internal/platform, and writeReport is what gives the
+	// file back to the user who ran sudo.
 	exportOpts := tui.ExportOpts{Save: func(_, path string, data []byte) error {
 		return writeReport(path, data)
 	}}
-	// The advisory AI provider is wired in for the detail view's `e` key.
-	// Construction does no I/O; with no provider reachable the view shows a
-	// one-line note instead.
+	// Construction does no I/O; with no provider reachable the detail view shows
+	// a note.
 	if err := tui.Run(ctx, buildEngineWithAI(true), tui.Opts{Theme: opts, Export: exportOpts, Glyphs: gl}); err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
 		return 1
 	}
-	// After the alternate screen is gone, so it lands in the scrollback the
-	// operator keeps. A
-	// status bar inside the TUI would compete with the scan for the one line
-	// this program has to say something urgent on.
+	// After the alternate screen is gone, so the notice stays in the scrollback.
 	if note := updateNotice(); note != "" {
 		fmt.Println(note)
 	}

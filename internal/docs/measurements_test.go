@@ -131,9 +131,9 @@ func resolveJSON(doc any, path string) (any, error) {
 	return cur, nil
 }
 
-// render turns a JSON value into the text a page would write for it.
-// Numbers come back from encoding/json as float64, and an integer written as
-// "57.0" would fail against a page that sensibly says 57.
+// renderJSON turns a JSON value into the text a page would write for it.
+// encoding/json returns every number as float64, so an integer is printed without
+// a decimal.
 func renderJSON(v any) string {
 	switch n := v.(type) {
 	case float64:

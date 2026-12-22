@@ -1,9 +1,6 @@
 #!/usr/bin/env bash
-# Make the demo VM feel like what it stands for: a home server you SSH into.
-#
-# After `./run.sh up` has built the VM once, `./homelab setup` turns it into an
-# ordinary SSH host named `homelab`, and from then on the demo is exactly what
-# a self-hoster does with Hostveil:
+# Make the demo VM an ordinary SSH host. After `./run.sh up` has built it once,
+# `./homelab setup` names it `homelab`:
 #
 #   ssh homelab          # the VM starts on its own if it is off
 #   hostveil             # TUI
@@ -14,10 +11,8 @@
 #   homelab reset        # back to the clean vulnerable server, in seconds
 #   homelab off          # shut it down
 #
-# Vagrant builds the VM and is not involved after that. Starting, resetting
-# and the tunnel go straight to libvirt and ssh, which is what makes them fast:
-# a reset is a revert to a memory snapshot, so the stacks come back already
-# running and nothing boots.
+# Vagrant only builds the VM. Everything after that uses libvirt and ssh
+# directly, and a reset reverts to a memory snapshot, so nothing boots.
 set -euo pipefail
 
 here="$(cd "$(dirname "$(readlink -f "$0")")" && pwd)"
@@ -46,18 +41,16 @@ wait_ssh() {
   die "homelab did not answer on port 22."
 }
 
-# Revert to the clean snapshot and leave the VM running. The snapshot holds
-# memory, so this is a resume and not a boot.
+# The snapshot holds memory, so this is a resume and not a boot.
 revert() {
   virsh snapshot-info "$domain" "$snapshot" >/dev/null 2>&1 ||
     die "No '$snapshot' snapshot. Run: $here/homelab setup"
   virsh snapshot-revert "$domain" "$snapshot" --running --force >/dev/null
 }
 
-# The guest's clock is whatever it was when the snapshot was taken. Set it
-# from the host so logs, history timestamps and certificate checks look right.
-# stdin is /dev/null: inside ProxyCommand, stdin is the outer SSH session, and
-# an ssh that reads it eats the client's first bytes.
+# After a revert the guest's clock is as old as the snapshot. stdin is /dev/null,
+# because inside ProxyCommand stdin is the outer SSH session and an ssh that
+# reads it takes the client's first bytes.
 sync_clock() {
   local ip="$1"
   ssh -i "$key" -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
@@ -65,10 +58,8 @@ sync_clock() {
     "sudo date -s @$(date +%s) >/dev/null" </dev/null 2>/dev/null || true
 }
 
-# ensure_networks starts the libvirt networks the VM is attached to and marks
-# them autostart. vagrant-libvirt creates its network without autostart, so
-# after the laptop reboots it is down, and a revert into it fails: that was
-# `ssh homelab` refusing to connect after every reboot.
+# vagrant-libvirt creates its network without autostart, so after the laptop
+# reboots it is down and a revert into it fails.
 ensure_networks() {
   local net
   for net in $(virsh domiflist "$domain" 2>/dev/null | awk 'NR > 2 && $3 != "" { print $3 }' | sort -u); do
@@ -79,14 +70,9 @@ ensure_networks() {
   done
 }
 
-# free_dashboard_port stops Vagrant's own forwarder for 8787 (`ssh -L
-# *:8787:<vm>:8787`, started by `vagrant up` / `./run.sh up`). It points at
-# the VM's 8787 on every interface, where the dashboard does not listen, and
-# while it holds the port the tunnel `ssh homelab` sets up cannot bind it, so
-# the dashboard link went nowhere.
-#
-# Only forwarders using this checkout's key are stopped. A tunnel on 8787
-# that belongs to some other project or server is left alone.
+# free_dashboard_port stops the forwarder `vagrant up` starts for 8787. It points
+# at an address where the dashboard does not listen, and holds the port `ssh
+# homelab` needs. Only forwarders using this checkout's key are stopped.
 free_dashboard_port() {
   local pids
   pids="$(ps -eo pid=,comm=,args= 2>/dev/null | awk -v key="IdentityFile=\"$key\"" '
@@ -97,9 +83,8 @@ free_dashboard_port() {
   kill $pids 2>/dev/null || true
 }
 
-# ensure_up leaves the VM running and reachable, from any state: off after a
-# reboot, paused, or never touched since setup. It returns 0 when it had to
-# bring the VM back, so the caller can set the guest clock.
+# ensure_up leaves the VM running and reachable from any state. It returns 0 when
+# it had to bring the VM back, so the caller can set the guest clock.
 ensure_up() {
   free_dashboard_port
   ensure_networks
@@ -123,10 +108,8 @@ cmd_proxy() {
   exec nc "$ip" 22
 }
 
-# drop_stale_sessions ends the `ssh homelab` clients still open on this
-# laptop. A revert rewinds the VM's memory, so their connections are dead,
-# and one of them still holds the dashboard port: the next `ssh homelab`
-# could not tunnel 8787 and the dashboard link would not open.
+# A revert rewinds the VM's memory, so open `ssh homelab` connections are dead,
+# and one of them still holds the dashboard port.
 drop_stale_sessions() {
   local pids
   pids="$(pgrep -f '^ssh( .*)? homelab( |$)' || true)"
@@ -173,10 +156,8 @@ cmd_setup() {
   say "Quieting the login banner"
   "${g[@]}" 'touch ~/.hushlogin'
 
-  # Provisioning installs today's updates. A new kernel among them leaves
-  # /var/run/reboot-required, which updates.reboot-required reports until
-  # the VM boots it, so boot it now and bring the stacks back (they have no
-  # restart policy).
+  # Provisioning may install a new kernel, and updates.reboot-required reports
+  # until the VM boots it. The stacks have no restart policy, so bring them back.
   if "${g[@]}" 'test -e /var/run/reboot-required'; then
     say "Rebooting into the updated kernel"
     "${g[@]}" 'sudo systemctl reboot' || true
@@ -192,10 +173,9 @@ cmd_setup() {
   say "Warming caches with one scan (downloads Trivy's DB while there is internet)"
   "${g[@]}" 'sudo hostveil scan >/dev/null 2>&1 || true'
 
-  # A booth has no reliable internet, and Trivy refreshes its DB when the copy
-  # on disk is older than a day: offline, that refresh fails and the CVE
-  # domain with it. Pin the DB downloaded just now. A wrapper ahead of the
-  # real binary on sudo's secure_path, because sudo drops TRIVY_* variables.
+  # Trivy refreshes a DB older than a day, and offline that fails and takes the
+  # CVE domain with it. Pin the DB downloaded just now. This is a wrapper on
+  # sudo's secure_path, because sudo drops TRIVY_* variables.
   say "Pinning Trivy's DB for offline use"
   # shellcheck disable=SC2016 # the guest shell expands these
   "${g[@]}" 'real=$(command -v trivy); [ "$real" = /usr/local/sbin/trivy ] && exit 0
@@ -209,9 +189,8 @@ exec $real "\$@"
 EOF
     sudo chmod 755 /usr/local/sbin/trivy'
 
-  # The warm-up scan belongs to setup. Without this, the visitor's first
-  # scan of the demo would report "resolved/new since last scan" against it.
-  # The CVE report cache stays, which is what makes that first scan fast.
+  # Otherwise the visitor's first scan would be compared with the warm-up scan.
+  # The CVE report cache stays, which makes that first scan fast.
   "${g[@]}" 'sudo find /var/lib/hostveil -mindepth 1 -maxdepth 1 ! -name cache -exec rm -rf {} +'
 
   free_dashboard_port
@@ -238,8 +217,8 @@ Host homelab
   LocalForward 8787 127.0.0.1:8787
 EOF
   chmod 600 "$sshconf"
-  # Prepend the Include (ssh takes the first value it sees). A config that
-  # exists and cannot be read stops setup here; it is never overwritten.
+  # ssh takes the first value it sees, so the Include goes first. A config that
+  # exists and cannot be read stops setup and is never overwritten.
   if ! grep -qxF 'Include config.d/*' "$HOME/.ssh/config" 2>/dev/null; then
     if [ -e "$HOME/.ssh/config" ]; then
       [ -r "$HOME/.ssh/config" ] || die "Cannot read ~/.ssh/config; add 'Include config.d/*' at its top yourself."

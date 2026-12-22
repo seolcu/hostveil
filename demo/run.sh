@@ -15,14 +15,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export VAGRANT_CWD="$PWD"
 
-# demo/.env, if present, is sourced for the AI env vars ai_env_argv forwards
-# below and for the VM size the Vagrantfile reads: see .env.example. It is a
-# convenience file for the demo scripts. Hostveil itself still has no config
-# file. demo/.gitignore excludes .env, so a real key placed here never
-# reaches a commit; .env.example ships instead, with placeholders.
-#
-# set -a exports every name .env assigns, without listing them a second time
-# here: the single list that matters is ai_env_argv's.
+# demo/.env holds the AI variables ai_env_argv forwards and the VM size the
+# Vagrantfile reads (see .env.example). set -a exports every name it assigns.
 if [ -f .env ]; then
   set -a
   # shellcheck disable=SC1091
@@ -30,28 +24,17 @@ if [ -f .env ]; then
   set +a
 fi
 
-# An unprivileged libvirt client resolves to qemu:///session, and this demo
-# cannot run there: session mode has no management network, so the VM boots,
-# never gets an address, and vagrant gives up several minutes later with "not
-# yet ready for SSH". What it leaves behind is worse than the failure: a
-# defined domain with no Vagrant metadata, so the *next* attempt refuses with
-# "Name demo_default of domain about to create is already taken", which names
-# nothing that led there and no way out. The forwarded port and the NAT the
-# Vagrantfile assumes are system-connection features besides.
-#
-# Set here, because neither message
-# describes what went wrong and every command below shells out to vagrant. An
-# explicit LIBVIRT_DEFAULT_URI wins, so a session setup somebody has made to
-# work is left alone.
+# An unprivileged libvirt client defaults to qemu:///session, which has no
+# management network: the VM boots, never gets an address, and vagrant gives up
+# with "not yet ready for SSH". It also leaves a domain behind that makes the
+# next attempt fail with "already taken". An explicit LIBVIRT_DEFAULT_URI wins.
 if [ "$(uname -s)" = Linux ] && [ -z "${LIBVIRT_DEFAULT_URI:-}" ]; then
   export LIBVIRT_DEFAULT_URI=qemu:///system
 fi
 
-# Reaching that connection needs libvirtd running and this account in the
-# libvirt group: the one-time setup in README.md, both of which otherwise
-# surface late and in somebody else's words. Skipped where the question
-# cannot be answered (no virsh) or where libvirt may not be the provider at
-# all (VirtualBox installed, macOS, a URI you set yourself).
+# That connection needs libvirtd running and this account in the libvirt group
+# (the one-time setup in README.md). Skipped where there is no virsh, or where
+# VirtualBox may be the provider.
 if [ "${LIBVIRT_DEFAULT_URI:-}" = qemu:///system ] &&
   command -v virsh >/dev/null && ! command -v VBoxManage >/dev/null &&
   ! virsh -c qemu:///system version >/dev/null 2>&1; then
@@ -68,19 +51,13 @@ EOF
   exit 1
 fi
 
-# vagrant-libvirt names the domain after this directory. Recomputed rather
-# than hardcoded so a renamed checkout still gets a true error message.
+# vagrant-libvirt names the domain after this directory.
 domain="$(basename "$PWD")_default"
 
-# vagrant-libvirt implements the forwarded port with a long-lived SSH -L
-# process. A hard host shutdown or removing an orphan domain with virsh can
-# leave that process behind: it still accepts localhost:8787, then forwards to
-# the IP of a VM that no longer exists, so a browser waits forever while the
-# next `vagrant up` appears to have configured the port successfully.
-#
-# Only remove a tunnel whose command names this checkout's generated private
-# key, and only when its domain is not running. That makes the target narrower
-# than "whatever owns 8787" and leaves a live demo entirely alone.
+# vagrant-libvirt forwards the port with a long-lived SSH -L process, which can
+# outlive the VM. It then accepts localhost:8787 and forwards to an address that
+# no longer exists. Only a tunnel that uses this checkout's key is stopped, and
+# only when its domain is not running.
 clear_stale_forward() {
   [ "$(uname -s)" = Linux ] || return 0
   command -v virsh >/dev/null || return 0
@@ -95,18 +72,14 @@ clear_stale_forward() {
   [ -n "$pids" ] || return 0
 
   echo "==> stopping stale demo port forward on localhost:8787…"
-  # Each PID came from an exact command-line match above. Split on newlines/spaces; kill accepts the resulting
-  # PID list as separate arguments.
+  # The PID list is split into separate arguments.
   # shellcheck disable=SC2086
   kill $pids
 }
 
-# The libvirt forwarder binds IPv4 and IPv6 separately. If another process
-# already owns only one of them, `vagrant up` can still print a successful
-# 8787 mapping after binding the other; localhost then reaches one service or
-# the other depending on address-family order. Refuse that split-brain state
-# before booting. A running demo is exempt because its own forwarder is the
-# expected listener and `up` is intentionally idempotent.
+# The forwarder binds IPv4 and IPv6 separately. If another process holds one of
+# them, `vagrant up` still reports success and localhost reaches either service.
+# A running demo is exempt, because its own forwarder is the listener.
 require_free_web_port() {
   state="$(vagrant status --machine-readable 2>/dev/null | awk -F, '$3 == "state" { print $4; exit }')"
   [ "$state" = running ] && return 0
@@ -127,19 +100,15 @@ EOF
   exit 1
 }
 
-# A defined domain that Vagrant has no record of is the wreckage of a
-# creation that did not finish: a host suspend, a Ctrl-C, or the session-URI
-# trap above before it was closed. Vagrant's own words for it are "already
-# taken", which reads as a name collision and sends you looking for the wrong
-# thing. Reported only: it is a virtual machine, and deleting
-# one is not a thing to guess at on somebody's behalf.
+# A domain Vagrant has no record of is left by a creation that did not finish.
+# Vagrant reports it as "already taken". This only reports it, because deleting a
+# virtual machine is the operator's decision.
 warn_orphan_domain() {
   [ -f .vagrant/machines/default/libvirt/id ] && return 0
   command -v virsh >/dev/null || return 0
   virsh dominfo "$domain" >/dev/null 2>&1 || return 0
-  # -c spelled out because the URI this script exports does not survive into
-  # the shell reading the message, where plain virsh would go looking on the
-  # session connection and report no such domain.
+  # -c is spelled out because the exported URI does not reach the shell of the
+  # person reading this.
   cat >&2 <<EOF
 A libvirt domain named $domain exists, but Vagrant has no record of it, so it
 will refuse to create one over the top. It holds nothing you can get at: an
@@ -152,28 +121,17 @@ EOF
   exit 1
 }
 
-# Bring every stack up inside the VM (idempotent). Stacks have no restart
-# policy, so they need starting after each boot.
+# Stacks have no restart policy, so they need starting after each boot.
 start_stacks() {
-  # Single quotes: $d is the guest's loop variable and must reach
-  # the guest shell unexpanded. Expanding it here would send one empty path.
+  # Single quotes: $d must reach the guest shell unexpanded.
   # shellcheck disable=SC2016
   vagrant ssh -c 'for d in /opt/stacks/*/; do (cd "$d" && sudo docker compose up -d); done' 2>/dev/null
 }
 
-# The AI-related env vars, forwarded onto the guest's `sudo` command line:
-# `sudo NAME=value cmd` sets them for that command regardless of env_reset,
-# the same mechanism cmd/hostveil/elevate.go's carriedThroughSudo already
-# relies on one layer further in, once these are inside the VM. `vagrant ssh
-# -c` does not forward the host's environment on its own, so without this an
-# operator's own `export HOSTVEIL_OPENAI_API_KEY=...` never reaches
-# `hostveil` here: nothing else in this file passes any environment into
-# the guest at all.
-#
-# Only variables the host has set are emitted, so a host with none
-# of these set builds the exact command line it built before. No provider or
-# model is ever assumed here: see demo/README.md for how to point this at
-# OpenCode Zen/Go, Anthropic, or a local Ollama.
+# `vagrant ssh -c` does not forward the host's environment, so these are written
+# onto the guest's sudo command line, where `NAME=value` applies regardless of
+# env_reset. Only variables the host has set are emitted. See demo/README.md for
+# the providers.
 ai_env_argv() {
   for name in HOSTVEIL_AI_PROVIDER HOSTVEIL_OLLAMA_HOST HOSTVEIL_OLLAMA_MODEL \
     ANTHROPIC_API_KEY HOSTVEIL_ANTHROPIC_MODEL \
@@ -183,21 +141,15 @@ ai_env_argv() {
   done
 }
 
-# Re-sync the repo and rebuild Hostveil inside the VM. `vagrant up` only runs
-# provisioners the first time a VM is created, and the build lives in
-# provision.sh, so without this every later boot leaves the VM running
-# whatever binary the *first* provision produced, silently testing stale code.
+# `vagrant up` runs provisioners only when it creates the VM, and the build is in
+# provision.sh. Without this, later boots run the first build.
 rebuild() {
   vagrant rsync
   vagrant ssh -c 'cd /hostveil && sudo /usr/local/go/bin/go build -o /usr/local/bin/hostveil ./cmd/hostveil' && return 0
 
-  # A build that cannot find its compiler usually means provision.sh never
-  # reached the end: the first `up` timed out installing something, which on
-  # a host running Docker is the norm (see
-  # Troubleshooting in README.md). Vagrant records the VM as provisioned
-  # anyway, so the next `up` skips straight past it and this build is the
-  # first thing to notice, in words about Go. Costs an extra round trip only
-  # on the path that has already failed.
+  # A missing compiler usually means the first `up` timed out before provision.sh
+  # finished (see Troubleshooting in README.md). Vagrant records the VM as
+  # provisioned anyway, so the next `up` skips it.
   vagrant ssh -c 'test -x /usr/local/go/bin/go' >/dev/null 2>&1 && return 1
   cat >&2 <<'EOF'
 
@@ -229,17 +181,15 @@ case "${1:-up}" in
     echo "Rebuilt /usr/local/bin/hostveil from the current working tree."
     ;;
   scan)
-    # Every argument after `scan` is forwarded, each quoted for the guest
-    # shell, so `./run.sh scan --only ssh --json` reaches Hostveil intact.
+    # Every argument after `scan` is quoted for the guest shell.
     shift
     extra=""
     for arg in "$@"; do extra+=" $(printf '%q' "$arg")"; done
     vagrant ssh -c "sudo $(ai_env_argv)hostveil scan${extra}"
     ;;
   web)
-    # 0.0.0.0 so Vagrant's NAT port-forward can reach the listener; the
-    # browser still addresses it as localhost, which is what the dashboard's
-    # Host allowlist checks. Open the tokenized URL Hostveil prints below.
+    # 0.0.0.0 so Vagrant's port forward can reach the listener. The browser still
+    # addresses it as localhost, which the dashboard's Host allowlist checks.
     echo "Dashboard: http://localhost:8787   (open the URL printed below; it carries the access token)"
     vagrant ssh -c "sudo $(ai_env_argv)hostveil serve --addr 0.0.0.0:8787"
     ;;
@@ -247,8 +197,7 @@ case "${1:-up}" in
   snapshot) vagrant snapshot save clean && echo "Saved snapshot 'clean'." ;;
   reset)
     vagrant snapshot restore clean
-    # The snapshot carries whatever binary was current when it was taken, so
-    # rebuild to get back in step with the working tree.
+    # The snapshot carries the binary it was taken with.
     echo "==> rebuilding Hostveil from the synced source…"
     rebuild
     echo "==> restarting vulnerable stacks…"

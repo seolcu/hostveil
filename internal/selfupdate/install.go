@@ -13,15 +13,10 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// Provenance verifies the release's signed build attestation, which is the
-// claim worth checking: a checksum proves the bytes arrived intact, and says
-// nothing about who produced them.
-//
-// The tooling is not a dependency this can require, so its absence is a note
-// and not a failure. Its *failure* is a refusal, which is the install script's
-// rule and is the asymmetry that matters: "I could not check" and "I checked
-// and it did not hold" are different answers and only one of them is a reason
-// to stop.
+// Provenance verifies the release's signed build attestation, which proves who
+// built the archive; the checksum proves only that it arrived intact. Without gh
+// it reports checked as false and no error, because gh cannot be required. A
+// failed verification is an error.
 func Provenance(ctx context.Context, r platform.CommandRunner, p Product, archive string) (checked bool, err error) {
 	if !platform.Has(r, "gh") {
 		return false, nil
@@ -33,13 +28,8 @@ func Provenance(ctx context.Context, r platform.CommandRunner, p Product, archiv
 	return true, nil
 }
 
-// BinaryFromArchive pulls the product's binary out of its release archive.
-//
-// It takes the entry named after the product and nothing else. The archive is one this
-// project publishes, so this is not a defence against a hostile tarball so
-// much as a refusal to write anything the caller did not ask for: a path
-// traversal in an archive that reached here would already mean the checksum
-// and the attestation had both been defeated.
+// BinaryFromArchive returns the archive's entry named after the product and
+// ignores every other entry.
 func BinaryFromArchive(p Product, archive []byte) ([]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
@@ -84,17 +74,9 @@ func BinaryFromArchive(p Product, archive []byte) ([]byte, error) {
 	return found, nil
 }
 
-// Replace writes the new binary over path, atomically.
-//
-// Beside the target and then renamed, for two reasons that are each sufficient.
-// A running executable cannot be opened for writing at all (the kernel
-// answers ETXTBSY) so writing through the path does not work here. And a rename either happens or does not: a truncate-then-write
-// that is interrupted leaves a host with a zero-length Hostveil, which is the
-// state in which the tool that would tell you something is wrong is the thing
-// that is wrong.
-//
-// The mode is taken from the file being replaced, so a
-// deployment that tightened it keeps its choice.
+// Replace writes the new binary over path, keeping its mode. It has to be a
+// rename: the kernel refuses to open a running executable for writing (ETXTBSY),
+// and an interrupted write would leave no working Hostveil.
 func Replace(path string, binary []byte) error {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -106,13 +88,9 @@ func Replace(path string, binary []byte) error {
 // Remove deletes the binary. State is left alone; see StateNote.
 func Remove(path string) error { return os.Remove(path) }
 
-// StateNote is what to say after removing the binary.
-//
-// The checkpoints are backups of every file Hostveil edited on this host, so
-// deleting them with the program would take away the ability to undo work the
-// program did, and an operator uninstalling a tool is not necessarily
-// abandoning the changes it made. The installer says the same thing in the
-// same words; saying it differently here would read as two different policies.
+// StateNote is what to say before removing the binary, or "" when dir does not
+// exist. The checkpoints stay, because an operator may still want to undo a fix
+// after uninstalling. install.sh gives the same note.
 func StateNote(dir string) string {
 	if dir == "" {
 		return ""
@@ -125,22 +103,15 @@ func StateNote(dir string) string {
 		"Delete them only if you no longer need to undo any of its fixes:\n  rm -rf " + dir
 }
 
-// InstalledVersion asks the binary at path what it is, which is the only way
-// to know an update took effect.
-//
-// It is not a formality. `apt-get install` on a package whose version dpkg
-// already records is a no-op that exits 0, so an update run against a host
-// whose binary was replaced by hand reported success while nothing changed:
-// dpkg said 3.17.0, apt agreed there was nothing to do, and the binary on disk
-// stayed where it was. Every other layer of this project refuses to claim a
-// change it has not confirmed, and this is where an updater does that.
+// InstalledVersion asks the binary at path for its version. An update needs this
+// check because `apt-get install` of a version dpkg already records exits 0 and
+// changes nothing.
 func InstalledVersion(ctx context.Context, r platform.CommandRunner, path string) (string, error) {
 	out, err := r.Run(ctx, path, "version")
 	if err != nil {
 		return "", err
 	}
-	// "Hostveil v3.17.0"; the last field, with the leading v left on for
-	// SameVersion to deal with.
+	// "Hostveil v3.17.0": the last field.
 	fields := strings.Fields(string(out))
 	if len(fields) == 0 {
 		return "", fmt.Errorf("%s printed nothing for `version`", path)
