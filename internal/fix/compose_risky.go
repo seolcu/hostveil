@@ -189,10 +189,10 @@ func buildRemoveAppArmorUnconfined(f model.Finding) (Fix, error) {
 }
 
 func hasVolume(source string, writable bool) func(compose.Service) bool {
-	want := strings.TrimSuffix(source, "/")
+	want := compose.HostPath(source)
 	return func(s compose.Service) bool {
 		for _, v := range s.Volumes {
-			if strings.TrimSuffix(v.Source, "/") == want && (!writable || !v.ReadOnly) {
+			if want != "" && compose.HostPath(v.Source) == want && (!writable || !v.ReadOnly) {
 				return true
 			}
 		}

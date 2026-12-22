@@ -23,6 +23,7 @@ func TestTheCacheDecidesWhenToAskAgain(t *testing.T) {
 		{"checked exactly the interval ago", now.Add(-CheckInterval), true},
 		{"checked a week ago", now.Add(-7 * 24 * time.Hour), true},
 		{"checked in the future", now.Add(time.Hour), false},
+		{"checked by a clock a year ahead", now.AddDate(1, 0, 0), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := (Cache{CheckedAt: tc.checked}).Due(now); got != tc.want {

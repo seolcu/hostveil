@@ -220,6 +220,33 @@ func (r *resetAwareRunner) Run(_ context.Context, name string, args ...string) (
 
 func (r *resetAwareRunner) LookPath(name string) (string, error) { return "/usr/bin/" + name, nil }
 
+// cancellingRunner cancels the request during the first restart, as closing the
+// dashboard's tab or pressing Ctrl+C does.
+type cancellingRunner struct {
+	restartRunner
+	cancel context.CancelFunc
+}
+
+func (r *cancellingRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
+	_, _ = r.restartRunner.Run(ctx, name, args...)
+	if args[0] == "restart" {
+		r.cancel()
+	}
+	return nil, ctx.Err()
+}
+
+func TestACancelledRequestStillRestartsUnderTheRestoredFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "daemon.json")
+	if err := os.WriteFile(path, []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	e, f := afterWriteEngine(t, path, &cancellingRunner{cancel: cancel})
+	if _, err := e.ApplyFix(ctx, f, 0); err == nil || !strings.Contains(err.Error(), "nothing changed") {
+		t.Errorf("err = %v; the service must be restarted under the restored file", err)
+	}
+}
+
 func irreversibleEngine(t *testing.T, path string, runner platform.CommandRunner) (*Engine, model.Finding) {
 	t.Helper()
 	return oneActionEngine(t, runner, model.SourceKube, model.RemediationReview, path, "secrets-encryption: true\n", func(a *fix.Action) {

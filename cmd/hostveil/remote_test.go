@@ -37,6 +37,17 @@ func TestRunRemoteScanParsesReportOnExitOne(t *testing.T) {
 	}
 }
 
+func TestRunRemoteScanSendsADomainListAsOneArgument(t *testing.T) {
+	prev := remoteRunner
+	t.Cleanup(func() { remoteRunner = prev })
+	r := checktest.New().Script(`{"score":{"overall":65,"applicable":true}}`, "ssh", "-o", "BatchMode=yes",
+		"-o", "ConnectTimeout=15", "--", "vps", "hostveil scan --json --only ssh,firewall")
+	remoteRunner = r
+	if _, err := runRemoteScan(context.Background(), "vps", "ssh, firewall", ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestRunRemoteScanRejectsFlagInjection(t *testing.T) {
 	if _, err := runRemoteScan(context.Background(), "-oProxyCommand=evil", "", ""); err == nil {
 		t.Fatal("expected error for leading-dash target")
