@@ -1,59 +1,50 @@
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / 문서</p>
             <h1>Hostveil 문서</h1>
-            <p class="lead">Hostveil은 셀프호스팅 리눅스 서버의 보안 실수를 찾아, 쉬운 말로 설명하고, 미리보기·백업·한 번의 명령 롤백과 함께 안전하게 고쳐 줍니다. 바이너리 하나, 설정 파일 없음, 클라우드 계정 없음.</p>
+            <p class="lead">Hostveil은 셀프호스팅 리눅스 서버의 보안 실수를 찾아 쉬운 말로 설명하고, 고칠 수 있는 것은 고칩니다. 바이너리 하나로 동작하며 설정 파일과 클라우드 계정이 필요 없습니다.</p>
 
-            <p>셀프호스팅이 빠르게 늘고 있습니다. Jellyfin·Nextcloud부터 게임 서버, 로컬 LLM, OpenClaw나 Hermes Agent 같은 셀프호스팅 AI 에이전트까지 다양합니다. 이런 홈 서버는 잘못된 설정 하나가 심각한 침해로 이어지곤 합니다. Hostveil은 바로 그런 서버를 위한 <strong>가이드형 보안 강화 도구</strong>입니다. 리눅스 서버를 가리키면 영향이 가장 큰 영역을 스캔해 하나의 0–100 점수로 합치고, 각 발견 항목을 전문 용어 없이 설명합니다. 정확한 변경 내용을 먼저 보여 주고 원본을 백업한 뒤 적용하며, 어떤 수정이든 명령 한 줄로 되돌릴 수 있습니다.</p>
-
-            <div class="callout">
-              <span class="callout-label">안전 모델</span>
-              <p>아무것도 눈감고 바꾸지 않습니다. 모든 수정은 실행 전에 <strong>미리보기</strong>되고, 원본 파일은 <strong>체크포인트로 백업</strong>되며, <code>hostveil rollback</code>이 바이트 단위 그대로 복원합니다. 모든 인터페이스가 같은 엔진을 구동하므로, 어디서 적용한 수정이든 어디서나 되돌릴 수 있습니다.</p>
-            </div>
+            <p>Jellyfin, Nextcloud, 게임 서버, 로컬 LLM, AI 에이전트처럼 집에서 돌리는 서비스는 설치할 때의 기본값 그대로 쓰는 경우가 많습니다. Hostveil은 그런 서버를 스캔해 0–100 점수를 매기고, 발견 항목마다 위험한 이유와 고치는 방법을 알려 줍니다.</p>
 
             <div class="callout">
-              <span class="callout-label">판단 기준은 어디에</span>
-              <p>Hostveil이 내리는 판단은 전부 확인할 수 있는 자리에 적혀 있습니다.</p>
-              <p><a href="fixing#auto-standard">Auto, Review, Manual</a>: 조치가 통과해야 하는 세 가지 시험과, 어느 종류로 보일지 정하는 네 단계.<br>
-              <a href="checks#severity">HIGH, MEDIUM, LOW</a>: 세 단계의 정의와 도메인별 몫.<br>
-              <a href="scoring">점수</a>: 산식 전체, 실제 스캔으로 만든 예시, 그리고 <a href="scoring#bands">그 점수를 뭐라고 부르는지</a>.<br>
-              <a href="cli#scan"><code>--json</code>과 SARIF의 값</a>: 기계가 읽는 모든 값.</p>
+              <span class="callout-label">변경 전 확인과 백업</span>
+              <p>스캔은 서버를 바꾸지 않습니다. 수정할 때는 정확한 변경 내용을 먼저 보여 주고, 원본 파일을 체크포인트에 백업한 뒤 적용합니다. 백업한 파일은 <code>hostveil rollback</code>으로 복원합니다. 명령을 실행하는 일부 Review 수정은 되돌릴 수 없으며, 적용하기 전에 이를 알려 줍니다.</p>
             </div>
 
             <h2>시작하기</h2>
             <ul class="docs-cards">
               <li>
                 <a href="installation">
-                  <strong>설치 →</strong>
-                  <span>설치 명령 한 줄과, 선택 도구(Docker, Trivy, Ollama) 및 각각이 무엇을 열어 주는지.</span>
+                  <strong>설치</strong>
+                  <span>설치 방법, 내려받은 파일 검증, 선택 도구.</span>
                 </a>
               </li>
               <li>
                 <a href="quickstart">
-                  <strong>빠른 시작 →</strong>
-                  <span>스캔, 이해, 수정, 되돌리기. 전체 흐름을 몇 분 만에 익힙니다.</span>
+                  <strong>빠른 시작</strong>
+                  <span>스캔부터 롤백까지 명령줄로 따라 하기.</span>
                 </a>
               </li>
               <li>
                 <a href="checks">
-                  <strong>점검 항목 →</strong>
-                  <span>Docker/Compose, SSH, 방화벽, 자동 업데이트, 선택적 이미지 CVE가 각각 무엇을 보는지.</span>
+                  <strong>점검 항목</strong>
+                  <span>영역별 발견 항목 ID, 심각도, 수정 종류.</span>
                 </a>
               </li>
               <li>
                 <a href="scoring">
-                  <strong>점수 산정 →</strong>
-                  <span>발견 항목이 하나의 0&ndash;100 숫자가 되는 과정, 도메인마다의 가중치, 그리고 이 점수가 알려주지 않는 것.</span>
+                  <strong>점수 산정</strong>
+                  <span>0&ndash;100 점수의 계산식, 영역별 가중치, 읽을 때 주의할 점.</span>
                 </a>
               </li>
               <li>
                 <a href="measurements">
-                  <strong>실측 결과 →</strong>
-                  <span>Lynis, Docker의 CIS 벤치마크, 호스트 밖에서의 TCP 스캔이 Hostveil의 수정 전후로 본 것.</span>
+                  <strong>측정 결과</strong>
+                  <span>Lynis와 CIS 벤치마크 등 외부 도구로 측정한 수정 전후.</span>
                 </a>
               </li>
               <li>
                 <a href="fixing">
-                  <strong>수정 및 롤백 →</strong>
-                  <span>Auto·Review·Manual 수정과, 미리보기·백업·이력·롤백이 어떻게 동작하는지.</span>
+                  <strong>수정 및 롤백</strong>
+                  <span>Auto, Review, Manual의 기준과 수정, 이력, 롤백 방법.</span>
                 </a>
               </li>
             </ul>
@@ -62,56 +53,56 @@
             <ul class="docs-cards">
               <li>
                 <a href="interfaces">
-                  <strong>인터페이스 →</strong>
-                  <span>TUI, localhost 웹 대시보드, 스크립트로 다루는 CLI. 모두 같은 엔진을 씁니다.</span>
+                  <strong>인터페이스</strong>
+                  <span>TUI, 웹 대시보드, CLI 사용법과 테마.</span>
                 </a>
               </li>
               <li>
                 <a href="environment">
-                  <strong>환경 변수 →</strong>
-                  <span>Hostveil이 읽거나, 셸에서 따르거나, 실행하는 명령에 설정해 주는 모든 변수.</span>
+                  <strong>환경 변수</strong>
+                  <span>Hostveil의 동작을 바꾸는 모든 환경 변수.</span>
                 </a>
               </li>
               <li>
                 <a href="cli">
-                  <strong>CLI 레퍼런스 →</strong>
-                  <span>모든 하위 명령과 플래그: scan, fix, rollback, history, addon, triage, diagnostics, explain, export, serve, tui, update, uninstall.</span>
+                  <strong>CLI 레퍼런스</strong>
+                  <span>모든 하위 명령, 플래그, 종료 코드, <code>--json</code> 형식.</span>
                 </a>
               </li>
               <li>
                 <a href="ai">
-                  <strong>AI 설명 →</strong>
-                  <span><code>explain --ai</code>로 얻는 선택적·조언 전용·로컬 우선 참고 의견.</span>
+                  <strong>AI 설명</strong>
+                  <span><code>explain --ai</code> 설정과 모델에 전송되는 정보.</span>
                 </a>
               </li>
               <li>
                 <a href="roadmap">
-                  <strong>로드맵 →</strong>
-                  <span>점검 범위가 늘어온 과정, 다음 단계, 탐색 중인 것, 하지 않기로 정한 것.</span>
+                  <strong>로드맵</strong>
+                  <span>릴리스별로 추가한 점검 영역과 다음 계획.</span>
                 </a>
               </li>
               <li>
                 <a href="faq">
-                  <strong>자주 묻는 질문 →</strong>
-                  <span>프라이버시, 안전성, 절충안, sudo, 선택 도구, 그리고 Lynis·CIS와의 차이.</span>
+                  <strong>자주 묻는 질문</strong>
+                  <span>개인정보, 안전성, sudo, Lynis, CIS와의 차이.</span>
                 </a>
               </li>
               <li>
                 <a href="troubleshooting">
-                  <strong>문제 해결 →</strong>
-                  <span><code>HOSTVEIL_DEBUG</code> 명령 추적, Degraded 도메인, 반영 대기 수정, 거부된 롤백, 종료 코드 3.</span>
+                  <strong>문제 해결</strong>
+                  <span>명령 추적, Degraded 영역, 거절된 롤백, 종료 코드 3.</span>
                 </a>
               </li>
               <li>
                 <a href="contributing">
-                  <strong>기여하기 →</strong>
-                  <span>소스에서 빌드하기, <code>scripts/gate.sh</code> 실행, 저장소 구조, 새 점검 항목 추가하는 법.</span>
+                  <strong>기여하기</strong>
+                  <span>소스 빌드, 테스트, 새 점검 추가.</span>
                 </a>
               </li>
               <li>
                 <a href="changelog">
-                  <strong>변경 이력 →</strong>
-                  <span>Hostveil의 모든 릴리스와 변경 사항을 저장소 변경 이력에서 그대로 생성해 정리합니다.</span>
+                  <strong>변경 이력</strong>
+                  <span>릴리스별 변경 사항.</span>
                 </a>
               </li>
             </ul>

@@ -1,50 +1,46 @@
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">문서</a> / 로드맵</p>
             <h1>로드맵</h1>
-            <p class="lead">지금 점검 범위가 앞으로 어디로 넓어질지, 그리고 하지 않기로 한 것은 무엇인지 정리했습니다. 일정표는 아닙니다. 측정하지 않은 숫자를 내놓지 않는 도구는 지키지 못할 날짜도 약속하지 않습니다.</p>
+            <p class="lead">지금까지 추가한 점검 영역과 다음 후보, 추가하지 않기로 한 기능입니다. 다음 후보의 일정은 정해지지 않았습니다.</p>
 
-            <h2>지금까지 점검 범위가 늘어온 과정</h2>
-            <p>새 점검 영역을 추가하는 일은 겉보기보다 큽니다. <a href="contributing#extending">기존 영역 전부에서 가중치를 나눠 받아야 하는 새 축</a>이 생기는 셈이라, 자주 나오지 않고, 나올 때는 릴리스로 알립니다. 지금까지 나온 영역은 모두 릴리스 하나를 대표하는 이름입니다.</p>
+            <h2>지금까지 추가한 영역</h2>
             <ol class="rm-track shipped">
-              <li class="rm-item"><span class="rm-version" data-shipped="3.1.0">3.1.0</span>: 셀프호스팅 AI 에이전트 런타임(OpenClaw, Hermes Agent) 점검을 추가했습니다. 게이트웨이가 외부에 열려 있는지, 샌드박스가 꺼져 있는지, 소유자 말고 다른 사람도 자격 증명을 읽을 수 있는지를 봅니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.6.0">3.6.0</span>: 커널 강화 점검을 추가했습니다. <code>/proc/sys</code>에서 <code>sysctl</code> 값 여덟 개를 직접 읽습니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.8.0">3.8.0</span>: Docker 데몬 자체를 점검 대상에 넣었습니다. TLS 인증 없이 열린 TCP API는 그 포트에 닿는 누구에게나 root 권한을 내주는데, 이전에는 아무도 이 데몬을 보지 않았습니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.9.0">3.9.0</span>: 서비스 강화 점검을 추가했습니다. 직접 설치한 유닛을 systemd가 실제로 적용하는 설정 기준으로 읽습니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.22.0">3.22.0</span>: 리버스 프록시 점검을 추가했습니다. nginx는 <code>/etc/nginx</code>에서, Traefik은 컨테이너 영역이 이미 찾아낸 Compose 파일에서 읽습니다. Hostveil이 점검하는 다른 모든 것 앞에 서 있으면서도, 그동안 아무도 들여다보지 않았던 구성 요소입니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.28.0">3.28.0</span>: 리버스 프록시 영역에서 Caddy를 읽기 시작했습니다. 패키지로 설치한 Caddy와 컨테이너로 띄운 Caddy 모두 대상입니다. 관리 API가 루프백 밖에서 열려 있는지와 <code>file_server browse</code>를 봅니다. 관리 API는 인증이 없고 설정 전체를 바꿀 수 있습니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.29.0">3.29.0</span>: 세 번째 AI 에이전트 런타임으로 Goose를 점검합니다. 모든 도구 호출을 묻지 않고 실행하는 승인 모드(설정하지 않았을 때의 기본값이기도 합니다), 루프백 밖에서 대기하는 웹 인터페이스, 권한이 느슨해진 평문 API 키 파일을 봅니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.30.0">3.30.0</span>: Proxmox VE 호스트 강화를 새 영역으로 추가했습니다. 어느 주소에서든 로그인을 받는 8006번 웹 인터페이스, 2단계 인증이 없는 root@pam, 구독 없이 켜 둔 엔터프라이즈 저장소를 봅니다. 마지막 경우에는 Proxmox 자체 패키지만 아무 알림 없이 업데이트가 끊깁니다. 같은 릴리스에서 방화벽 영역이 <code>pve-firewall</code>에 직접 묻게 되어, 켜져 있는 데이터센터 방화벽을 방화벽이 없는 것으로 읽지 않습니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.31.0">3.31.0</span>: 단일 노드 쿠버네티스를 새 영역으로 추가했습니다. 박스 하나에서 도는 k3s나 k0s 노드를 대상으로, 모든 계정이 읽을 수 있는 클러스터 관리자 kubeconfig나 참여 토큰, API 서버나 kubelet에 켜 둔 익명 접근, 암호화되지 않은 Secret 저장을 봅니다. k3s 설정은 읽어 들이는 네 곳을 모두 풀어서 보므로, 대부분의 튜토리얼이 설치 명령에 붙이는 <code>K3S_KUBECONFIG_MODE=644</code>도 실제로 들어가는 자리에서 찾아냅니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.36.0">3.36.0</span>: 포렌식 준비도를 선택 영역으로 추가했습니다. <code>--with forensic</code>으로 켜며, 재부팅 후에도 남는 저널, 90일치 로그, 다른 기계에 보내는 로그 사본처럼 조사에 필요한 증거가 남는지 봅니다.</li>
-              <li class="rm-item"><span class="rm-version" data-shipped="3.40.0">3.40.0</span>: 백업 준비도를 새 영역으로 추가해 Restic, Backrest, Kopia, Borg, Proxmox Backup Client 구성과 자격 증명 파일 권한을 점검합니다. VPN·Cloudflare Tunnel 진입 경로 인식, CrowdSec, Podman Quadlets, Proxmox LXC 감사, SSH 원격 스캔, 드리프트 알림도 함께 들어갔습니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.1.0">3.1.0</span>: 셀프호스팅 AI 에이전트 런타임(OpenClaw, Hermes Agent). 외부에 열린 게이트웨이, 꺼진 샌드박스, 다른 계정이 읽을 수 있는 자격 증명을 찾습니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.6.0">3.6.0</span>: 커널 강화. <code>/proc/sys</code>의 커널 설정을 점검합니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.8.0">3.8.0</span>: Docker 데몬. 인증 없이 열린 TCP API와 소켓 권한 등을 점검합니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.9.0">3.9.0</span>: 서비스 강화. 직접 설치한 systemd 유닛의 보호 설정을 점검합니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.22.0">3.22.0</span>: 리버스 프록시. nginx와 Traefik 설정을 점검합니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.28.0">3.28.0</span>: 리버스 프록시 영역에 Caddy를 추가했습니다. 외부에 열린 관리 API와 <code>file_server browse</code>를 찾습니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.29.0">3.29.0</span>: AI 에이전트 런타임 영역에 Goose를 추가했습니다. 모든 도구를 묻지 않고 실행하는 승인 모드, 외부에 열린 웹 인터페이스, 권한이 느슨한 API 키 파일을 찾습니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.30.0">3.30.0</span>: Proxmox VE 호스트. 어느 주소에서든 로그인할 수 있는 웹 인터페이스, 2단계 인증이 없는 root@pam, 구독 없이 켜 둔 엔터프라이즈 저장소를 찾습니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.31.0">3.31.0</span>: 단일 노드 쿠버네티스(k3s, k0s). 다른 계정이 읽을 수 있는 kubeconfig와 참여 토큰, 익명 접근, 암호화하지 않은 Secret을 찾습니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.36.0">3.36.0</span>: 포렌식 준비도. <code>--with forensic</code>으로 켜는 선택 영역이며, 침해를 조사할 때 필요한 기록이 남는지 점검합니다.</li>
+              <li class="rm-item"><span class="rm-version" data-shipped="3.40.0">3.40.0</span>: 백업 준비도. Restic, Backrest, Kopia, Borg, Proxmox Backup Client 등의 구성과 자격 증명 파일 권한을 점검합니다. Cloudflare Tunnel 공개 경로, CrowdSec, Podman Quadlet, Proxmox LXC 점검과 SSH 원격 스캔, webhook 알림도 이 릴리스에서 추가했습니다.</li>
             </ol>
-            <p>이 릴리스들 사이에 나온 나머지 변경은 대부분 기존 영역 안에서 발견 항목과 수정, 인터페이스를 늘린 것입니다. 이쪽이 훨씬 흔한 변화이고, <a href="changelog">변경 이력</a>의 대부분을 차지합니다.</p>
+            <p>릴리스별 전체 변경 사항은 <a href="changelog">변경 이력</a>에 있습니다.</p>
 
             <h2>다음 단계</h2>
-            <p>비용이 낮고 기존 구조를 그대로 따르는 항목들입니다. 있는 레지스트리에 항목 하나를 추가하는 정도이고, 새 영역이나 새 가중치는 필요 없습니다.</p>
             <ol class="rm-track ahead">
-              <li class="rm-item next"><strong>셀프호스팅 AI 에이전트 런타임을 더 추가합니다.</strong> agent 영역은 런타임을 데이터로 등록합니다. 지금은 OpenClaw, Hermes Agent, Goose를 보고, 네 번째도 같은 레지스트리에 항목 하나를 더하는 일이라 셀프호스터들이 찾으면 추가합니다.</li>
-              <li class="rm-item next"><strong>리버스 프록시를 더 지원합니다.</strong> proxy 영역은 지금 nginx, Caddy, Traefik 설정을 읽습니다. 다른 프록시도 기존 영역 안에 설정 읽는 부분을 하나 더하는 같은 모양의 변경이라, 셀프호스터들이 찾으면 추가합니다.</li>
-              <li class="rm-item next"><strong>측정 하네스가 다루는 배포판을 늘립니다.</strong> <code>scripts/measure/seed.sh</code>는 지금 하나의 배포판 경로로 Debian, Fedora, Alpine을 시딩합니다. 그 경로를 통과하는 배포판이라야 실제로 측정할 수 있습니다.</li>
+              <li class="rm-item next"><strong>AI 에이전트 런타임 확대.</strong> 지금은 OpenClaw, Hermes Agent, Goose를 점검합니다. 요청이 있는 런타임부터 추가합니다.</li>
+              <li class="rm-item next"><strong>리버스 프록시 확대.</strong> 지금은 nginx, Caddy, Traefik을 점검합니다. 요청이 있는 프록시부터 추가합니다.</li>
+              <li class="rm-item next"><strong>측정 배포판 확대.</strong> <a href="measurements">측정</a>용 서버를 만드는 <code>scripts/measure/seed.sh</code>는 지금 Debian, Fedora, Alpine 계열을 지원합니다.</li>
             </ol>
 
-            <h2>탐색 중</h2>
-            <p>규모가 더 크고, 아직 설계 중이며 정해진 릴리스는 없습니다. 비슷한 기능 요청이 들어오면 먼저 찾아볼 자리로 적어 두었습니다. 어느 것도 약속은 아닙니다.</p>
+            <h2>검토 중</h2>
             <ol class="rm-track ahead">
-              <li class="rm-item exploring"><strong>영어·한국어 외의 언어를 검토합니다.</strong> 한국어 사이트는 자체 폰트 서브셋을 갖고 있고, 페이지에 쓰인 글리프가 전부 그 서브셋에 있는지 검사하는 테스트도 있습니다. 세 번째 언어를 넣으려면 번역 문자열 표만으로는 부족하고, 같은 수준의 엄격함이 필요합니다.</li>
+              <li class="rm-item exploring"><strong>영어와 한국어 외의 언어.</strong> 추가할 릴리스는 정하지 않았습니다.</li>
             </ol>
 
-            <h2>하지 않기로 한 것</h2>
-            <p>Hostveil이 어떤 도구인지에 따라 뺀 것들입니다. <a href="../#features">제품 자체</a>가 지키는 기준을 그대로 적용했습니다.</p>
+            <h2>추가하지 않기로 한 기능</h2>
             <div class="rm-off-road">
               <ul>
-                <li><strong>서드파티가 규칙을 얹는 플러그인·룰 파일 시스템은 만들지 않습니다.</strong> <a href="contributing#extending">모든 점검 영역은 점수 합이 100이 되는 근거인 표의 한 행</a>입니다. 룰 파일 형식을 두면 그 근거가 서명 없는 파일 뒤로 숨습니다.</li>
-                <li><strong>스스로 수정을 적용하는 AI는 만들지 않습니다.</strong> 미리보기→백업→적용이라는 되돌릴 수 있는 흐름이 이 도구가 root 권한을 맡아도 되는 이유입니다. 에이전트가 미리보기 단계를 건너뛰면 그 근거 자체가 무너집니다. AI가 실제로 하는 일은 <a href="ai">AI 설명</a> 문서를 참고합니다.</li>
-                <li><strong>호스팅형 대시보드나 계정 시스템, SaaS 요금제는 만들지 않습니다.</strong> 바이너리 하나에 클라우드 계정이 없다는 것이 이 프로젝트가 존재하는 이유입니다.</li>
-                <li><strong>Manual로 분류된 항목은 자동으로 고치지 않습니다.</strong> Manual이라는 표시는 "Hostveil이 무인으로 적용하기엔 안전하지 않다고 판단했다"는 뜻입니다. 그 판단 기준은 <a href="fixing#auto-standard">수정 및 롤백</a> 문서에 있습니다.</li>
+                <li><strong>플러그인과 룰 파일.</strong> 점검 규칙은 서명된 바이너리 안에만 둡니다. 새 점검은 <a href="contributing#extending">Go 코드로 추가</a>합니다.</li>
+                <li><strong>AI의 자동 수정.</strong> AI는 <a href="ai">설명과 조언</a>만 합니다.</li>
+                <li><strong>호스팅형 대시보드와 계정.</strong> Hostveil은 서버 안에서만 동작합니다.</li>
+                <li><strong>Manual 항목의 자동 수정.</strong> Manual은 안전하게 자동화할 수 없다고 <a href="fixing#auto-standard">판단한 항목</a>입니다.</li>
               </ul>
             </div>
 
             <div class="docs-pager">
-              <a class="button secondary" href="ai">← AI 설명</a>
-              <a class="button primary" href="cli">CLI 레퍼런스 →</a>
+              <a class="button secondary" href="ai">이전: AI 설명</a>
+              <a class="button primary" href="cli">다음: CLI 레퍼런스</a>
             </div>
