@@ -2,6 +2,68 @@
 
 **English** · [한국어](CHANGELOG.ko.md)
 
+## [4.0.0](https://github.com/seolcu/hostveil/compare/v3.41.1...v4.0.0) (2026-12-22)
+
+### Breaking changes
+
+* **addon:** `hostveil triage` is now an add-on with its own repository,
+  [hostveil-triage](https://github.com/seolcu/hostveil-triage). Install it with
+  `hostveil addon install triage`; the command and its options stay the same.
+  The forensic-readiness domain (`--with forensic`) is still built in
+  ([#943](https://github.com/seolcu/hostveil/pull/943)).
+* **notify:** a scan that could not score any domain sends `"score": null` in
+  the webhook JSON. It used to send `0`
+  ([#949](https://github.com/seolcu/hostveil/pull/949)).
+
+### Features
+
+* **addon:** added `hostveil addon list`, `install` and `remove`. Downloads are
+  checked the same way as Hostveil's own updates, and `hostveil update` updates
+  installed add-ons too ([#943](https://github.com/seolcu/hostveil/pull/943)).
+
+### Bug Fixes
+
+* **ui:** the TUI could apply a fix to a different finding from the one in the
+  preview, if you moved the cursor before the preview opened
+  ([#948](https://github.com/seolcu/hostveil/pull/948)).
+* **ui:** a finding is no longer reported as resolved when its domain could only
+  be checked in part ([#948](https://github.com/seolcu/hostveil/pull/948)).
+* **fix:** making a Compose service's `/` mount read-only could edit a different
+  mount, which left `/` writable
+  ([#949](https://github.com/seolcu/hostveil/pull/949)).
+* **core:** interrupting a fix while a service was restarting could leave that
+  service stopped ([#949](https://github.com/seolcu/hostveil/pull/949)).
+* **notify:** the error for a failed webhook showed the full URL, including its
+  token. It now shows only the host. If your logs contain such an error, replace
+  the token ([#949](https://github.com/seolcu/hostveil/pull/949)).
+* **check:** `PermitRootLogin yes` followed by a comment, and a Docker API opened
+  with `-Htcp://0.0.0.0:2375`, are now found
+  ([#950](https://github.com/seolcu/hostveil/pull/950)).
+* **check:** the firewall fix no longer opens ports that belong to SSH port
+  forwarding or X11 ([#950](https://github.com/seolcu/hostveil/pull/950)).
+* **check:** files and directories that could not be read are now listed, and
+  their domain is marked as partly checked. A scan without root can therefore
+  show more domains that way
+  ([#950](https://github.com/seolcu/hostveil/pull/950)).
+* **fix:** the second fix for `agent.exec-unrestricted` wrote a value OpenClaw
+  does not accept. If you applied it, `tools.exec.security` is `ask` in
+  `~/.openclaw/openclaw.json`; change it to `allowlist` or `deny`
+  ([#958](https://github.com/seolcu/hostveil/pull/958)).
+* **check:** OpenClaw's newer setting `tools.exec.mode` is checked too
+  ([#958](https://github.com/seolcu/hostveil/pull/958)).
+* **selfupdate:** `go install` with the command from the README installed
+  v1.3.0, and `hostveil update` moved such a copy back to v1.3.0. Both use the
+  main branch now. If you installed Hostveil this way, install it again
+  ([#959](https://github.com/seolcu/hostveil/pull/959)).
+* **ui:** a fix that cannot be rolled back no longer prints a rollback command
+  ([#955](https://github.com/seolcu/hostveil/pull/955)).
+* **ui:** rewrote the interface text, findings, website and documentation in
+  shorter, plainer English and Korean, and corrected statements that did not
+  match the program ([#951](https://github.com/seolcu/hostveil/pull/951),
+  [#952](https://github.com/seolcu/hostveil/pull/952),
+  [#953](https://github.com/seolcu/hostveil/pull/953),
+  [#958](https://github.com/seolcu/hostveil/pull/958)).
+
 ## [3.41.1](https://github.com/seolcu/hostveil/compare/v3.41.0...v3.41.1) (2026-12-20)
 
 ### Bug Fixes

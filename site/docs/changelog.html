@@ -122,6 +122,64 @@
 
             <p>To upgrade, run <code>hostveil update</code>. Archives, checksums, SBOMs and build provenance for each version are on the <a href="https://github.com/seolcu/hostveil/releases">releases page</a>. The <a href="../ko/docs/changelog">Korean changelog</a> starts at 3.20.1.</p>
 
+          <h2 id="v4.0.0"><a href="https://github.com/seolcu/hostveil/compare/v3.41.1...v4.0.0">4.0.0</a> <span class="changelog-date">2026-12-22</span></h2>
+          <h3>Breaking changes</h3>
+          <ul class="changelog-entries">
+            <li>
+              <p><strong>addon:</strong> <code>hostveil triage</code> is now an add-on with its own repository, <a href="https://github.com/seolcu/hostveil-triage">hostveil-triage</a>. Install it with <code>hostveil addon install triage</code>; the command and its options stay the same. The forensic-readiness domain (<code>--with forensic</code>) is still built in (<a href="https://github.com/seolcu/hostveil/pull/943">#943</a>).</p>
+            </li>
+            <li>
+              <p><strong>notify:</strong> a scan that could not score any domain sends <code>"score": null</code> in the webhook JSON. It used to send <code>0</code> (<a href="https://github.com/seolcu/hostveil/pull/949">#949</a>).</p>
+            </li>
+          </ul>
+          <h3>Features</h3>
+          <ul class="changelog-entries">
+            <li>
+              <p><strong>addon:</strong> added <code>hostveil addon list</code>, <code>install</code> and <code>remove</code>. Downloads are checked the same way as Hostveil's own updates, and <code>hostveil update</code> updates installed add-ons too (<a href="https://github.com/seolcu/hostveil/pull/943">#943</a>).</p>
+            </li>
+          </ul>
+          <h3>Bug Fixes</h3>
+          <ul class="changelog-entries">
+            <li>
+              <p><strong>ui:</strong> the TUI could apply a fix to a different finding from the one in the preview, if you moved the cursor before the preview opened (<a href="https://github.com/seolcu/hostveil/pull/948">#948</a>).</p>
+            </li>
+            <li>
+              <p><strong>ui:</strong> a finding is no longer reported as resolved when its domain could only be checked in part (<a href="https://github.com/seolcu/hostveil/pull/948">#948</a>).</p>
+            </li>
+            <li>
+              <p><strong>fix:</strong> making a Compose service's <code>/</code> mount read-only could edit a different mount, which left <code>/</code> writable (<a href="https://github.com/seolcu/hostveil/pull/949">#949</a>).</p>
+            </li>
+            <li>
+              <p><strong>core:</strong> interrupting a fix while a service was restarting could leave that service stopped (<a href="https://github.com/seolcu/hostveil/pull/949">#949</a>).</p>
+            </li>
+            <li>
+              <p><strong>notify:</strong> the error for a failed webhook showed the full URL, including its token. It now shows only the host. If your logs contain such an error, replace the token (<a href="https://github.com/seolcu/hostveil/pull/949">#949</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> <code>PermitRootLogin yes</code> followed by a comment, and a Docker API opened with <code>-Htcp://0.0.0.0:2375</code>, are now found (<a href="https://github.com/seolcu/hostveil/pull/950">#950</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> the firewall fix no longer opens ports that belong to SSH port forwarding or X11 (<a href="https://github.com/seolcu/hostveil/pull/950">#950</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> files and directories that could not be read are now listed, and their domain is marked as partly checked. A scan without root can therefore show more domains that way (<a href="https://github.com/seolcu/hostveil/pull/950">#950</a>).</p>
+            </li>
+            <li>
+              <p><strong>fix:</strong> the second fix for <code>agent.exec-unrestricted</code> wrote a value OpenClaw does not accept. If you applied it, <code>tools.exec.security</code> is <code>ask</code> in <code>~/.openclaw/openclaw.json</code>; change it to <code>allowlist</code> or <code>deny</code> (<a href="https://github.com/seolcu/hostveil/pull/958">#958</a>).</p>
+            </li>
+            <li>
+              <p><strong>check:</strong> OpenClaw's newer setting <code>tools.exec.mode</code> is checked too (<a href="https://github.com/seolcu/hostveil/pull/958">#958</a>).</p>
+            </li>
+            <li>
+              <p><strong>selfupdate:</strong> <code>go install</code> with the command from the README installed v1.3.0, and <code>hostveil update</code> moved such a copy back to v1.3.0. Both use the main branch now. If you installed Hostveil this way, install it again (<a href="https://github.com/seolcu/hostveil/pull/959">#959</a>).</p>
+            </li>
+            <li>
+              <p><strong>ui:</strong> a fix that cannot be rolled back no longer prints a rollback command (<a href="https://github.com/seolcu/hostveil/pull/955">#955</a>).</p>
+            </li>
+            <li>
+              <p><strong>ui:</strong> rewrote the interface text, findings, website and documentation in shorter, plainer English and Korean, and corrected statements that did not match the program (<a href="https://github.com/seolcu/hostveil/pull/951">#951</a>, <a href="https://github.com/seolcu/hostveil/pull/952">#952</a>, <a href="https://github.com/seolcu/hostveil/pull/953">#953</a>, <a href="https://github.com/seolcu/hostveil/pull/958">#958</a>).</p>
+            </li>
+          </ul>
           <h2 id="v3.41.1"><a href="https://github.com/seolcu/hostveil/compare/v3.41.0...v3.41.1">3.41.1</a> <span class="changelog-date">2026-12-20</span></h2>
           <h3>Bug Fixes</h3>
           <ul class="changelog-entries">

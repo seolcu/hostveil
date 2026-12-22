@@ -7,6 +7,67 @@
 않았습니다. 없는 기록을 지어내는 것보다 어디서부터 있는지 밝히는 편이
 낫기 때문입니다.
 
+## [4.0.0](https://github.com/seolcu/hostveil/compare/v3.41.1...v4.0.0) (2026-12-22)
+
+### 호환되지 않는 변경
+
+* **addon:** `hostveil triage`를 별도 저장소의 애드온
+  [hostveil-triage](https://github.com/seolcu/hostveil-triage)로 옮겼습니다.
+  `hostveil addon install triage`로 설치하면 명령과 옵션은 그대로 쓸 수
+  있습니다. 포렌식 준비도 영역(`--with forensic`)은 계속 Hostveil에 들어
+  있습니다 ([#943](https://github.com/seolcu/hostveil/pull/943)).
+* **notify:** 점수를 매길 수 있는 영역이 없으면 webhook JSON에 `"score": null`을
+  보냅니다. 이전에는 `0`을 보냈습니다
+  ([#949](https://github.com/seolcu/hostveil/pull/949)).
+
+### 새 기능
+
+* **addon:** `hostveil addon list`, `install`, `remove` 명령을 추가했습니다.
+  내려받은 파일은 Hostveil을 업데이트할 때와 같은 방법으로 검증하고,
+  `hostveil update`를 실행하면 설치한 애드온도 업데이트합니다
+  ([#943](https://github.com/seolcu/hostveil/pull/943)).
+
+### 버그 수정
+
+* **ui:** TUI에서 미리보기가 열리기 전에 커서를 움직이면 미리보기와 다른 항목에
+  수정이 적용될 수 있던 문제를 고쳤습니다
+  ([#948](https://github.com/seolcu/hostveil/pull/948)).
+* **ui:** 영역을 일부만 점검했을 때 확인하지 못한 항목을 해결된 것으로 알리지
+  않습니다 ([#948](https://github.com/seolcu/hostveil/pull/948)).
+* **fix:** Compose 서비스의 `/` 마운트를 읽기 전용으로 바꿀 때 다른 마운트를
+  고쳐 `/`에 계속 쓸 수 있던 문제를 고쳤습니다
+  ([#949](https://github.com/seolcu/hostveil/pull/949)).
+* **core:** 서비스를 재시작하는 동안 수정을 중단하면 서비스가 멈춘 채로 남을 수
+  있던 문제를 고쳤습니다 ([#949](https://github.com/seolcu/hostveil/pull/949)).
+* **notify:** webhook 전송이 실패하면 오류 메시지에 토큰이 든 URL 전체가
+  나왔습니다. 이제 호스트 이름만 나옵니다. 로그에 이런 오류가 남아 있다면
+  토큰을 다시 발급하십시오 ([#949](https://github.com/seolcu/hostveil/pull/949)).
+* **check:** 뒤에 주석이 붙은 `PermitRootLogin yes`와 `-Htcp://0.0.0.0:2375`로 연
+  Docker API를 찾아냅니다 ([#950](https://github.com/seolcu/hostveil/pull/950)).
+* **check:** 방화벽 수정이 SSH 포트 포워딩이나 X11이 쓰는 포트를 열지 않습니다
+  ([#950](https://github.com/seolcu/hostveil/pull/950)).
+* **check:** 읽지 못한 파일과 디렉터리를 알려 주고, 해당 영역을 일부만 점검한
+  것으로 표시합니다. 그래서 root 권한 없이 스캔하면 이렇게 표시되는 영역이
+  늘어날 수 있습니다 ([#950](https://github.com/seolcu/hostveil/pull/950)).
+* **fix:** `agent.exec-unrestricted`의 두 번째 수정이 OpenClaw가 지원하지 않는
+  값을 쓰던 문제를 고쳤습니다. 이 수정을 적용했다면
+  `~/.openclaw/openclaw.json`의 `tools.exec.security`가 `ask`로 되어 있으니
+  `allowlist`나 `deny`로 바꾸십시오 ([#958](https://github.com/seolcu/hostveil/pull/958)).
+* **check:** OpenClaw의 새 설정인 `tools.exec.mode`도 점검합니다
+  ([#958](https://github.com/seolcu/hostveil/pull/958)).
+* **selfupdate:** README에 있던 `go install` 명령이 v1.3.0을 설치하고, 그렇게
+  설치한 Hostveil은 `hostveil update`를 실행해도 v1.3.0으로 돌아가던 문제를
+  고쳤습니다. 이제 둘 다 main 브랜치를 씁니다. 이 방법으로 설치했다면 다시
+  설치하십시오 ([#959](https://github.com/seolcu/hostveil/pull/959)).
+* **ui:** 롤백할 수 없는 수정을 적용한 뒤 롤백 명령을 안내하지 않습니다
+  ([#955](https://github.com/seolcu/hostveil/pull/955)).
+* **ui:** 인터페이스 문구, 발견 항목 설명, 웹사이트, 문서를 짧고 쉬운 영어와
+  한국어로 다시 쓰고, 프로그램의 동작과 다르던 설명을 바로잡았습니다
+  ([#951](https://github.com/seolcu/hostveil/pull/951),
+  [#952](https://github.com/seolcu/hostveil/pull/952),
+  [#953](https://github.com/seolcu/hostveil/pull/953),
+  [#958](https://github.com/seolcu/hostveil/pull/958)).
+
 ## [3.41.1](https://github.com/seolcu/hostveil/compare/v3.41.0...v3.41.1) (2026-12-20)
 
 ### 버그 수정

@@ -37,7 +37,7 @@ body:
     attributes:
       label: hostveil version
       description: Output of `hostveil version`.
-      placeholder: v3.39.2
+      placeholder: v4.0.0
     validations:
       required: true
   - type: input
