@@ -15,17 +15,12 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// newEngine is how every command obtains its engine. It is a variable so a
-// test can supply one wired to a fake runner and a temp state directory:
-// otherwise `fix` and `rollback`, the two commands that mutate the host,
-// could only be exercised by scanning the machine running the tests.
+// newEngine is how every command obtains its engine. It is a variable so a test
+// can supply one with a fake runner and a temp state directory instead of
+// scanning the machine running the tests.
 var newEngine = func() *core.Engine { return buildEngine() }
 
-// newEngineWithAI is the same seam for the three commands that offer the
-// advisory explainer. It exists so `explain` is reachable from a test the
-// way `fix` and `rollback` are; without it, explain built its engine
-// directly and could only be exercised by scanning the machine running the
-// tests.
+// newEngineWithAI is the same seam for the commands that offer the AI explainer.
 var newEngineWithAI = func(useAI bool) *core.Engine { return buildEngineWithAI(useAI) }
 
 func cmdFix(ctx context.Context, args []string) int {
@@ -59,12 +54,6 @@ func cmdFix(ctx context.Context, args []string) int {
 	}
 
 	if all {
-		// --all applies every Auto fix on the host, so there is no one
-		// finding to disambiguate and no alternative to pick: Auto fixes
-		// have exactly one action by definition. Both flags parsed into
-		// this set and were then silently dropped, which is the worst
-		// available answer: `fix --all --action 1` looked like it chose
-		// something. Say so instead.
 		if service != "" || action >= 0 {
 			fmt.Fprintln(os.Stderr, "hostveil: --service and --action apply to a single finding and cannot be combined with --all")
 			return 2
@@ -125,26 +114,18 @@ func cmdFix(ctx context.Context, args []string) int {
 	return 0
 }
 
-// fixAll previews and applies every safe (Auto) fix in one pass.
-// fixAll applies every fix the tool can apply unattended, and with --review
-// every fix it can apply at all.
-//
-// The two lists are printed separately and counted separately, because they
-// are different promises. An Auto fix is reversible, cannot cut off access to
-// the host, and has one correct answer. A Review fix is one Hostveil can
-// perform and will not perform for you: it may be an exec action with no
-// checkpoint, or it may have more than one defensible remediation, and
-// --review is where the operator says they have read that and accept it.
+// fixAll applies every Auto fix, and with --review the first alternative of every
+// Review fix as well. The two lists are printed and counted separately, because a
+// Review fix can cut off access or have no checkpoint, and --review is where the
+// operator accepts that.
 func fixAll(ctx context.Context, yes, review bool) int {
 	engine := newEngine()
 	report := engine.Scan(ctx, nil)
 
 	var auto, reviewed, individual []model.Finding
 	for _, f := range report.Findings {
-		// Fixed, not !Active: this is the batch's own question (has Hostveil
-		// already applied something here) and for a pending fix it has. It
-		// covers the Review branch below as well, which is why it is not
-		// IsAutoFixable.
+		// Fixed, not !Active: a pending fix is already applied, so neither branch
+		// below may apply it again.
 		if f.Fixed {
 			continue
 		}
@@ -160,9 +141,8 @@ func fixAll(ctx context.Context, yes, review bool) int {
 			}
 		}
 	}
-	// Printed whatever happens next, including when there is nothing to
-	// batch: an operator who ran --review and saw "nothing to fix" while
-	// these were standing would reasonably conclude there was no fix.
+	// Deferred so it prints even when there is nothing to batch; otherwise
+	// "nothing to fix" would hide that these fixes exist.
 	defer printIndividual(individual)
 	if len(auto)+len(reviewed) == 0 {
 		if review {
@@ -200,22 +180,14 @@ func fixAll(ctx context.Context, yes, review bool) int {
 		apply = engine.ApplyBatchWithReviewed
 	}
 	out := apply(ctx, batch)
-	// One sentence, rendered by the engine, so this and the other two
-	// interfaces cannot describe the same outcome differently. Only the
-	// per-failure detail and the rollback hint are the CLI's own: it has
-	// the room for the first and is the only place the second is a command
-	// you can type.
-	// The tick is a claim, so it is only made when nothing failed. A batch
-	// that applied nothing and failed three times used to print
-	// "✓ Applied 0 · failed 3" and exit 0, which is what a cron wrapper
-	// reads as a clean run on a host where every fix was refused.
+	// out.Message comes from the engine, so all three interfaces describe the
+	// outcome in the same words.
 	mark := "✓"
 	if out.Interrupted || len(out.Failed) > 0 {
 		mark = "✗"
 	}
 	fmt.Printf("\n%s %s\n", mark, out.Message)
-	// Sorted, because a map range reorders the failures between runs and the
-	// first thing anyone does with this output is diff two of them.
+	// Sorted, so the output of two runs can be diffed.
 	for _, id := range slices.Sorted(maps.Keys(out.Failed)) {
 		fmt.Printf("  ✗ %s: %s\n", id, out.Failed[id])
 	}
@@ -223,19 +195,14 @@ func fixAll(ctx context.Context, yes, review bool) int {
 		out.Failed["activate"] = "a recreate failed"
 	}
 	fmt.Println("Roll back any change with: hostveil history")
-	// The exit code is the CI contract, the same one `scan` documents: a
-	// non-zero status means the run did not do what it was asked to. A fix
-	// that failed is exactly that, and it was invisible to every unattended
-	// caller until now.
 	if out.Interrupted || len(out.Failed) > 0 {
 		return 1
 	}
 	return 0
 }
 
-// activate offers to recreate the services applied fixes are waiting on, and
-// recreates them on an interactive yes. It returns false only when a
-// recreate ran and failed.
+// activate offers to recreate the services applied fixes are waiting on. It
+// returns false only when a recreate ran and failed.
 func activate(ctx context.Context, engine *core.Engine, yes bool) bool {
 	plan := engine.PendingActivation()
 	if plan.Fixes == 0 {
@@ -243,8 +210,8 @@ func activate(ctx context.Context, engine *core.Engine, yes bool) bool {
 	}
 	fmt.Printf("\n%d of these fixes are in the compose files and wait for their containers to be recreated: %s.\n",
 		plan.Fixes, strings.Join(plan.Services, ", "))
-	// --yes answers the question about the edits. A restart is a separate
-	// outage, and an unattended caller has not been asked about it.
+	// --yes covers the edits. A restart is a separate outage that an unattended
+	// caller has not been asked about.
 	if yes || !promptYesNo("Recreate them now? Each restarts for a few seconds.") {
 		fmt.Println("Left as they are. Recreate them to put the fixes in force:")
 		for _, argv := range plan.Commands {
@@ -268,9 +235,8 @@ func activate(ctx context.Context, engine *core.Engine, yes bool) bool {
 	return len(res.Failed) == 0
 }
 
-// printIndividual lists the fixes no batch applies, with the command that
-// applies each one. They are offered, and the operator has to ask for them by
-// name, because each can break a service that set something intentionally.
+// printIndividual lists the fixes no batch applies, with the command that applies
+// each one. Each can break a service that set something intentionally.
 func printIndividual(fs []model.Finding) {
 	if len(fs) == 0 {
 		return
@@ -287,9 +253,8 @@ func printIndividual(fs []model.Finding) {
 }
 
 func findFinding(r model.Report, id, service string) (model.Finding, error) {
-	// Active, not !Fixed: this resolves which finding the operator named, and
-	// a fix that is written and waiting on a restart is still one they can ask
-	// about. The dashboard's lookup answers the same question the same way.
+	// Active, not !Fixed: a fix that is written and waiting on a restart can
+	// still be asked about.
 	var matches []model.Finding
 	for _, f := range r.Findings {
 		if !f.Active() || f.ID != id {
@@ -374,8 +339,8 @@ func printPreview(f model.Finding, p model.FixPreview, idx int) {
 		}
 		fmt.Println()
 	default:
-		// Never leave a confirmation prompt with nothing above it: an empty
-		// preview beside a live "apply?" reads as "this changes nothing".
+		// An empty preview above a confirmation prompt would read as "this
+		// changes nothing".
 		fmt.Printf("\n(no preview available for action type %q)\n\n", a.Type)
 	}
 }
@@ -414,18 +379,9 @@ func serviceSuffix(service string) string {
 	return " for service " + service
 }
 
-// stdin is the reader prompts consume, and it is package-level for two
-// reasons.
-//
-// The first is correctness. This used to build a fresh bufio.Scanner around
-// os.Stdin on every call, and a Scanner reads ahead into its own buffer, so
-// asking two questions in a row (choose an alternative, then confirm) could
-// read both answers into the first scanner and throw the second away with
-// it, leaving the confirmation to consume EOF and read as "no". One reader
-// for the process is what makes a sequence of prompts work.
-//
-// The second is that a command which cannot be given input cannot be tested,
-// and `hostveil fix` is the most destructive thing this binary does.
+// stdin is the source for prompts, and a variable so tests can script the
+// answers. All prompts share the one buffered reader in promptIn, because a
+// reader per prompt would read ahead and lose the next answer.
 var stdin io.Reader = os.Stdin
 
 var promptIn *bufio.Reader

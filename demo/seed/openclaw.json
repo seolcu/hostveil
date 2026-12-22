@@ -1,13 +1,11 @@
 // OpenClaw gateway config for the Hostveil demo.
 //
-// This file is JSON5: comments and trailing commas and all. OpenClaw
-// documents its config as JSON5 and users comment it heavily, so a config
-// that parses only as strict JSON would not exercise the checker's real input.
+// OpenClaw documents its config as JSON5, so this one has comments and trailing
+// commas.
 //
-// The gateway itself is set up sensibly (loopback, token auth, approvals,
-// sandbox), which is how most people get it after the first guide. The
-// settings below are the ones loosened later, each with the reason a
-// self-hoster gives, and each one `hostveil fix --all` puts back.
+// The gateway itself is set up sensibly. The settings below were loosened later,
+// each with the reason a self-hoster gives, and `hostveil fix --all` puts each
+// one back.
 {
   "gateway": {
     "bind": "loopback",
@@ -38,7 +36,6 @@
     },
   },
 
-  // A URL, to prove the JSON5 comment stripper does not mistake the "//"
-  // inside a string literal for the start of a comment.
+  // A URL, so that "//" inside a string literal is covered.
   "notes": "hardening guide: https://docs.openclaw.ai/gateway/security",
 }

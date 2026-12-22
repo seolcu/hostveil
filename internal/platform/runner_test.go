@@ -8,10 +8,6 @@ import (
 	"unicode/utf8"
 )
 
-// A failing command's stderr is what explains the failure ("permission
-// denied while trying to connect to the Docker daemon socket"). os/exec strands
-// it on the ExitError, leaving callers to report a bare "exit status 1", which
-// is what every UI would then show as the reason a domain failed.
 func TestRunSurfacesStderr(t *testing.T) {
 	_, err := DefaultRunner{}.Run(context.Background(), "sh", "-c", "echo 'permission denied' >&2; exit 1")
 	if err == nil {
@@ -25,9 +21,6 @@ func TestRunSurfacesStderr(t *testing.T) {
 	}
 }
 
-// Reasons built from these errors are rendered in every UI and persisted to
-// disk with the scan report, so a command that dumps a megabyte of stderr must
-// not drag all of it along.
 func TestRunTruncatesStderr(t *testing.T) {
 	_, err := DefaultRunner{}.Run(context.Background(), "sh", "-c", "head -c 5000 /dev/zero | tr '\\0' 'x' >&2; exit 1")
 	if err == nil {
@@ -38,8 +31,6 @@ func TestRunTruncatesStderr(t *testing.T) {
 	}
 }
 
-// Truncation is by rune, so a non-ASCII message never ends in a broken
-// sequence: these strings reach users' terminals.
 func TestCleanStderrTruncatesOnRuneBoundary(t *testing.T) {
 	got := cleanStderr([]byte(strings.Repeat("가", maxStderr*2)))
 	if !utf8.ValidString(got) {
@@ -47,8 +38,7 @@ func TestCleanStderrTruncatesOnRuneBoundary(t *testing.T) {
 	}
 }
 
-// Multi-line stderr collapses to one line: DomainResult.Reason is rendered
-// inline in list views that assume a single line.
+// Reason is rendered inline in list views.
 func TestCleanStderrCollapsesToOneLine(t *testing.T) {
 	got := cleanStderr([]byte("first line\nsecond line\n\n  third  \n"))
 	if want := "first line second line third"; got != want {
@@ -56,7 +46,6 @@ func TestCleanStderrCollapsesToOneLine(t *testing.T) {
 	}
 }
 
-// A command that succeeds, and one that fails silently, must be unchanged.
 func TestRunLeavesOtherErrorsAlone(t *testing.T) {
 	out, err := DefaultRunner{}.Run(context.Background(), "sh", "-c", "echo hello")
 	if err != nil {
@@ -73,10 +62,7 @@ func TestRunLeavesOtherErrorsAlone(t *testing.T) {
 	}
 }
 
-// A command with no deadline of its own must still be bounded. Nothing
-// Hostveil runs is a long question, and a wedged Docker daemon answering
-// never is the everyday failure, before this the scan simply hung, with no
-// way out but killing the process.
+// A wedged Docker daemon never answers.
 func TestRunBoundsACommandThatNeverReturns(t *testing.T) {
 	r := DefaultRunner{Timeout: 200 * time.Millisecond}
 	start := time.Now()
@@ -95,14 +81,11 @@ func TestRunBoundsACommandThatNeverReturns(t *testing.T) {
 	}
 }
 
-// The caller's own deadline wins. The CVE checker gives Trivy minutes on
-// purpose; a runner-imposed ceiling would kill every image scan.
+// The CVE checker gives Trivy minutes.
 func TestCallerDeadlineOverridesTheDefault(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
 
-	// A default far longer than the caller's: the caller's must be the one
-	// that fires.
 	r := DefaultRunner{Timeout: time.Hour}
 	start := time.Now()
 	if _, err := r.Run(ctx, "sleep", "30"); err == nil {
@@ -113,15 +96,11 @@ func TestCallerDeadlineOverridesTheDefault(t *testing.T) {
 	}
 }
 
-// A command that outlives its parent by holding the stdout pipe open: a
-// grandchild, which is how `docker compose` behaves: must not keep Wait
-// blocked after the process is killed. WaitDelay is what bounds that.
 func TestRunDoesNotWaitOnALingeringGrandchild(t *testing.T) {
 	r := DefaultRunner{Timeout: 200 * time.Millisecond}
 	done := make(chan struct{})
 	go func() {
-		// The child exits immediately; the grandchild keeps the inherited
-		// stdout open for far longer than the test may run.
+		// The grandchild keeps the inherited stdout open.
 		_, _ = r.Run(context.Background(), "sh", "-c", "sleep 30 & exit 0")
 		close(done)
 	}()
@@ -132,8 +111,6 @@ func TestRunDoesNotWaitOnALingeringGrandchild(t *testing.T) {
 	}
 }
 
-// Cancellation and timeout are different facts and must read differently: one
-// is the user's doing, the other is the host's.
 func TestCancelledCommandSaysSo(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() {
@@ -149,23 +126,8 @@ func TestCancelledCommandSaysSo(t *testing.T) {
 	}
 }
 
-// Every parser in internal/check that matches a word is
-// reading translated text unless the command is told not to translate. The
-// runner inherited the operator's environment, and `sudo` keeps LANG and LC_*
-// by default, so `hostveil scan` on a German or Japanese host asked apt in
-// German and then looked for English.
-//
-// The one that mattered: apt's `[upgradable from: %s]` is translated in
-// twenty-one locales, and countAptSecurityUpdates skips any line without that
-// exact English text. On such a host the pending-security-updates count came
-// out zero however many were waiting: a clean report on an unpatched machine.
-//
-// LC_ALL, and this is the part to remember: gettext
-// honours LANGUAGE over LANG, so setting LANG alone leaves a GNOME desktop's
-// `LANGUAGE=de:en` in charge. LANGUAGE is ignored when the locale is C, which
-// is why this one variable is enough: verified against real apt, where
-// `LANGUAGE=de LANG=de_DE.UTF-8 LC_ALL=C` prints "Listing..." and dropping the
-// LC_ALL prints "Auflistung…".
+// sudo passes the operator's locale through, and the parsers match English text.
+// LC_ALL, because gettext prefers LANGUAGE over LANG.
 func TestRunPinsTheLocaleSoParsersReadEnglish(t *testing.T) {
 	out, err := DefaultRunner{}.Run(context.Background(), "sh", "-c", "echo \"[$LC_ALL]\"")
 	if err != nil {
@@ -176,8 +138,7 @@ func TestRunPinsTheLocaleSoParsersReadEnglish(t *testing.T) {
 	}
 }
 
-// And the rest of the environment survives, because commands need PATH to be
-// found at all and DOCKER_HOST to reach a daemon that is not on this machine.
+// Commands need PATH, and DOCKER_HOST for a remote daemon.
 func TestRunKeepsTheRestOfTheEnvironment(t *testing.T) {
 	t.Setenv("HOSTVEIL_ENV_PROBE", "kept")
 	out, err := DefaultRunner{}.Run(context.Background(), "sh", "-c", "echo \"$HOSTVEIL_ENV_PROBE:${PATH:+has-path}\"")

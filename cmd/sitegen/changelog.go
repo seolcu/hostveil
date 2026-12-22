@@ -7,21 +7,9 @@ import (
 	"strings"
 )
 
-// The changelog page is generated from CHANGELOG.md and CHANGELOG.ko.md rather
-// than hand-written into content/, because a hand-written copy would be the
-// third place the same prose lives and the second place it can go stale.
-//
-// That is not a hypothetical here. #736 landed one release before this page
-// existed, and it was exactly this: the landing page and both READMEs quoted
-// figures that had drifted from the run they came off, because they were
-// copies with nothing holding them to the original. A changelog page typed out
-// by hand would be the same shape of mistake, one release later, about the
-// document whose whole job is to say what changed.
-//
-// So the source files are read at generation time. sitegen already resolves
-// its output directory against the working directory; these are read the same
-// way, which is why `go run ./cmd/sitegen` is documented as being run from the
-// repository root.
+// The changelog page is generated from CHANGELOG.md and CHANGELOG.ko.md, so it
+// cannot differ from them. They are read relative to the working directory, so
+// sitegen has to run from the repository root.
 
 // changelogFile is the source for one language's page.
 func changelogFile(lang string) string {
@@ -31,14 +19,9 @@ func changelogFile(lang string) string {
 	return "CHANGELOG.md"
 }
 
-// renderChangelog reads a changelog and returns the HTML for its release
-// entries: everything from the first version heading on.
-//
-// What comes before that heading is the file's own front matter: an H1 the
-// page already has in its own title, and a link to the other language that the
-// site's language switcher already provides. The page's introduction lives in
-// content/{en,ko}/docs/changelog.html with every other page's, because it is
-// site chrome and not changelog data.
+// renderChangelog reads a changelog and returns the HTML for its release entries:
+// everything from the first version heading on. The page's own title and
+// introduction are in content/{en,ko}/docs/changelog.html.
 func renderChangelog(lang string) (string, error) {
 	raw, err := os.ReadFile(changelogFile(lang))
 	if err != nil {
@@ -57,23 +40,16 @@ func renderChangelog(lang string) (string, error) {
 var (
 	// versionHeading matches "## [3.20.1](compare-url) (2026-08-15)".
 	versionHeading = regexp.MustCompile(`^## \[([^\]]+)\]\(([^)]+)\)(?:\s+\((.+)\))?\s*$`)
-	// mdLink, mdCode, mdBold and mdEm are the whole inline vocabulary the
-	// changelog uses. Underscores are absent: every one in the
-	// file is inside a code span (`sshd_config`, `HOSTVEIL_DEBUG`), and
-	// treating them as emphasis would eat identifiers.
+	// The rest of the inline syntax the changelog uses. Underscores are left out:
+	// they appear only inside identifiers in code spans.
 	mdLink = regexp.MustCompile(`\[([^\]]+)\]\(([^)]+)\)`)
 	mdBold = regexp.MustCompile(`\*\*([^*]+)\*\*`)
 	mdEm   = regexp.MustCompile(`\*([^*]+)\*`)
 )
 
 // unsupported are the Markdown constructs this converter does not implement.
-//
-// They are an error. A minimal converter is
-// the right trade for a file whose syntax this project controls (it keeps a
-// Markdown dependency out of a six-dependency module for the sake of one page)
-// but only if it says so when the file outgrows it. Rendering a table as a
-// row of pipes, or a fenced block as literal backticks, would publish a
-// mangled changelog and nothing would notice.
+// Using one is an error, because the page would otherwise be published with raw
+// Markdown on it.
 var unsupported = []struct {
 	pattern *regexp.Regexp
 	what    string
@@ -101,11 +77,9 @@ func checkChangelogSyntax(name, body string) error {
 	return nil
 }
 
-// changelogHTML converts the release-entry portion of a changelog.
-//
-// The block grammar is the whole of what the file uses: version headings,
-// section headings, and flat bullets whose continuation lines are indented two
-// spaces and whose paragraphs are separated by blank lines.
+// changelogHTML converts the release entries. The file uses version headings,
+// section headings, paragraphs, and flat bullets whose continuation lines are
+// indented two spaces.
 func changelogHTML(body string) string {
 	var b strings.Builder
 	var item []string // the current bullet's raw lines, continuations joined
@@ -162,18 +136,14 @@ func changelogHTML(body string) string {
 		case strings.HasPrefix(line, "  ") && len(item) > 0:
 			item = append(item, strings.TrimSpace(line))
 		case strings.TrimSpace(line) == "":
-			// A blank line ends a top-level paragraph, and inside a bullet it
-			// separates two of them and the bullet goes on; the entry
-			// continues on the next indented line.
+			// A blank line ends a top-level paragraph. Inside a bullet it
+			// separates two paragraphs of the same entry.
 			flushPara()
 			if len(item) > 0 {
 				item = append(item, "")
 			}
 		default:
-			// A top-level paragraph: the sentence or two under a version
-			// heading saying what the release is about. It arrives one wrapped
-			// line at a time and is joined back up, or every line of it
-			// becomes a paragraph of its own.
+			// A top-level paragraph arrives one wrapped line at a time.
 			closeList()
 			para = append(para, strings.TrimSpace(line))
 		}
@@ -182,9 +152,8 @@ func changelogHTML(body string) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// splitParagraphs joins a bullet's wrapped lines back into paragraphs. The
-// file wraps at 76 columns, so a paragraph arrives as several lines and a
-// blank entry marks the break between two.
+// splitParagraphs joins a bullet's wrapped lines back into paragraphs. An empty
+// entry marks the break between two.
 func splitParagraphs(lines []string) []string {
 	var out []string
 	var cur []string
@@ -205,13 +174,11 @@ func splitParagraphs(lines []string) []string {
 }
 
 // versionHTML renders a version heading, with an id so a release can be linked
-// to directly, which is the thing a changelog page is for that a file in the
-// repository is not.
+// to.
 func versionHTML(line string) string {
 	m := versionHeading.FindStringSubmatch(line)
 	if m == nil {
-		// Not the shape this file has used for thirty-one releases; render the
-		// text so the heading is not lost.
+		// Render an unexpected shape as text so the heading is not lost.
 		return fmt.Sprintf("          <h2>%s</h2>\n", inline(strings.TrimSpace(line[3:])))
 	}
 	version, compareURL, date := m[1], m[2], m[3]
@@ -225,13 +192,12 @@ func versionHTML(line string) string {
 	return b.String()
 }
 
-// inline renders the four inline constructs, escaping first so that anything
-// the changelog quotes: `/etc/systemd/system/<unit>.d/`, `.chip.c-<abbr>`:
-// reaches the page as text.
+// inline renders the four inline constructs. It escapes first, because the
+// changelog quotes text with angle brackets, such as `<unit>.d/`.
 func inline(s string) string {
 	s = escText(s)
-	// Code first, and its content is left alone afterwards: a path or a
-	// selector inside backticks must not have its asterisks read as emphasis.
+	// Code first, and its content is set aside, so an asterisk inside backticks
+	// is not read as emphasis.
 	var codes []string
 	s = replaceCode(s, func(inner string) string {
 		codes = append(codes, inner)
@@ -246,9 +212,7 @@ func inline(s string) string {
 	return s
 }
 
-// replaceCode walks backtick spans by hand, because the
-// changelog contains backticks inside prose about backticks and a greedy or
-// lazy pattern gets one of those two cases wrong.
+// replaceCode passes the content of each backtick span to fn.
 func replaceCode(s string, fn func(string) string) string {
 	var b strings.Builder
 	for {

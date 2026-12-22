@@ -1,18 +1,9 @@
 #!/usr/bin/env bash
-# Harden the host the way a careful operator would, without Hostveil, so the
-# harness has a control group.
+# Harden the host without Hostveil, so the harness has a control group: a score
+# that only responds to Hostveil's own fixes would measure nothing else.
 #
-# The seeded host answers "does the score move when Hostveil fixes things",
-# which a score could pass while measuring nothing but its own opinions. This
-# answers the harder question: does the score go up when the host is hardened
-# by *somebody else's* standard? A number that only responds to Hostveil's own
-# fixes is not a security score, it is a to-do list with a percentage on it.
-#
-# Every change below is traceable to the CIS Benchmarks or to Lynis's own
-# suggestions, and none of them was read off Hostveil's fix registry. The
-# overlap that results is part of the finding: two
-# independent standards agreeing about PermitRootLogin is what agreement
-# between standards looks like.
+# Every change below comes from the CIS Benchmarks or Lynis's suggestions, and
+# none was taken from Hostveil's fix registry.
 #
 # It edits the host in place and does not undo itself. Run it on something
 # disposable.
@@ -24,8 +15,7 @@ set -euo pipefail
 
 say() { printf '==> %s\n' "$*" >&2; }
 
-# CIS Debian 5.2 (SSH server configuration). A drop-in, which is how Debian's own package expects operators to layer
-# their settings.
+# CIS Debian 5.2 (SSH server configuration), as a drop-in.
 say "sshd: CIS 5.2 baseline"
 mkdir -p /etc/ssh/sshd_config.d
 cat > /etc/ssh/sshd_config.d/99-control-hardening.conf <<'EOF'
@@ -39,16 +29,13 @@ ClientAliveCountMax 0
 LoginGraceTime 60
 EOF
 
-# The seeded host carries a weak drop-in. Leaving it in place
-# would mean testing precedence: a later file wins, and
-# 00- sorts before 99-, so this one already loses to nothing. Remove it so the
-# control host is hardened.
+# The seeded weak drop-in sorts first, and sshd keeps the first value it reads
+# for each keyword, so it has to go.
 rm -f /etc/ssh/sshd_config.d/00-hostveil-demo.conf
 
-# CIS Debian 3.3 (network parameters) and 1.5 (kernel hardening). One
-# drop-in, named so it wins against everything the distribution ships, on
-# Ubuntu, /etc/sysctl.d/99-sysctl.conf is a symlink to /etc/sysctl.conf and
-# sorts last, so a lower number would silently lose.
+# CIS Debian 3.3 (network parameters) and 1.5 (kernel hardening). Ubuntu's
+# /etc/sysctl.d/99-sysctl.conf sorts late, so a drop-in with a lower number would
+# lose to it.
 say "sysctl: CIS 3.3/1.5 baseline"
 mkdir -p /etc/sysctl.d
 cat > /etc/sysctl.d/99-zz-control-hardening.conf <<'EOF'
@@ -80,31 +67,18 @@ chmod 644 /etc/passwd /etc/group 2>/dev/null || true
 chmod 640 /etc/shadow /etc/gshadow 2>/dev/null || true
 chown root:root /etc/passwd /etc/group 2>/dev/null || true
 
-# CIS Debian 5.4.2: no account other than root may have UID 0. The seeded
-# host has a second one.
+# CIS Debian 5.4.2: no account other than root may have UID 0.
 say "accounts: CIS 5.4.2"
-# -f, and the error is not swallowed. Both were wrong the first time this
-# script was ever run, and the second is what hid the first.
-#
-# userdel identifies "is this account in use" by *uid*, and a UID-0 twin
-# shares root's, so it finds pid 1 running as that uid and refuses with
-# "user breakglass is currently used by process 1". That is true of every host
-# there has ever been, which makes it a step that could never once have
-# succeeded. `2>/dev/null || true` meant the script said "removing UID 0
-# account breakglass", removed nothing, and exited 0; the control group was
-# silently missing its account-hygiene half, and Hostveil went on reporting
-# accounts.uid0 about a host this script claimed to have hardened.
-#
-# A control group that silently skips a step is worse than one that fails,
-# because the number it produces still looks like a measurement.
+# -f, because userdel looks for processes by uid, finds pid 1 running as root's,
+# and refuses a UID-0 twin. The error is not swallowed: a skipped step would
+# leave a control group that is not hardened.
 mapfile -t uid0 < <(awk -F: '$3 == 0 && $1 != "root" {print $1}' /etc/passwd)
 for u in "${uid0[@]}"; do
   say "  removing UID 0 account $u"
   userdel -f "$u"
 done
 
-# CIS Docker Benchmark 2.x and 5.x, applied to the daemon and to every
-# compose service, through the files the operator owns.
+# CIS Docker Benchmark 2.x and 5.x, for the daemon and every compose service.
 say "docker: CIS Docker Benchmark 2.x"
 if [ -d /etc/docker ]; then
   python3 - <<'PY'

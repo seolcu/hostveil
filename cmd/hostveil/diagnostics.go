@@ -17,13 +17,8 @@ import (
 	"github.com/seolcu/hostveil/internal/selfupdate"
 )
 
-// cmdDiagnostics never touches the network. It used to also offer to open
-// the bundle as a GitHub issue (`bugreport --send`), which meant Hostveil
-// itself decided when and how a report left the host; the network path was
-// removed because a self-hosted-server tool's own audience
-// is the one most likely to distrust that decision being made for them. What
-// is left is the part with no objection: collecting the pieces a human
-// would otherwise have to gather by hand before filing an issue.
+// cmdDiagnostics collects what a bug report needs and prints it. It never touches
+// the network; the operator decides whether to send the result.
 func cmdDiagnostics(_ context.Context, args []string) int {
 	fs := flag.NewFlagSet("diagnostics", flag.ContinueOnError)
 	var (
@@ -63,13 +58,10 @@ type diagnosticsOptions struct {
 	redact bool
 }
 
-// buildDiagnosticsReport assembles Hostveil's own identity, recent crash
-// records, the last saved scan's score and per-finding IDs/severities/domain
-// states (never the full description, remediation text, or
-// evidence a finding carries, which can quote the very config an operator is
-// asking for help with) and an optional HOSTVEIL_DEBUG trace the operator
-// already produced by hand. See --help's Environment section for that
-// workflow; this command only packages it.
+// buildDiagnosticsReport assembles Hostveil's version, recent crash records, the
+// last saved scan's score, domain states and finding IDs, and an optional command
+// trace. It leaves out finding descriptions and evidence, which can quote the
+// host's configuration.
 func buildDiagnosticsReport(opts diagnosticsOptions) (string, error) {
 	var b strings.Builder
 	fmt.Fprintln(&b, "# hostveil diagnostics")
@@ -92,9 +84,6 @@ func buildDiagnosticsReport(opts diagnosticsOptions) (string, error) {
 	writeScanSummary(&b)
 
 	if opts.trace != "" {
-		// A path the operator named on their own command line, pointed at a
-		// file they were already told to produce by hand: the same trust
-		// boundary as --output on every other subcommand.
 		data, err := os.ReadFile(opts.trace)
 		if err != nil {
 			return "", fmt.Errorf("reading --trace %s: %w", opts.trace, err)

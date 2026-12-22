@@ -9,17 +9,16 @@ import (
 	"testing"
 )
 
-// The helper promises one stable dashboard address. vagrant-libvirt can bind
-// only IPv6 when IPv4 8787 is occupied and still print a successful mapping,
-// while auto-correct can silently choose another port. Either leaves the URL
-// printed by run.sh pointing at the wrong process.
+// run.sh prints one fixed dashboard address. vagrant-libvirt can bind only IPv6
+// when IPv4 8787 is taken and still report success, and auto-correct picks
+// another port. Either way the printed URL reaches the wrong process.
 func TestDemoDashboardPortStaysTruthful(t *testing.T) {
-	vf := string(readRepoFile(t, filepath.Join("demo", "Vagrantfile")))
+	vf := readRepoFile(t, filepath.Join("demo", "Vagrantfile"))
 	if !strings.Contains(vf, `guest: 8787, host: 8787, auto_correct: false`) {
 		t.Fatal("demo/Vagrantfile must keep guest and host port 8787 fixed and disable silent auto-correction")
 	}
 
-	run := string(readRepoFile(t, filepath.Join("demo", "run.sh")))
+	run := readRepoFile(t, filepath.Join("demo", "run.sh"))
 	preflight := strings.Index(run, "    require_free_web_port\n")
 	up := strings.Index(run, "    vagrant up\n")
 	if preflight < 0 || up < 0 || preflight > up {
@@ -31,8 +30,7 @@ func TestDemoDashboardPortStaysTruthful(t *testing.T) {
 	}
 }
 
-// Every demo script must at least parse. homelab has no .sh suffix, so a
-// find for *.sh would skip it.
+// homelab has no .sh suffix, so a search for *.sh would skip it.
 func TestDemoHelperIsValidShell(t *testing.T) {
 	for _, name := range []string{"run.sh", "provision.sh", "homelab"} {
 		path := filepath.Join(repoRoot(t), "demo", name)
@@ -42,9 +40,8 @@ func TestDemoHelperIsValidShell(t *testing.T) {
 	}
 }
 
-// provision.sh installs the Go toolchain the VM builds Hostveil with. One
-// older than go.mod's directive makes that build download another toolchain,
-// which fails at a booth with no internet.
+// A Go older than go.mod's directive makes the VM's build download another
+// toolchain, which fails without internet.
 func TestDemoProvisionsTheGoThatGoModAsksFor(t *testing.T) {
 	mod := regexp.MustCompile(`(?m)^go (\S+)$`).FindStringSubmatch(readRepoFile(t, "go.mod"))
 	prov := regexp.MustCompile(`(?m)^GO_VERSION=(\S+)$`).FindStringSubmatch(

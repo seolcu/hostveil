@@ -14,28 +14,19 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The checks page's Fix column and the counts beside it used to be typed by
-// hand and checked by tests, so every fix registered meant editing ten places
-// in step: two tables, eight counts, two bar widths, two README sentences.
-// The tests caught every miss and fixed none of them. Everything here is
-// computed from the registry instead, and `go run ./cmd/sitegen` writes it
-// into the source pages and the READMEs as well as the site, so the files a
-// reader and the tests both read say what the registry says.
+// The Fix column and the counts beside it are computed from the fix registry, and
+// written into the source pages and the READMEs as well as the site.
 
-// dependsOnFinding names the fixes whose kind the registry cannot settle from
-// a representative finding, and what the table shows for them.
-// agent.exec-unrestricted reads its safe values out of the finding: Review
-// when tools.exec.security tripped, which offers two, and Auto when only
-// tools.exec.ask did. The table describes the first, the case with a choice.
+// dependsOnFinding names the fixes whose kind depends on the finding, and what
+// the table shows for them. agent.exec-unrestricted is Review when
+// tools.exec.security tripped, which has two safe values, and Auto when only
+// tools.exec.ask did. The table describes the first.
 var dependsOnFinding = map[string]model.RemediationKind{
 	"agent.exec-unrestricted": model.RemediationReview,
 }
 
-// shownKind is the remediation a user is shown for id, as far as the
-// registry can say without a host. The registry reports the kind classify
-// settles on (fix.checkerDeclaresReview floors the fixes whose checker always
-// asks for Review), so this is EffectiveKind, or Manual where nothing is
-// registered.
+// shownKind is the remediation a user is shown for id, as far as the registry can
+// say without a host.
 func shownKind(r *fix.Registry, id string) model.RemediationKind {
 	if k, ok := dependsOnFinding[id]; ok {
 		return k
@@ -84,20 +75,16 @@ var (
 	barFill     = regexp.MustCompile(`(ledger-bar-fill (signal|warning|muted)" style="--pct:)[0-9]+(%")`)
 )
 
-// syncChecks rewrites the checks page's Fix column and every findings count
-// on it from the registry, and returns how the findings resolve.
-//
-// An Unavailable cell is left as written: the registry has no fix for it
-// either way, and Unavailable (no fix exists anywhere yet) is a
-// fact about the finding the registry does not record.
+// syncChecks rewrites the checks page's Fix column and every findings count on it
+// from the registry, and returns how the findings resolve. An Unavailable cell is
+// left as written, because the registry cannot tell it from Manual.
 func syncChecks(frag, lang string, r *fix.Registry) (string, tally, error) {
-	labels := kindLabels[lang]
 	var t tally
 	frag = fixCell.ReplaceAllStringFunc(frag, func(m string) string {
 		sub := fixCell.FindStringSubmatch(m)
 		id, cell := sub[2], sub[3]
 		t.total++
-		if cell == labels[model.RemediationUnavailable] {
+		if cell == kindLabels[model.RemediationUnavailable] {
 			t.other++
 			return m
 		}
@@ -110,7 +97,7 @@ func syncChecks(frag, lang string, r *fix.Registry) (string, tally, error) {
 		default:
 			t.other++
 		}
-		return sub[1] + labels[k] + sub[4]
+		return sub[1] + kindLabels[k] + sub[4]
 	})
 	if t.total == 0 {
 		return "", t, fmt.Errorf("checks page (%s): no finding rows found; the table markup changed", lang)
@@ -133,8 +120,7 @@ func syncChecks(frag, lang string, r *fix.Registry) (string, tally, error) {
 }
 
 // readmeCounts is the sentence each README makes about the counts, with the
-// figures in order: total, fixable, auto, review. internal/docs holds the
-// READMEs to the same wording independently.
+// figures in order: total, fixable, auto, review.
 var readmeCounts = map[string]struct{ file, sentence string }{
 	"en": {"README.md", "Hostveil can report %d findings across those domains. %d of them carry a\nfix: Hostveil applies %d unattended and %d only after you have read the diff."},
 	"ko": {"README.ko.md", "Hostveil은 이 영역들에서 발견 항목 %d개를 보고할 수 있습니다. 그중 %d개에\n수정이 붙어 있습니다. %d개는 무인으로 적용하고, %d개는 차이를 읽은 뒤에만\n적용합니다."},
@@ -146,17 +132,14 @@ const (
 )
 
 // syncSources writes the computed Fix column and counts back into the source
-// pages and the READMEs, when sitegen is run from the repository root. It is
-// what makes one `go run ./cmd/sitegen` the whole job after registering a
-// fix: the embedded copy this run renders from is synced in memory by the same
-// function, so the site is right on this run and the sources are right for the
-// next.
+// pages and the READMEs. The site itself is rendered from the embedded copy,
+// which fragment syncs in memory.
 func syncSources(r *fix.Registry) error {
 	for _, lang := range []string{"en", "ko"} {
 		page := filepath.Join("cmd", "sitegen", "content", lang, "docs", "checks.html")
 		b, err := os.ReadFile(page) //nolint:gosec // G304: a fixed path in this repository
 		if os.IsNotExist(err) {
-			continue // not run from the repository root; the site is still synced in memory
+			continue // not run from the repository root
 		}
 		if err != nil {
 			return err

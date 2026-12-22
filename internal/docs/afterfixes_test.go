@@ -8,31 +8,8 @@ import (
 	"testing"
 )
 
-// The score and the headroom are two numbers about one host, and three
-// interfaces draw them. Each owns its own formatting (a terminal cell, a
-// lipgloss style, a DOM node) so there is nothing a compiler can hold them
-// to. What has to agree is not the formatting but the two refusals:
-//
-//   - nothing where the figure equals the score, because an arrow pointing at
-//     the number it starts from says the fixes are worth nothing, and on a
-//     well-kept host that is most rows;
-//   - nothing where the axis is N/A, because a number beside a domain the scan
-//     never looked at is a claim about a domain it never looked at.
-//
-// This is the same shape of check as the Degraded flag's: a rule that lives in
-// prose until one renderer forgets it. It reads the sources, because two of the three cannot be rendered here: the dashboard
-// is JavaScript and SARIF is a machine format with its own answer.
-// The Go renderers all call model.ScoreAxis.Headroom and
-// model.ScoreAxis.ValueText now, so the compiler holds them together and
-// there is nothing here to check. The dashboard is the one copy that cannot
-// call either (it is JavaScript reading /api/result) so it is the one this
-// reads.
-//
-// That is why it shrank. This file used to grep four sources for
-// the same guard, which is a test that fails when somebody rewrites a
-// condition into an equivalent one and passes when they get the logic wrong
-// in the same words. One irreducible copy is worth grepping for; four are a
-// sign the rule is in the wrong place.
+// The Go interfaces get these rules from model.ScoreAxis (Headroom, ValueText).
+// The dashboard is JavaScript and keeps its own copy, so this reads it.
 var dashboardRules = map[string]string{
 	"the headroom is hidden when it would say nothing": `applicable === false || typeof after !== "number" || after <= score`,
 	"a degraded axis keeps its marker":                 "`${ax.score}~`",
@@ -48,17 +25,13 @@ func TestTheDashboardKeepsTheRulesItCannotCallIntoGoFor(t *testing.T) {
 	for what, want := range dashboardRules {
 		if !strings.Contains(src, want) {
 			t.Errorf("app.js no longer states that %s (looked for %s).\n"+
-				"The Go interfaces get this from model.ScoreAxis; this file is the copy "+
-				"that cannot, so it is the copy that has to be read.", what, want)
+				"The Go interfaces get this from model.ScoreAxis; app.js keeps its own copy.", what, want)
 		}
 	}
 }
 
-// SARIF is the exception, and it is worth pinning as one so no one
-// "fixes" it into agreeing with the three UIs. A property bag is read by a
-// machine that can compare two numbers itself, and a key that appears only
-// sometimes is harder to consume than one that is occasionally equal to its
-// neighbour.
+// SARIF is read by machines, which can compare the two numbers themselves, so it
+// always carries the key even where the interfaces hide the figure.
 func TestSARIFPublishesAfterFixesUnconditionally(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(repoRoot(t), "internal", "clirender", "sarif.go"))
 	if err != nil {
@@ -70,7 +43,6 @@ func TestSARIFPublishesAfterFixesUnconditionally(t *testing.T) {
 			t.Errorf("SARIF no longer carries %s", want)
 		}
 	}
-	// And it must not have grown a condition around them.
 	if regexp.MustCompile(`if[^\n]*AfterFixes[^\n]*\{`).MatchString(src) {
 		t.Error("SARIF now emits the after-fixes figure conditionally; a property bag should not hide a key")
 	}

@@ -1,14 +1,10 @@
-// Intentionally insecure OpenClaw gateway config for the Hostveil demo.
+// Insecure OpenClaw gateway config.
 //
-// This file is JSON5: comments and trailing commas and all.
-// OpenClaw documents its config as JSON5 and users comment it heavily, so a
-// config that parses ONLY as strict JSON would not exercise the checker's
-// real input. If Hostveil ever regresses to a strict-JSON parse, the agent
-// domain reports Degraded here and the demo shows it.
+// OpenClaw documents its config as JSON5, so this one has comments and trailing
+// commas. If Hostveil parsed it as strict JSON, the agent domain would report
+// Degraded.
 //
-// Every setting below is one a real self-hoster plausibly sets while trying
-// to make the thing work, with a comment explaining the reasoning that leads
-// there. None of it looks reckless in isolation.
+// Each comment below is the reason a self-hoster gives for the setting.
 {
   "gateway": {
     // "so I can reach it from the tablet in the kitchen"
@@ -43,7 +39,6 @@
     },
   },
 
-  // A URL, to prove the JSON5 comment stripper does not mistake the "//"
-  // inside a string literal for the start of a comment.
+  // A URL, so that "//" inside a string literal is covered.
   "notes": "hardening guide: https://docs.openclaw.ai/gateway/security",
 }

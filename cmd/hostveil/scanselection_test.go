@@ -56,9 +56,6 @@ func TestScanSelectionZeroValueIsAFullScan(t *testing.T) {
 	}
 }
 
-// --skip is "a full scan minus these", and a full scan leaves out the opt-in
-// domains --with did not name. Selecting them anyway would make
-// `scan --skip cve` the one way to get the forensic findings without asking.
 func TestScanSelectionSkipLeavesOptInOutUnlessNamed(t *testing.T) {
 	t.Cleanup(func() { withDomains = nil })
 	withDomains = nil

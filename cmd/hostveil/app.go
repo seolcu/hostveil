@@ -29,9 +29,8 @@ import (
 	"github.com/seolcu/hostveil/internal/resultcache"
 )
 
-// buildEngine constructs the shared engine with every checker and the
-// default fix registry. All subcommands go through this one engine, so
-// scan, fix, and rollback share exactly one implementation.
+// buildEngine constructs the engine every subcommand goes through, with every
+// checker and the default fix registry.
 func buildEngine() *core.Engine { return buildEngineWithAI(false) }
 
 // buildEngineWithAI is buildEngine with the optional, advisory-only local
@@ -50,14 +49,10 @@ func buildEngineWithAI(useAI bool) *core.Engine {
 	return core.New(cfg)
 }
 
-// buildRegistry lists every checker, in scan order.
-//
-// This order matters: Registry.Run writes its results by registry
-// index, so this is what orders Report.Domains and therefore the CLI's
-// per-domain status block. It is the third copy of the domain order: the
-// other two, AllSources and the scoring axes, were merged into one table
-// in internal/model and can no longer disagree with each other.
-// TestCheckerRegistrationMatchesSourceOrder holds this one to that table.
+// buildRegistry lists every checker. Registry.Run writes its results by registry
+// index, so this order is the order of Report.Domains and of the CLI's per-domain
+// status block. It must match model.AllSources
+// (TestCheckerRegistrationMatchesSourceOrder).
 func buildRegistry() *check.Registry {
 	return check.NewRegistry(
 		composecheck.New(),
@@ -80,18 +75,9 @@ func buildRegistry() *check.Registry {
 	)
 }
 
-// debugRunner returns the command runner the engine should use: the plain
-// one, or a tracing wrapper when HOSTVEIL_DEBUG is set.
-//
-// An environment variable, because it has to work for
-// every command without threading a flag through six of them, and because
-// the thing you tell someone in a bug report is one line they can paste:
-//
-//	HOSTVEIL_DEBUG=1 hostveil scan
-//
-// The trace goes to stderr, so `--json` and every redirect produce exactly
-// the bytes they did before. Returning nil leaves core.New to pick its own
-// default, which keeps the untraced path identical to what it was.
+// debugRunner returns a tracing runner when HOSTVEIL_DEBUG is set, and nil
+// otherwise, which leaves core.New to pick its default. The trace goes to stderr
+// so `--json` and redirected output are unchanged.
 func debugRunner() platform.CommandRunner {
 	if os.Getenv("HOSTVEIL_DEBUG") == "" {
 		return nil

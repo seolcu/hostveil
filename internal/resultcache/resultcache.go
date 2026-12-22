@@ -1,10 +1,6 @@
 // Package resultcache stores scan results that are expensive to compute, in
-// Hostveil's own state directory, keyed by a digest the caller derives from
-// everything the result depends on.
-//
-// It lives outside internal/check because checkers are read-only: a checker
-// is handed a Dir and calls Get and Put, and the writes happen here, in
-// Hostveil's directory, never on the host being scanned
+// Hostveil's own state directory, keyed by a digest of everything the result
+// depends on. It is outside internal/check because checkers are read-only
 // (internal/docs/readonly_test.go).
 package resultcache
 
@@ -32,8 +28,8 @@ func New(path string, keep int, maxBytes int64) *Dir {
 	return &Dir{path: path, keep: keep, maxBytes: maxBytes}
 }
 
-// validKey accepts the hex digests callers use as keys, which keeps a key
-// from naming a path outside the directory.
+// validKey accepts only hex digests, so a key cannot name a path outside the
+// directory.
 func validKey(key string) bool {
 	if len(key) < 16 || len(key) > 128 {
 		return false
@@ -44,8 +40,8 @@ func validKey(key string) bool {
 
 func (d *Dir) file(key string) string { return filepath.Join(d.path, key+".json") }
 
-// Get returns the entry stored under key. A hit refreshes the entry's
-// modification time, which is what Prune orders by.
+// Get returns the entry stored under key and refreshes its modification time,
+// which Prune orders by.
 func (d *Dir) Get(key string) ([]byte, bool) {
 	if d == nil || !validKey(key) {
 		return nil, false
@@ -60,8 +56,8 @@ func (d *Dir) Get(key string) ([]byte, bool) {
 	return data, true
 }
 
-// Put stores data under key. Errors are dropped: an entry that cannot be
-// written costs the next scan time and nothing else.
+// Put stores data under key. Errors are dropped, because they only cost the next
+// scan time.
 func (d *Dir) Put(key string, data []byte) {
 	if d == nil || !validKey(key) {
 		return

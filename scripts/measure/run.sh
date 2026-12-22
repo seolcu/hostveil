@@ -1,48 +1,23 @@
 #!/usr/bin/env bash
-# Measure what Hostveil changes, using instruments that are not
-# hostveil.
-#
-# The end-to-end test already proves the score goes up after `fix --all`. That
-# is Hostveil marking its own homework: the same code decides what a finding
-# is, what fixing it means, and what the number should be afterwards. It can
-# be wholly self-consistent and wholly wrong.
-#
-# So this runs auditors that have never heard of Hostveil (Lynis, the CIS
-# Docker Benchmark, a TCP connect scan from off the host, and the kernel's own
-# list of listening sockets) and reports what each of them saw. Including
-# where they did not move, because a fix that improves Hostveil's own score
-# and nothing else is exactly what this exists to catch.
-#
-# Five phases: before the fixes, after them, after the services have been
-# restarted into them, after every reversible Review fix has been accepted as
-# well, and after every one has been rolled back.
-#
-# It measures the host it runs on, the way Hostveil does. Point it at a host
-# you are willing to have edited: it applies every Auto fix and then rolls
-# them all back.
+# Measure what Hostveil changes, with instruments that are not Hostveil: Lynis,
+# the CIS Docker Benchmark, a TCP connect scan from off the host, and the
+# kernel's list of listening sockets.
 #
 #   scripts/measure/run.sh [-c] [-p profile] [output.json]
 #
-# -C measures the control group instead: the same instruments, before and
-# after control.sh hardens the host from the CIS Benchmarks *without*
-# hostveil. It answers the question the run above cannot: does the score go
-# up when the host is hardened by somebody else's standard? A number that only
-# responds to Hostveil's own fixes is not a security score, it is a to-do list
-# with a percentage on it. No fix, no rollback, and the profile defaults to
+# Five phases: before the fixes, after them, after the services have been
+# restarted into them, after every Review fix has been accepted as well, and
+# after every one has been rolled back. It applies fixes to the host it runs on,
+# so point it at a disposable one. Requires root.
+#
+# -C measures the control group instead: before and after control.sh hardens the
+# host without Hostveil. No fix, no rollback, and the profile defaults to
 # "control".
 #
-# Requires root. Lynis and docker-bench-security are optional: a missing one
-# is recorded as absent.
+# -c exits non-zero when a claim check.py tests does not hold.
 #
-# -c exits non-zero when either of Hostveil's two promises breaks. Nothing
-# else here is asserted, because everything else is an observation: an
-# instrument moves for reasons that have nothing to do with a diff (a Lynis
-# release, a new distribution default) and a check that turns red for those
-# is a check somebody turns off.
-#
-# The order below is the whole design. Rollback fidelity is judged against
-# hashes taken *before* the fixes ran, on paths Hostveil's own scan named, so
-# "restored" means the filesystem came back.
+# A missing Lynis or docker-bench-security is recorded as absent. Rollback is
+# judged against hashes taken before the fixes ran.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -57,10 +32,8 @@ while getopts ":cCp:" opt; do
     *) echo "usage: $0 [-c] [-C] [-p profile] [output.json]" >&2; exit 2 ;;
   esac
 done
-# The default names the experiment, because that is what
-# distinguishes the two runs in docs/measurements/ and what the docs tests
-# select on: the published pages describe the seeded run, and a control run
-# that landed under the same profile would be read as the newest of them.
+# The docs tests select the published run by profile, so a control run must not
+# land under "seeded".
 if [ -z "$PROFILE" ]; then
   if [ "$CONTROL" = 1 ]; then PROFILE=control; else PROFILE=seeded; fi
 fi
@@ -74,7 +47,6 @@ fi
 [ "$(id -u)" = 0 ] || { echo "measure: needs root; it reads /etc/shadow and edits system files" >&2; exit 1; }
 command -v hostveil >/dev/null || { echo "measure: hostveil is not on PATH" >&2; exit 1; }
 
-# Hostveil is already root here, so the re-exec would only add a prompt.
 export HOSTVEIL_NO_SUDO=1
 
 WORK=$(mktemp -d /tmp/hostveil-measure-XXXXXX)
@@ -93,10 +65,9 @@ instrument() {
   fi
 }
 
-# Each phase runs every instrument and lands one file apiece. A failing
-# instrument records its failure in place: a
-# missing number and a number that did not move are different results, and
-# the report must never let one read as the other.
+# Each phase runs every instrument and writes one file apiece. A failing
+# instrument records its failure in place, because a missing number and one that
+# did not move are different results.
 measure_all() {
   local phase=$1
   for i in hostveil lynis dockerbench extscan listeners; do
@@ -105,21 +76,12 @@ measure_all() {
   done
 }
 
-# Every Auto fix is a file edit, which is what makes it reversible, and
-# means none of it is in force until whatever reads that file reads it again.
-# A running container keeps the port mapping it was created with, and sshd
-# keeps serving from the config it already loaded.
-#
-# So the harness measures twice: once with the files changed and the host
-# untouched, and once after the services have been restarted into them.
-# Without the second, an instrument reading the running system reports that
-# nothing happened, which is true and reads as though the fixes did nothing.
-# Without the first, the report would silently credit Hostveil with a restart
-# it does not perform and does not offer as an Auto fix.
+# An Auto fix is a file edit, and is not in force until whatever reads that file
+# reads it again. So the harness measures twice: with the files changed, and
+# after the services have been restarted.
 restart_services() {
-  # AUTO sysctl fixes intentionally persist reversible drop-ins without
-  # mutating the running kernel. This phase is the explicit activation step
-  # that the report labels as restarted/applied, analogous to reloading sshd.
+  # Auto sysctl fixes write a drop-in and leave the running kernel alone, so this
+  # applies them.
   sysctl --system >/dev/null 2>&1 || say "  sysctl --system could not apply every persisted value"
   while IFS= read -r f; do
     [ -n "$f" ] || continue
@@ -140,8 +102,7 @@ for f in r.get("findings") or []:
             if v.endswith((".yml", ".yaml")) and v.startswith("/") and v not in seen:
                 seen.add(v)
                 print(v)' || true)
-  # sshd reloads its configuration without dropping established sessions,
-  # which is the only reason this is safe to do to a host you are on.
+  # A reload keeps established sessions, including the one running this.
   systemctl reload ssh >/dev/null 2>&1 ||
     systemctl reload sshd >/dev/null 2>&1 ||
     say "  no systemd ssh unit to reload"
@@ -159,18 +120,12 @@ say "$(wc -l < "$WORK/paths.before" | tr -d ' ') paths watched"
 say "BEFORE"
 measure_all before
 
-# The control group. Everything below this branch is about Hostveil applying
-# fixes and undoing them, and a control run does none of it: the goal is to
-# harden the host by somebody else's standard and ask whether Hostveil's score
-# notices. There is nothing to roll back because Hostveil changed nothing, and
-# control.sh does not undo itself, which is why it says to run it on
-# something disposable.
+# The control group applies no fixes, so there is nothing to roll back.
 if [ "$CONTROL" = 1 ]; then
   say "hardening the host from the CIS Benchmarks, without hostveil"
   "$HERE/control.sh" >&2
 
-  # Same reload the fixed path gets, for the same reason: control.sh writes an
-  # sshd drop-in, and sshd keeps serving from the config it already loaded.
+  # sshd keeps serving from the config it already loaded.
   restart_services
 
   say "CONTROLLED"
@@ -198,28 +153,12 @@ restart_services
 say "RESTARTED"
 measure_all restarted
 
-# Everything above measures `fix --all`, which applies Auto fixes only:
-# the unattended path, and the most conservative thing Hostveil
-# does. It is not the path an operator takes. They read a Review fix, decide,
-# and accept it, and the fixes that need that decision are the ones that
-# change the most: every SSH hardening option, because a bad sshd_config can
-# lock the operator out, and Hostveil will not do that unattended.
+# `fix --all` applies Auto fixes only. This phase runs `fix --all --review`, the
+# command an operator would run, for the fixes that need a decision, such as the
+# SSH ones that could lock the operator out.
 #
-# So there is a fifth phase for the reviewed path, and it runs the command a
-# user would run: `fix --all --review`. A
-# harness that drives the tool differently from the way it ships measures
-# something no user will experience.
-#
-# It then counts how many of those fixes left a checkpoint, because that (not
-# a word in a preview) is what "reversible" means here: an exec fix writes
-# none, so the rollback phase below cannot put it back, and the report has to
-# say how many of those there were.
-#
-# Counted, and counted from the checkpoint log. The first version of this read the preview and
-# grepped it for "These commands will run:", which is the *TUI's* wording;
-# the CLI says "The following commands will run:", so it matched nothing and
-# skipped nothing while reporting that it had. A harness that tells you what
-# it skipped, wrongly, is worse than one that does not skip.
+# An exec fix writes no checkpoint, so the rollback phase cannot undo it.
+# Counting the checkpoints tells the report how many of those there were.
 checkpoint_count() { hostveil history 2>/dev/null | grep -cE 'rollback [0-9]{8}-' || true; }
 
 apply_reviewed() {
@@ -243,8 +182,8 @@ restart_services
 say "REVIEWED"
 measure_all reviewed
 
-# The union, because a fix may create a file that was not there to be listed
-# before, and may clear a finding whose file therefore stops being named.
+# The union, because a fix may create a file, or clear a finding whose file is
+# then no longer named.
 say "hashing what the fixes left"
 rb candidates > "$WORK/paths.after"
 sort -u "$WORK/paths.before" "$WORK/paths.after" > "$WORK/paths.union"
@@ -254,9 +193,7 @@ say "rolling every checkpoint back"
 rb undo > "$WORK/undone"
 rb hash < "$WORK/paths.union" > "$WORK/hash.restored"
 
-# The rollback restored the files; the services are still running the fixed
-# configuration until they are restarted out of it too. Without this the
-# restored phase would measure a host that is half rolled back.
+# The files are restored, but the services still run the fixed configuration.
 say "restarting the services back out of it"
 restart_services
 

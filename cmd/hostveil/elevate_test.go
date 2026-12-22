@@ -26,18 +26,8 @@ func TestNeedsRoot(t *testing.T) {
 	}
 }
 
-// The guard this replaced could not fire. It passed HOSTVEIL_ELEVATED=1 to the
-// child through syscall.Exec's environment, and sudo's env_reset (the default
-// everywhere) drops any variable env_keep does not name. Confirmed on Debian
-// 13: the child sees it empty.
-//
-// So the scenario its own comment named, sudo running without yielding root,
-// was an unbounded chain of sudo invocations. It should be one attempt and a
-// graceful fall back to an unprivileged scan.
 func TestAlreadyElevatedFiresOnWhatSudoActuallySets(t *testing.T) {
-	// SUDO_USER is set by sudo in the target environment, and (verified on a
-	// real sudo) it is set even when the target is not root, which is the
-	// case the guard exists for.
+	// sudo sets SUDO_USER even when the target account is not root.
 	t.Setenv("HOSTVEIL_ELEVATED", "")
 	t.Setenv("SUDO_USER", "operator")
 	if !alreadyElevated() {
@@ -53,8 +43,6 @@ func TestAlreadyElevatedStillHonoursTheDocumentedVariable(t *testing.T) {
 	}
 }
 
-// And an ordinary unprivileged shell must still elevate, or the fix would have
-// turned auto-elevation off for everybody.
 func TestAnOrdinaryShellIsNotAlreadyElevated(t *testing.T) {
 	t.Setenv("HOSTVEIL_ELEVATED", "")
 	t.Setenv("SUDO_USER", "")

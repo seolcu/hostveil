@@ -8,8 +8,6 @@ import (
 	"time"
 )
 
-// The first signal cancels the run's context, which is what stops the docker
-// and trivy processes a scan has going.
 func TestFirstSignalCancelsTheRun(t *testing.T) {
 	ctx, stop := notifyContext(context.Background())
 	defer stop()
@@ -24,13 +22,9 @@ func TestFirstSignalCancelsTheRun(t *testing.T) {
 	}
 }
 
-// stop() must unregister the handler, or a test binary that calls
-// notifyContext leaves SIGTERM diverted for whatever runs after it.
-//
-// The escalation half (a second signal exiting with 130) is
-// not tested here: it calls os.Exit, which would take the test binary with
-// it. What is testable is that the handler stops handling once stop returns,
-// so the escalation goroutine is not left holding the process's signals.
+// stop() must unregister the handler, or SIGTERM stays diverted for whatever runs
+// next. The second signal's exit is not tested, because os.Exit would end the
+// test binary.
 func TestStopRestoresDefaultSignalHandling(t *testing.T) {
 	ctx, stop := notifyContext(context.Background())
 	stop()

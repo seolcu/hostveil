@@ -9,25 +9,13 @@ import (
 	"time"
 )
 
-// TraceRunner wraps a CommandRunner and writes a line per command to w.
-//
-// It exists because Hostveil had no way at all to answer the commonest
-// support question there is: "it says my firewall is inactive, but it
-// isn't." Every claim the tool makes about a host comes from a command run
-// through this interface, so a log of what was run and what came back is
-// the whole diagnosis, and without it the only evidence was a domain's
-// Reason string, which collapses stderr to one line and truncates it to 200
-// runes.
-//
-// What it does not record is stdout. `docker inspect` alone
-// reaches megabytes, and the output frequently contains environment
-// variables: a trace an operator pastes into a bug report must not be a
-// credential leak. The command, how long it took, and whether it failed are
-// what identify the problem; the parse of a successful command is a
-// different kind of bug.
+// TraceRunner wraps a CommandRunner and writes a line per command to w: the
+// command, its duration and whether it failed. It leaves out stdout, which often
+// contains environment variables, because operators paste traces into bug
+// reports.
 type TraceRunner struct {
 	inner CommandRunner
-	mu    sync.Mutex // one whole line at a time; checkers run concurrently
+	mu    sync.Mutex // checkers run concurrently
 	w     io.Writer
 }
 
@@ -44,10 +32,8 @@ func (t *TraceRunner) Run(ctx context.Context, name string, args ...string) ([]b
 	return out, err
 }
 
-// LookPath resolves a binary and logs whether it was found. This is half of
-// every "checker skipped my domain" report: Available gates on it, and a
-// binary in /usr/sbin that is not on a non-login PATH looks exactly like a
-// binary that is not installed.
+// LookPath resolves a binary and logs whether it was found. A checker's Available
+// gates on this.
 func (t *TraceRunner) LookPath(name string) (string, error) {
 	path, err := t.inner.LookPath(name)
 	if err != nil {
@@ -71,9 +57,7 @@ func outcome(err error, n int) string {
 	return fmt.Sprintf("ok, %d bytes", n)
 }
 
-// quoteArgv renders a command the way a person would retype it, quoting only
-// the arguments that need it. A trace whose commands cannot be copied back
-// into a shell is half a diagnostic.
+// quoteArgv renders a command so it can be pasted into a shell.
 func quoteArgv(name string, args []string) string {
 	var b strings.Builder
 	b.WriteString(shellQuote(name))

@@ -10,8 +10,8 @@ import (
 	"time"
 )
 
-// countingRunner records how many times each command reached the
-// host, and can be held mid-call to force overlapping requests.
+// countingRunner counts the commands that reached the host, and can be held
+// mid-call to force overlapping requests.
 type countingRunner struct {
 	runs      atomic.Int64
 	lookups   atomic.Int64
@@ -62,7 +62,6 @@ func TestScanCacheRunsEachCommandOnce(t *testing.T) {
 	}
 }
 
-// Different arguments are different questions and must not share an answer.
 func TestScanCacheKeysOnArguments(t *testing.T) {
 	inner := &countingRunner{perAnswer: map[string]string{
 		"docker ps":       "running",
@@ -80,10 +79,8 @@ func TestScanCacheKeysOnArguments(t *testing.T) {
 	}
 }
 
-// The single-flight behaviour is the purpose of the cache: the
-// compose and CVE checkers start together and ask for `docker compose ls` at
-// the same moment, so a cache that only remembered completed calls would let
-// both miss and both run; the exact duplication this exists to remove.
+// Checkers start together, so a cache of completed calls alone would let
+// duplicates run.
 func TestScanCacheCollapsesConcurrentDuplicates(t *testing.T) {
 	inner := &countingRunner{
 		release:   make(chan struct{}),
@@ -107,8 +104,7 @@ func TestScanCacheCollapsesConcurrentDuplicates(t *testing.T) {
 		}()
 	}
 
-	// Hold the first caller inside the host call so the rest pile onto the
-	// same in-flight key.
+	// Hold the first caller so the rest join its call.
 	<-inner.entered
 	close(inner.release)
 	wg.Wait()
@@ -123,8 +119,7 @@ func TestScanCacheCollapsesConcurrentDuplicates(t *testing.T) {
 	}
 }
 
-// A failure is an answer too. Re-running a command that just failed would
-// make a checker's availability gate disagree with itself inside one scan.
+// A command that failed must give the same answer for the rest of the scan.
 func TestScanCacheRemembersFailures(t *testing.T) {
 	want := errors.New("cannot connect to the Docker daemon")
 	inner := &countingRunner{failWith: want}
@@ -155,7 +150,6 @@ func TestScanCacheCachesLookPath(t *testing.T) {
 	}
 }
 
-// A command and a LookPath for the same name are different questions.
 func TestScanCacheSeparatesRunFromLookPath(t *testing.T) {
 	inner := &countingRunner{perAnswer: map[string]string{"docker ": ""}}
 	c := NewScanCache(inner)
@@ -172,10 +166,6 @@ func TestScanCacheSeparatesRunFromLookPath(t *testing.T) {
 	}
 }
 
-// A caller waiting on someone else's in-flight command must still honour its
-// own cancellation. The flight carries the deadline of whoever started it, so
-// without this a checker with a tighter deadline (or a scan the user just
-// cancelled) would sit here until an unrelated command finished.
 func TestWaiterHonoursItsOwnCancellation(t *testing.T) {
 	r := &countingRunner{release: make(chan struct{}), entered: make(chan struct{})}
 	c := NewScanCache(r)

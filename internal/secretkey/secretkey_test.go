@@ -25,8 +25,6 @@ func TestMatchesIsCaseInsensitiveAndSubstring(t *testing.T) {
 	}
 }
 
-// A config that references a secret instead of containing one is the correct
-// pattern; treating it as a leak would penalize doing the right thing.
 func TestLooksLiteralRejectsReferencesAndPlaceholders(t *testing.T) {
 	cases := []struct {
 		value string
@@ -48,7 +46,6 @@ func TestLooksLiteralRejectsReferencesAndPlaceholders(t *testing.T) {
 	}
 }
 
-// A substitution with a literal default writes that default into the file.
 func TestLooksLiteralJudgesASubstitutionsDefault(t *testing.T) {
 	for v, want := range map[string]bool{
 		"${DB_PASSWORD}":                 false,

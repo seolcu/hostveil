@@ -1,11 +1,8 @@
 #!/usr/bin/env bash
-# docker-bench-security: the CIS Docker Benchmark as a shell script, from
-# Docker themselves. Independent of Hostveil and considerably broader: it
-# audits the daemon, the host, images and every running container.
+# docker-bench-security: Docker's own CIS Docker Benchmark script.
 #
-# Only the sections about images and running containers are run. The host
-# and daemon sections ask about things this measurement does not change
-# (auditd rules, the daemon's own binary), and running them adds minutes.
+# Only the sections about images and running containers are run. The host and
+# daemon sections cover things this measurement does not change.
 set -euo pipefail
 
 BENCH=${DOCKER_BENCH_DIR:-/opt/docker-bench-security}
@@ -23,9 +20,8 @@ try:
         d = json.load(f)
 except Exception as e:
     print(json.dumps({"error": str(e)})); raise SystemExit
-# The check IDs behind the counts, because a count that does not move and a
-# set that does not move are different claims and only the second is
-# evidence. 4.1 clearing while 5.25 appears leaves both totals at 16.
+# The check IDs behind the counts: 4.1 clearing while 5.25 appears leaves the
+# total unchanged.
 counts, warned = {}, []
 for section in d.get("tests", []):
     for r in section.get("results", []):

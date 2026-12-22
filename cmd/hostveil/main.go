@@ -1,7 +1,6 @@
-// Command hostveil is a guided hardening tool for self-hosted Linux
-// servers: it scans the host for the security mistakes most likely to get
-// a non-expert self-hoster hacked, explains them in plain language, and
-// fixes them safely with preview, backup, and rollback.
+// Command hostveil is a guided hardening tool for self-hosted Linux servers. It
+// scans the host, explains what it finds, and applies fixes with preview, backup
+// and rollback.
 package main
 
 import (
@@ -19,35 +18,19 @@ var version = "v3-dev"
 
 func main() {
 	ctx, stop := notifyContext(context.Background())
-	// Not deferred: os.Exit does not run deferred functions, so `defer stop()`
-	// here was a line that read like cleanup and never executed one. It
-	// matters less at process exit than the notifyContext comment below
-	// implies (the kernel reclaims the signal handler either way) but a
-	// defer that cannot run is worse than no defer: the next person moves it
-	// and assumes the pattern already worked.
+	// Not deferred: os.Exit does not run deferred functions.
 	code := run(ctx, os.Args[1:])
 	stop()
 	os.Exit(code)
 }
 
-// notifyContext gives the run one cancellable context, cancelled on Ctrl-C or
-// SIGTERM, and makes a second signal end the process immediately.
+// notifyContext returns a context that is cancelled on Ctrl-C or SIGTERM, which
+// stops the docker and trivy processes a scan has running. A second signal exits
+// at once with 130 (128+SIGINT).
 //
-// Every command threads the context down to Engine.Scan, which passes it to
-// exec.CommandContext, so an interrupt stops the docker and trivy
-// processes a scan has running. Nothing was cancellable before: the TUI puts
-// the terminal in raw mode and reads Ctrl-C as a key, so a scan there could
-// not be interrupted at all.
-//
-// The escalation is the part signal.NotifyContext cannot do. Its goroutine
-// consumes one signal and returns, but the handler stays registered, so from
-// then on SIGINT and SIGTERM are diverted from their default disposition and
-// silently dropped. Anything that ignores the cancelled context (a fix
-// mid-apply, an HTTP server with no shutdown wired up) becomes
-// uninterruptible, and the operator's only remaining move is SIGKILL from
-// another shell. The second signal is the operator saying they meant it, so
-// it exits. 130 is the conventional
-// 128+SIGINT status for a program killed by an interrupt.
+// signal.NotifyContext cannot do the second part: it keeps the handler registered
+// after the first signal, so later ones are dropped and anything that ignores the
+// context could only be stopped with SIGKILL.
 func notifyContext(parent context.Context) (context.Context, func()) {
 	ctx, cancel := context.WithCancel(parent)
 	ch := make(chan os.Signal, 2)
@@ -68,28 +51,18 @@ func notifyContext(parent context.Context) (context.Context, func()) {
 }
 
 func run(ctx context.Context, args []string) (code int) {
-	// The recover of last resort. check.runOne catches a panic in one
-	// checker, internal/core/contain.go catches one in a fix: both scoped
-	// so the rest of a scan or a batch keeps going. This is
-	// everything else: a bug in flag parsing, in the TUI's rendering, in
-	// dispatch itself. Without it, that bug printed a raw Go stack straight
-	// to a terminal that then scrolled it away, which is exactly the "bug
-	// report Hostveil wants back" internal/core/contain.go already talks
-	// about, with no way for anyone to give it one.
-	//
-	// debug.Stack() runs here, directly in the recover: a stack captured one call further down would start from
-	// reportCrash's own frame instead of the one that panicked.
+	// The last recover: check.runOne contains a panic in a checker and
+	// internal/core/contain.go one in a fix, and this catches the rest.
+	// debug.Stack() has to be called here, or the stack would start at
+	// reportCrash's frame.
 	defer func() {
 		if r := recover(); r != nil {
 			code = reportCrash(args, r, debug.Stack())
 		}
 	}()
 
-	// Top-level help/version flags are handled before subcommand dispatch so
-	// they behave like the bare-word `help`/`version` subcommands. Otherwise a
-	// leading dash-flag is never promoted to a command and leaks into the
-	// default `scan` flag set: `hostveil --help` would print scan's usage and
-	// `hostveil --version` would error with "flag provided but not defined".
+	// Handled before dispatch, or a leading flag would go to scan and `hostveil
+	// --help` would print scan's usage.
 	if len(args) > 0 {
 		switch args[0] {
 		case "-h", "--help":
@@ -145,22 +118,10 @@ func run(ctx context.Context, args []string) (code int) {
 	}
 }
 
-// resolveCommand decides which subcommand to run and what arguments it
-// receives. It is separate from run so the dispatch rules can be tested
-// without a scan, a terminal, or a sudo prompt.
-//
-// The three cases, in order:
-//
-//   - A bare word is the subcommand.
-//   - A leading flag with no subcommand means scan. Flags only ever apply to
-//     scan (cmdTUI accepts none), so scan's parser gets to accept or reject
-//     them. This case used to fall through to the interactive one, which
-//     opened the TUI and discarded the flags: on a terminal `hostveil --json`
-//     printed no JSON and `hostveil --bogus` reported no error, while both
-//     behaved correctly when piped. Same input, divergent behavior by
-//     TTY-ness, and the silent branch was the interactive one.
-//   - Nothing at all opens the TUI on a terminal, or prints a scan when
-//     piped, which is what makes `hostveil > report.txt` do something useful.
+// resolveCommand decides which subcommand to run and what arguments it receives.
+// A bare word is the subcommand. A leading flag means scan, whose parser accepts
+// or rejects it. Nothing at all opens the TUI on a terminal, or prints a scan
+// when piped.
 func resolveCommand(args []string, interactive bool) (string, []string) {
 	switch {
 	case len(args) > 0 && !strings.HasPrefix(args[0], "-"):

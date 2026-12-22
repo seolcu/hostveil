@@ -5,37 +5,20 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 )
 
-// The Korean site is set in a webfont, and a webfont built by subsetting is
-// the one kind of asset that is wrong silently.
-//
-// Neither Georgia nor the monospace stack has a Hangul glyph, so until
-// site/korean.css existed every Korean character on the site was drawn by
-// whatever the reader's machine fell back to, and on Fedora that was a
-// *monospace* CJK face for every label, button, nav link and finding title,
-// because the stack asked for "Noto Sans KR" (the Google Fonts name, which no
-// distribution registers) and fell through to the generic at the end of a
-// monospace list. The fix is the two faces scripts/korean-subset.py builds.
-//
-// They carry the site's own repertoire (766 of Korean's 11,172 syllables,
-// which is what gets a serif weight to 112KB instead of megabytes) and that
-// is the risk. Write one new Korean sentence containing one syllable
-// that was not on the site when the subset was built, and nothing breaks:
-// that single character falls back to a system font in the middle of a word,
-// in a fallback face at an unchosen size, and every other character around
-// it is correct. It survives review, because a reviewer reads the diff of the
-// copy and not the cmap of a binary, and it survives testing on any machine
-// whose fallback happens to look close enough.
-//
-// So the script writes down what it built and this reads it back.
+// The Korean webfonts carry only the syllables the site used when
+// scripts/korean-subset.py built them. A new syllable falls back to a system font
+// in the middle of a word, which no build step reports. The script writes down
+// what it built, and these tests read it.
 
 const koreanManifestPath = "site/assets/fonts/coverage.txt"
 
@@ -50,9 +33,8 @@ type koreanManifest struct {
 	fonts     []koreanFont
 }
 
-// readKoreanManifest parses site/assets/fonts/coverage.txt: the `font` lines
-// name what was built, and everything after the `codepoints N` line is the
-// repertoire those files carry.
+// readKoreanManifest parses the manifest: `font` lines name what was built, and
+// everything after the `codepoints N` line is the repertoire.
 func readKoreanManifest(t *testing.T) koreanManifest {
 	t.Helper()
 	path := filepath.Join(repoRoot(t), koreanManifestPath)
@@ -112,7 +94,6 @@ func readKoreanManifest(t *testing.T) koreanManifest {
 }
 
 // hangulBlocks are the ranges site/korean.css declares as its unicode-range.
-// A codepoint outside them is drawn by the Latin stack and needs no glyph here.
 var hangulBlocks = [][2]rune{
 	{0x1100, 0x11FF}, // Hangul Jamo
 	{0x3130, 0x318F}, // Hangul Compatibility Jamo
@@ -130,7 +111,6 @@ func isHangul(r rune) bool {
 	return false
 }
 
-// koreanPages returns every generated page under site/ko.
 func koreanPages(t *testing.T) []string {
 	t.Helper()
 	root := filepath.Join(repoRoot(t), "site", "ko")
@@ -157,9 +137,8 @@ func koreanPages(t *testing.T) []string {
 func TestEveryKoreanSyllableOnTheSiteHasAGlyph(t *testing.T) {
 	m := readKoreanManifest(t)
 
-	// The whole file, attributes included: an aria-label is read aloud and
-	// a title attribute is shown in a tooltip, so a syllable there needs a
-	// glyph as much as one in a paragraph does.
+	// The whole file, attributes included: an aria-label or a title attribute
+	// needs a glyph too.
 	missing := map[rune][]string{}
 	for _, page := range koreanPages(t) {
 		raw, err := os.ReadFile(page)
@@ -171,7 +150,7 @@ func TestEveryKoreanSyllableOnTheSiteHasAGlyph(t *testing.T) {
 			if !isHangul(r) || m.syllables[r] {
 				continue
 			}
-			if !contains(missing[r], rel) {
+			if !slices.Contains(missing[r], rel) {
 				missing[r] = append(missing[r], rel)
 			}
 		}
@@ -180,11 +159,7 @@ func TestEveryKoreanSyllableOnTheSiteHasAGlyph(t *testing.T) {
 	if len(missing) == 0 {
 		return
 	}
-	var runes []rune
-	for r := range missing {
-		runes = append(runes, r)
-	}
-	sort.Slice(runes, func(i, j int) bool { return runes[i] < runes[j] })
+	runes := slices.Sorted(maps.Keys(missing))
 
 	var b strings.Builder
 	for _, r := range runes {
@@ -220,15 +195,9 @@ func TestTheKoreanFontsAreTheOnesTheManifestDescribes(t *testing.T) {
 		}
 	}
 
-	// Every face the stylesheet asks for has to be one of them: a @font-face
-	// pointing at a file the manifest never described is a face whose coverage
-	// nothing checks, and it 404s if the file is missing entirely.
-	css := readSiteCSS(t, "korean.css")
+	css := readRepoFile(t, filepath.Join("site", "korean.css"))
 	for _, ref := range regexp.MustCompile(`url\(assets/fonts/([^)]+)\)`).FindAllStringSubmatch(css, -1) {
-		var known bool
-		for _, f := range m.fonts {
-			known = known || f.name == ref[1]
-		}
+		known := slices.ContainsFunc(m.fonts, func(f koreanFont) bool { return f.name == ref[1] })
 		if !known {
 			t.Errorf("site/korean.css loads assets/fonts/%s, which %s does not describe",
 				ref[1], koreanManifestPath)
@@ -236,17 +205,7 @@ func TestTheKoreanFontsAreTheOnesTheManifestDescribes(t *testing.T) {
 	}
 }
 
-func readSiteCSS(t *testing.T, name string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "site", name))
-	if err != nil {
-		t.Fatalf("site/%s: %v", name, err)
-	}
-	return string(raw)
-}
-
-// stripCSSComments removes /* … */ so a brace or a selector inside prose is
-// not read as part of a rule. Both stylesheets carry long explanatory ones.
+// A brace or a selector inside a comment is not part of a rule.
 var cssComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
 
 func stripCSSComments(s string) string { return cssComment.ReplaceAllString(s, "") }
@@ -258,15 +217,13 @@ type trackedSelector struct {
 	value    float64
 }
 
-// wideTrackedSelectors finds every rule in a stylesheet that opens up a
-// label's letter-spacing, and returns the individual selectors that carry it.
-//
-// The walk back from the declaration stops at the nearest `{` *or* `}`, which
-// is what keeps a rule nested inside an @media block from picking the media
-// query up as part of its selector.
+// wideTrackedSelectors finds every selector in a stylesheet whose rule sets a
+// letter-spacing above min. The walk back from the declaration stops at the
+// nearest brace of either kind, so a media query is not read as part of a
+// selector.
 func wideTrackedSelectors(t *testing.T, file string, min float64) []trackedSelector {
 	t.Helper()
-	css := stripCSSComments(readSiteCSS(t, file))
+	css := stripCSSComments(readRepoFile(t, filepath.Join("site", file)))
 	decl := regexp.MustCompile(`letter-spacing:\s*([0-9.]+)em`)
 
 	var found []trackedSelector
@@ -289,27 +246,18 @@ func wideTrackedSelectors(t *testing.T, file string, min float64) []trackedSelec
 	return found
 }
 
-// Tracking is the measurement that transfers worst between the two scripts.
-// The Latin design letterspaces its uppercase micro-labels (0.14em on the
-// eyebrow, 0.11em on the kickers) because capitals set tight without it.
-// Hangul is square and carries its own sidebearings, so the same numbers push
-// a Korean label apart into loose syllables, and the eyebrow on the Korean
-// landing page is a full sentence of them.
-//
-// site/korean.css answers with one value for all of them, so there is nothing to keep numerically in
-// step. What there *is* to keep in step is the list of selectors, and a new
-// label added to either stylesheet would join it silently. Hence this.
+// Latin micro-labels are letterspaced because capitals set tight without it.
+// Hangul carries its own sidebearings, and the same value breaks a label into
+// loose syllables. site/korean.css resets them, and this checks that its selector
+// list is complete.
 func TestKoreanTypographyRetracksEveryWideLabel(t *testing.T) {
 	const threshold = 0.05
 
-	// .hero-panel::before's text is a CSS string; "SCAN SHEET", so it is
-	// Latin on the Korean pages too, and retracking it would only loosen the
-	// one label on the page that is not translated.
 	exempt := map[string]string{
 		".hero-panel::before": "its content is a CSS string, Latin in both languages",
 	}
 
-	korean := stripCSSComments(readSiteCSS(t, "korean.css"))
+	korean := stripCSSComments(readRepoFile(t, filepath.Join("site", "korean.css")))
 	var wide []trackedSelector
 	wide = append(wide, wideTrackedSelectors(t, "styles.css", threshold)...)
 	wide = append(wide, wideTrackedSelectors(t, "docs.css", threshold)...)
@@ -332,11 +280,9 @@ func TestKoreanTypographyRetracksEveryWideLabel(t *testing.T) {
 	}
 }
 
-// The English pages carry exactly three Hangul syllables (한국어, the language
-// switcher) and linking korean.css from them would have every English reader
-// fetch a 112KB Korean serif to draw them. The Korean pages, conversely, are
-// unreadable-as-designed without it: they fall back to whatever the reader's
-// system has, which is the problem the file exists to solve.
+// The English pages have three Hangul syllables, in the language switcher.
+// Linking korean.css there would make every English reader fetch a Korean serif
+// for them.
 func TestOnlyTheKoreanPagesLinkTheKoreanStylesheet(t *testing.T) {
 	root := filepath.Join(repoRoot(t), "site")
 	koDir := filepath.Join(root, "ko") + string(filepath.Separator)
@@ -369,13 +315,4 @@ func TestOnlyTheKoreanPagesLinkTheKoreanStylesheet(t *testing.T) {
 	if seen < 20 {
 		t.Fatalf("walked only %d pages under site/; the walk is broken", seen)
 	}
-}
-
-func contains(haystack []string, needle string) bool {
-	for _, s := range haystack {
-		if s == needle {
-			return true
-		}
-	}
-	return false
 }

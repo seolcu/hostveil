@@ -1,16 +1,7 @@
-// Package diagnostics records what a crash looked like, entirely on disk and
-// entirely local. It has no network client and imports nothing that has one,
-// that is its purpose: a panic anywhere in Hostveil leaves a record
-// here, and nothing here, nor `hostveil diagnostics` (cmd/hostveil) which
-// reads these back, ever sends that record anywhere. Packaging it for a bug
-// report and mailing it off are different acts, and this package and the
-// command that reads it only ever do the first: the operator pastes the
-// result into an issue by hand.
-//
-// A dependency-free leaf package, so internal/check and
-// internal/core (which the panics happen in) and cmd/hostveil (which
-// packages them) can all call it without creating an import cycle or
-// widening the UI-layering allowlist in internal/ui/{tui,web}.
+// Package diagnostics records panics on disk, and nothing in it touches the
+// network. `hostveil diagnostics` packages the records and the operator decides
+// whether to share them. The package imports nothing from Hostveil, so
+// internal/check, internal/core and cmd/hostveil can all use it.
 package diagnostics
 
 import (
@@ -23,11 +14,9 @@ import (
 	"time"
 )
 
-// CrashRecord is what one panic looked like. It never carries command
-// stdout, finding evidence, or file contents: the same boundary
-// platform.TraceRunner already draws for HOSTVEIL_DEBUG, and for the same
-// reason: a record an operator might paste into a public issue must not be
-// able to leak a credential it never needed to hold.
+// CrashRecord is what one panic looked like. It never carries command output,
+// finding evidence or file contents, because an operator may paste it into a
+// public issue.
 type CrashRecord struct {
 	At      time.Time `json:"at"`
 	Version string    `json:"version"`
@@ -40,12 +29,9 @@ type CrashRecord struct {
 	Stack   string    `json:"stack"`
 }
 
-// NewRecord builds a CrashRecord from the running process's own identity and
-// a panic that was just recovered.
-//
-// stack must be captured by the caller, with debug.Stack() called directly
-// inside the recover (not passed through another function first) so it
-// names the frames that panicked.
+// NewRecord builds a CrashRecord for a recovered panic. The caller must capture
+// stack with debug.Stack() directly inside the recover, so it names the frames
+// that panicked.
 func NewRecord(version, command, where string, panicValue any, stack []byte) CrashRecord {
 	return CrashRecord{
 		At:      time.Now(),
@@ -60,21 +46,14 @@ func NewRecord(version, command, where string, panicValue any, stack []byte) Cra
 	}
 }
 
-// maxRecords caps how many crash records are kept, the same way
-// internal/history caps checkpoints: these are diagnostic exhaust, not
-// backups, so there is no minimum-retention rule to go with the count.
+// maxRecords caps how many crash records are kept.
 const maxRecords = 20
 
 func crashesDir(dir string) string { return filepath.Join(dir, "diagnostics", "crashes") }
 
-// RecordCrash writes one crash record under dir and prunes older ones beyond
-// maxRecords. dir is the Hostveil state directory: history.DefaultDir() in
-// production, or whatever a test points a Store at; this package has no
-// opinion of its own about where that is.
-//
-// Every error here is swallowed. This runs from inside a recover, already
-// mid-panic-report, and a failure to write a diagnostic file must never
-// become the reason the friendly crash message never gets printed.
+// RecordCrash writes one crash record under dir, the Hostveil state directory,
+// and prunes older ones. It runs inside a recover, so it drops every error: a
+// failure here must not keep the crash message from being printed.
 func RecordCrash(dir string, rec CrashRecord) {
 	cdir := crashesDir(dir)
 	if err := os.MkdirAll(cdir, 0o700); err != nil {
@@ -133,8 +112,6 @@ func Crashes(dir string, limit int) ([]CrashRecord, error) {
 	}
 	out := make([]CrashRecord, 0, len(names))
 	for _, name := range names {
-		// G304: a filename this package generated (a timestamp plus ".json"),
-		// read back from the directory it wrote it into.
 		//nolint:gosec // G304: this package's own crash record, in its own directory
 		data, err := os.ReadFile(filepath.Join(cdir, name))
 		if err != nil {

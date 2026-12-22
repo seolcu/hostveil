@@ -1,17 +1,9 @@
 #!/usr/bin/env bash
 # Rollback fidelity: does undoing every fix put the host back byte for byte?
 #
-# Not a security measurement; a claim about the recovery layer, and the one
-# that has to hold for any of the rest to be worth running. Hostveil asks an
-# operator to let it edit files on a server, and "you can undo it" is the
-# reason that is acceptable.
-#
-# The hashing is not done from the checkpoints. A checkpoint
-# records what Hostveil believes it backed up, so comparing a restored file
-# against it asks whether Hostveil agrees with itself. The candidate paths
-# come from the scan instead (every file a finding points at) and they are
-# hashed on the live filesystem before anything is applied. That is the state
-# a rollback has to reproduce.
+# The hashes are not taken from the checkpoints, which record what Hostveil
+# believes it backed up. The paths come from the scan (every file a finding
+# points at) and are hashed on the live filesystem before anything is applied.
 #
 #   rollback.sh candidates  → the paths any finding points at
 #   rollback.sh dirs        → directories enumerated whole by `candidates`
@@ -23,31 +15,22 @@ set -euo pipefail
 
 MARK=${MEASURE_MARK:-/tmp/hostveil-measure-mark}
 
-# Directories listed entry by entry. A fix that *creates* a file is invisible in the
-# before-state (nothing points at a path that does not exist yet) so its
-# absence has to be recorded some other way, and enumerating the directory is
-# that way. sysctl is the case that needs it: persistSysctl writes a new
-# 60-hostveil-*.conf, and without this a run could not tell "rollback removed
-# the file it created" from "the file was never watched".
+# Directories listed entry by entry. No finding points at a file a fix is about
+# to create, such as sysctl's 60-hostveil-*.conf, so its absence beforehand has
+# to be recorded by listing the directory.
 ENUMERATED_DIRS=${MEASURE_ENUMERATED_DIRS:-/etc/sysctl.d}
 
-# `|| true` because grep exits 1 when it matches nothing, and nothing is what
-# it matches on a host that has never applied a fix, which is every host the
-# documentation tells you to run this on ("a container or a throwaway VM").
-# Under `set -euo pipefail` that killed the instrument, `rb mark` with it, and
-# run.sh two lines into a four-phase run. Invisible on a host that has any
-# checkpoint at all, which is every host it had been run on.
+# `|| true` because grep exits 1 when it matches nothing, which is the case on a
+# host that has never applied a fix.
 ids() { hostveil history 2>/dev/null | grep -oE 'rollback [0-9]{8}-[0-9.]+-[0-9a-f]+-[0-9a-f]+' | awk '{print $2}' || true; }
 
 case "${1:-}" in
 candidates)
-  # Every absolute path a finding carries, from metadata and evidence alike,
-  # plus every entry of the enumerated directories. A superset:
-  # hashing a file no fix touches costs nothing, and missing one would
-  # silently narrow what "restored" is claiming.
-  # `scan` exits 1 whenever it finds anything exposed, which is the whole
-  # point of running it here. Capture before piping so pipefail does not read
-  # a successful scan as a failed instrument.
+  # Every absolute path a finding carries, plus every entry of the enumerated
+  # directories. Hashing a file no fix touches costs nothing, and a missed one
+  # would narrow what "restored" claims.
+  #
+  # `scan` exits 1 whenever it finds anything exposed, so capture before piping.
   scan=$(hostveil scan --json 2>/dev/null || true)
   printf '%s' "$scan" | ENUMERATED_DIRS="$ENUMERATED_DIRS" python3 -c '
 import json, os, sys

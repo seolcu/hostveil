@@ -8,10 +8,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// vpnIfacePrefixes names Linux network interface prefixes belonging to
-// point-to-point or mesh VPN overlays. A socket bound explicitly to an IP
-// assigned to one of these interfaces is reachable only over the VPN, never
-// on a LAN or public NIC.
+// vpnIfacePrefixes names Linux interface prefixes of VPN overlays. A socket bound
+// to an address on one of them is reachable only over the VPN.
 var vpnIfacePrefixes = []string{
 	"tailscale",
 	"wg",
@@ -37,9 +35,8 @@ func IsVPNInterface(iface string) bool {
 // VPNAddressesArgv is the exact command VPNAddresses runs.
 func VPNAddressesArgv() []string { return []string{"ip", "-o", "addr", "show"} }
 
-// VPNAddresses queries `ip -o addr show` and returns a map of IP address
-// strings (without CIDR prefix length) to their VPN interface name. If `ip` is
-// absent or fails, it returns nil so callers degrade gracefully.
+// VPNAddresses maps each IP address on a VPN interface to the interface's name.
+// It returns nil when `ip` is absent or fails.
 func VPNAddresses(ctx context.Context, r CommandRunner) map[string]string {
 	if r == nil {
 		return nil

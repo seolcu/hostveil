@@ -11,16 +11,9 @@ import (
 	"testing"
 )
 
-// A password is asked for only once the arguments make sense.
-//
-// Elevation used to happen in run(), before dispatch and therefore before any
-// subcommand had looked at what it was given. resolveCommand routes any
-// leading flag to scan, which is root-benefiting, so `hostveil --theme
-// no-such-theme` prompted for a password, took it, re-executed as root, and
-// then exited 2 on a usage error. One typo, one password.
-//
-// The test runs the real binary with a stub `sudo` on PATH that writes a file
-// if it is ever reached. A usage error must not reach it.
+// A usage error must exit before sudo is reached, so a typo does not cost a
+// password. The real binary runs with a stub `sudo` on PATH that writes a file if
+// it is called.
 func TestABadFlagCostsNoPassword(t *testing.T) {
 	bin := buildHostveil(t)
 	dir := t.TempDir()
@@ -50,8 +43,7 @@ func TestABadFlagCostsNoPassword(t *testing.T) {
 	}
 }
 
-// And a command with sound arguments still elevates. Without this the test
-// above passes just as well on a binary that never elevates at all.
+// Without this, the test above would also pass on a binary that never elevates.
 func TestASoundCommandStillAsksForRoot(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("already root; there is nothing to elevate to")
@@ -70,12 +62,6 @@ func TestASoundCommandStillAsksForRoot(t *testing.T) {
 	}
 }
 
-// Not being able to ask is not the same as not needing to ask.
-//
-// With no sudo on PATH the function returned in silence, so the operator found
-// out they needed root one domain at a time, half way through a scan, from
-// findings that read like a broken tool. The
-// two lines above it have always explained why Hostveil is *asking*.
 func TestAMissingSudoSaysSoRatherThanGoingQuiet(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("already root; elevation is not attempted at all")
@@ -92,21 +78,16 @@ func TestAMissingSudoSaysSoRatherThanGoingQuiet(t *testing.T) {
 	}
 }
 
-// Every subcommand goes through parseAndElevate, so the ordering above is a
-// property of the whole program. A command that called parseFlags directly would parse its flags and
-// never elevate, which is the quieter half of the same defect.
+// A command that calls parseFlags directly and never elevates runs unprivileged
+// and fails halfway through.
 func TestNoCommandParsesFlagsWithoutElevating(t *testing.T) {
 	fset := token.NewFileSet()
 	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// A command may parse on its own only if it also elevates on its own.
-	// `update --check` is the case that needs this: it makes one HTTP request
-	// and writes nothing, so requiring a password for it is the same defect
-	// as requiring one before a usage error. What must never happen is a
-	// command that parses with no elevation anywhere, which runs unprivileged
-	// and finds out half way through.
+	// A command may parse on its own if it also elevates on its own. `update
+	// --check` needs that, because it does not need root.
 	direct := map[string][]string{}
 	elevates := map[string]bool{}
 	var checked int
@@ -161,8 +142,7 @@ func buildHostveil(t *testing.T) string {
 	return bin
 }
 
-// stubSudo puts a `sudo` on PATH that records that it was reached and exits,
-// so a test can tell an elevation attempt from an elevation.
+// stubSudo writes a `sudo` that records that it was called and exits.
 func stubSudo(t *testing.T, dir, marker string) {
 	t.Helper()
 	script := "#!/bin/sh\ntouch " + marker + "\nexit 0\n"

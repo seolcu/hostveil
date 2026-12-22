@@ -13,8 +13,7 @@ import (
 )
 
 // maxArchive bounds what will be read from the network. The archives are a few
-// megabytes; this is the difference between a bad response and filling the
-// disk of a host that Hostveil is supposed to be looking after.
+// megabytes.
 const maxArchive = 64 << 20
 
 // Client is the HTTP surface this package needs, so a test can answer without
@@ -26,14 +25,9 @@ type Client interface {
 // Latest resolves the newest Hostveil release.
 func Latest(ctx context.Context, c Client) (Release, error) { return LatestOf(ctx, c, Hostveil) }
 
-// LatestOf resolves a product's newest published release by following the redirect
-// /releases/latest sends, which is the same thing the install script does and
-// the same reason: a draft release is not "Latest", so a release whose
-// pipeline failed and was demoted to a draft never reaches anybody.
-//
-// It does not use the API. The redirect needs no token, is not
-// rate-limited the way api.github.com is for unauthenticated callers, and
-// answers the only question being asked.
+// LatestOf resolves a product's newest published release from the redirect that
+// /releases/latest sends. That address skips drafts, so a release demoted after a
+// failed pipeline is never offered, and it has no API rate limit.
 func LatestOf(ctx context.Context, c Client, p Product) (Release, error) {
 	url := "https://github.com/" + p.Repo + "/releases/latest"
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
@@ -46,10 +40,8 @@ func LatestOf(ctx context.Context, c Client, p Product) (Release, error) {
 	}
 	defer resp.Body.Close()
 
-	// The client is configured not to follow redirects, so the answer is in
-	// the header. A 200 here means something in front of GitHub answered
-	// instead, and treating its body as a version is how a captive portal
-	// becomes an install.
+	// The client does not follow redirects, so the answer is in the header. A 200
+	// means something in front of GitHub answered, such as a captive portal.
 	loc := resp.Header.Get("Location")
 	if loc == "" {
 		return Release{}, fmt.Errorf("GitHub did not redirect to a release (got %s); "+
@@ -72,12 +64,7 @@ func LatestOf(ctx context.Context, c Client, p Product) (Release, error) {
 }
 
 // Download fetches the release archive and its checksums file, and returns the
-// archive only if the two agree.
-//
-// The checksum is not advisory. An archive that is not listed, or listed with
-// a different hash, is discarded: this
-// runs as root, and "the download looked wrong but I went ahead" is not a
-// sentence this program gets to say about a binary it is about to become.
+// archive only if the two agree. An archive that is not listed is refused too.
 func Download(ctx context.Context, c Client, rel Release) ([]byte, error) {
 	sums, err := get(ctx, c, rel.Sums)
 	if err != nil {
@@ -100,8 +87,8 @@ func Download(ctx context.Context, c Client, rel Release) ([]byte, error) {
 	return archive, nil
 }
 
-// checksumFor reads one entry out of a sha256sum-format file. The asterisk
-// form is what sha256sum writes in binary mode and what goreleaser emits.
+// checksumFor reads one entry out of a sha256sum-format file, whose binary mode
+// puts an asterisk before the name.
 func checksumFor(sums, asset string) (string, error) {
 	var found string
 	for _, line := range strings.Split(sums, "\n") {

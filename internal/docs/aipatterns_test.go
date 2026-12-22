@@ -10,20 +10,12 @@ import (
 	"unicode"
 )
 
-// The writing rules in AGENTS.md ("Writing rules") cover every file in the
-// repository. This test holds the mechanical part of them: the em dash, the
-// "rather than" and "not just" contrasts, and the words that mark text as
-// machine-written. The rest (metaphor, sentence headings, triads, a bare
-// "A, not B") needs a reader, so AGENTS.md is where those live.
+// The writing rules in AGENTS.md cover every file in the repository. This test
+// holds the part a pattern can match; the rest needs a reader.
 //
-// AGENTS.md itself is exempt because it names the patterns, and so is this
-// file. Generated output (site/), committed measurement records, fixtures
-// under testdata/ and third-party texts (LICENSE, CODE_OF_CONDUCT.md) are
-// not ours to rewrite.
-
-// aiPhrases are matched as whole words in any case. A file is searched line by
-// line only when it contains one of them, which keeps the test fast under the
-// race detector.
+// aiPatternRule.phrases are searched first in the whole file, and the regexp runs
+// line by line only when one is present. That keeps the test fast under the race
+// detector.
 type aiPatternRule struct {
 	name    string
 	phrases []string
@@ -94,8 +86,8 @@ func TestNoAIWritingPatterns(t *testing.T) {
 			}
 			return nil
 		}
-		// site/ HTML is generated from cmd/sitegen/content/ (checked at its
-		// source), while site/*.css and site/*.js are hand-maintained.
+		// site/ HTML is generated from cmd/sitegen/content/, which is checked at
+		// its source.
 		if strings.HasPrefix(rel, "site/") && filepath.Ext(rel) != ".css" && filepath.Ext(rel) != ".js" {
 			return nil
 		}
@@ -147,10 +139,9 @@ func aiPatternWanted(name string) bool {
 	return aiPatternExts[ext] || ext == ".conf" || ext == ".env"
 }
 
-// emDashBetweenWords returns the byte offset of the first em dash (or
-// &mdash;) that joins two pieces of prose, or -1. A dash standing alone, such
-// as a table cell meaning "none" or a quoted "—" value, has no word on one
-// side and is allowed.
+// emDashBetweenWords returns the byte offset of the first em dash (or &mdash;)
+// that joins two pieces of prose, or -1. A dash standing alone, such as an empty
+// table cell, is allowed.
 func emDashBetweenWords(line string) int {
 	for _, dash := range []string{"—", "&mdash;"} {
 		from := 0

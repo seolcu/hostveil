@@ -17,9 +17,7 @@ import (
 const maxOpenAIResponse = 256 << 10
 
 // OpenAICompat is an Explainer for any server that speaks the OpenAI chat
-// completions shape: a local Ollama (the default provider, through its /v1
-// routes), OpenAI itself, OpenRouter, Groq, Together, and most self-hosted
-// inference servers.
+// completions format, including a local Ollama through its /v1 routes.
 type OpenAICompat struct {
 	BaseURL string
 	APIKey  string
@@ -31,9 +29,8 @@ type OpenAICompat struct {
 	urlVar, modelVar string
 }
 
-// NewOllama builds the default provider: a local Ollama server, so nothing
-// leaves the host. It reads HOSTVEIL_OLLAMA_HOST and HOSTVEIL_OLLAMA_MODEL
-// and talks to Ollama's OpenAI-compatible /v1 routes.
+// NewOllama builds the default provider, a local Ollama server, from
+// HOSTVEIL_OLLAMA_HOST and HOSTVEIL_OLLAMA_MODEL.
 func NewOllama() *OpenAICompat {
 	host := strings.TrimRight(envOr("HOSTVEIL_OLLAMA_HOST", "http://127.0.0.1:11434"), "/")
 	return &OpenAICompat{
@@ -45,11 +42,9 @@ func NewOllama() *OpenAICompat {
 	}
 }
 
-// NewOpenAICompat reads HOSTVEIL_OPENAI_BASE_URL, HOSTVEIL_OPENAI_API_KEY,
-// and HOSTVEIL_OPENAI_MODEL. Unlike Ollama's model there is no cross-vendor
-// default that would exist on every one of these services, so an unset
-// HOSTVEIL_OPENAI_MODEL surfaces as a configuration error instead of
-// silently guessing a model that may not exist on the configured vendor.
+// NewOpenAICompat reads HOSTVEIL_OPENAI_BASE_URL, HOSTVEIL_OPENAI_API_KEY, and
+// HOSTVEIL_OPENAI_MODEL. The model has no default, because no model exists on
+// every vendor; leaving it unset is an error.
 func NewOpenAICompat() *OpenAICompat {
 	return &OpenAICompat{
 		BaseURL: strings.TrimRight(envOr("HOSTVEIL_OPENAI_BASE_URL", "https://api.openai.com/v1"), "/"),
@@ -78,8 +73,8 @@ type openAIResponse struct {
 	Choices []openAIChoice `json:"choices"`
 }
 
-// Available reports whether a model is configured and the endpoint answers
-// its (free, no-token-cost) model-listing route.
+// Available reports whether a model is configured and the endpoint answers its
+// model-listing route, which costs no tokens.
 func (c *OpenAICompat) Available(ctx context.Context) bool {
 	if c.Model == "" {
 		return false
@@ -103,20 +98,17 @@ func (c *OpenAICompat) Available(ctx context.Context) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-// Explain asks the configured vendor for an advisory explanation of the
-// finding.
+// Explain asks the configured vendor to explain the finding.
 func (c *OpenAICompat) Explain(ctx context.Context, f model.Finding, siteContext string) (string, error) {
 	return c.complete(ctx, buildPrompt(f, siteContext), 120)
 }
 
-// Advise asks the configured vendor to judge a whole batch of findings
-// against siteContext at once.
+// Advise asks the configured vendor to judge a list of findings.
 func (c *OpenAICompat) Advise(ctx context.Context, findings []model.Finding, siteContext string) (string, error) {
 	return c.complete(ctx, buildAdvisePrompt(findings, siteContext), 500)
 }
 
-// complete sends prompt to the configured vendor and returns its response,
-// capped to wordCap words. Shared by Explain and Advise.
+// complete sends prompt and returns the response, capped to wordCap words.
 func (c *OpenAICompat) complete(ctx context.Context, prompt string, wordCap int) (string, error) {
 	if c.Model == "" {
 		return "", fmt.Errorf("%s is not set", c.modelEnv())

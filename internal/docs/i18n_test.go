@@ -15,13 +15,9 @@ import (
 	"github.com/seolcu/hostveil/internal/report"
 )
 
-// The dashboard's translations live in one catalog per language under
-// internal/ui/web/assets/i18n/. app.js reads it in two ways (see "language"
-// at the top of app.js): t() looks up text app.js writes, and tr() looks up
-// text the server sent, where a {name} in a key stands for any run of text.
-// These tests hold the catalog to everything that can reach the page, so a
-// new string or finding fails here and never shows up in English by
-// surprise.
+// app.js reads the catalogs in two ways: t() looks up text app.js writes, and
+// tr() looks up text the server sent, where a {name} in a key stands for any run
+// of text. These tests hold the catalogs to everything that can reach the page.
 
 var dashboardLangs = []string{"ko"}
 
@@ -85,7 +81,7 @@ func (c catalog) translates(s string) bool {
 	return false
 }
 
-// appKeys is every literal t("…") in app.js and every data-i18n text and
+// appKeys is every literal t("...") in app.js and every data-i18n text and
 // data-i18n-aria label in index.html.
 func appKeys(t *testing.T) []string {
 	t.Helper()
@@ -128,8 +124,8 @@ func TestEveryDashboardStringIsTranslated(t *testing.T) {
 	}
 }
 
-// The labels app.js reads out of /model.js, the export list and the
-// engine's re-check notes go through tr(), so every one needs a row.
+// These labels come from /model.js, the export list and the engine's re-check
+// notes, and all go through tr().
 func TestEveryModelLabelIsTranslated(t *testing.T) {
 	var labels []string
 	for _, s := range model.AllSources() {
@@ -181,9 +177,8 @@ func TestEveryFindingIsTranslated(t *testing.T) {
 	}
 }
 
-// Every sentence the fix registry builds reaches the preview: the fix's
-// label, each alternative's label, benefit, warning, what to check first,
-// and when it takes effect. So does the reason a finding has no fix.
+// Every sentence the fix registry builds reaches the preview, and so does the
+// reason a finding has no fix.
 func TestEveryFixStringIsTranslated(t *testing.T) {
 	r := fix.Default()
 	var texts []string
@@ -228,9 +223,8 @@ func TestCatalogPlaceholdersMatch(t *testing.T) {
 				}
 			}
 		}
-		// A server key is a pattern over any text the server sends, so one
-		// with almost no literal text in it would rewrite sentences it was
-		// never written for.
+		// A server key is a pattern over any text the server sends, so one with
+		// almost no literal text would rewrite sentences it was not written for.
 		for k := range c.Server {
 			if strings.Contains(k, "{") && len(placeholder.ReplaceAllString(k, "")) < 6 {
 				t.Errorf("%s: server key %q has too little literal text to match safely", lang, k)
@@ -239,11 +233,8 @@ func TestCatalogPlaceholdersMatch(t *testing.T) {
 	}
 }
 
-// Severity and remediation names are labels and stay as written in every
-// language (AGENTS.md, "Terms"). A catalog row for one would put it back
-// into tr() and a translation onto the page, which is how the Korean
-// dashboard came to read 높음 and 검토 후 수정 beside the English HIGH and
-// Review the docs and the TUI use.
+// Severity and remediation names are labels and stay as written in every language
+// (AGENTS.md, "Terms").
 func TestTermsAreNotTranslated(t *testing.T) {
 	var terms []string
 	for _, r := range []model.RemediationKind{model.RemediationAuto, model.RemediationReview,

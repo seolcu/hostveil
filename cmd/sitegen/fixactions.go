@@ -11,21 +11,15 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// checksSlug is the docs page fixActionsMarker's generated content goes
-// into, and fixActionsMarker is where it goes: the same shape as
-// changelogSlug/changelogMarker, kept as a second pair because two is not yet a pattern.
+// checksSlug is the docs page the generated fix-actions section goes into, and
+// fixActionsMarker is where it goes.
 const (
 	checksSlug       = "checks"
 	fixActionsMarker = "<!--fix-actions-->"
 )
 
-// shortDomainLabelsKo is the Korean counterpart to model.Source.Label(),
-// which this page uses for its <h3> domain headings ("Container", "SSH",
-// ...). Label has no language parameter (every other reader of it is
-// English-only CLI/TUI/dashboard output, so it stays that way) so a second,
-// short, sitegen-only table is what lets a Korean heading exist at all,
-// the same shape kindLabels already is for remediation kinds. Keep these
-// as short as the English originals; they sit in a heading.
+// shortDomainLabelsKo is the Korean counterpart to model.Source.Label(), which is
+// English only. The labels sit in a heading, so keep them short.
 var shortDomainLabelsKo = map[model.Source]string{
 	model.SourceCompose:   "컨테이너",
 	model.SourceSSH:       "SSH",
@@ -46,8 +40,7 @@ var shortDomainLabelsKo = map[model.Source]string{
 	model.SourceBackup:    "백업",
 }
 
-// domainHeading is what renderFixActions puts in each domain's <h3>, in the
-// page's own language.
+// domainHeading is a domain's <h3> in the page's own language.
 func domainHeading(lang string, src model.Source) (string, error) {
 	if lang == "en" {
 		return src.Label(), nil
@@ -59,25 +52,12 @@ func domainHeading(lang string, src model.Source) (string, error) {
 	return label, nil
 }
 
-// renderFixActions builds the "what each fix does" section of the
-// checks page: for every finding with a registered fix, what fix.Default()
-// builds for it, read straight from the registry. The checks table's Fix column ("Auto"/"Review", or their
-// Korean names) already says whether a finding is fixed unattended; this
-// says what running it would change, so a reader can decide
-// whether "Auto" means safe enough for their own host before a single one
-// ever runs.
+// renderFixActions builds the "what each fix does" section of the checks page:
+// every registered fix, with what applying it changes, read from the registry.
 //
-// The structure: domain headings, the Auto/Review kind name, "
-// (recommended)": is localized through domainHeading and kindLabels. Each
-// individual fix's Label and Warning text is not: those strings live in
-// internal/fix/*.go with no i18n hook, and this codebase's rule for Korean
-// copy is that it is composed natively;
-// 127 of them, several carrying an exec fix's safety warning, are not a
-// pass to make in one sitting under the same rule that governs everything
-// else on this site. content/ko/docs/checks.html says as much once, above
-// the marker. Every <p> carrying that
-// text gets a lang="en" attribute, so a screen reader or the browser's own
-// translate feature does not treat it as the surrounding language.
+// Headings are localized. A fix's Label, Benefit and Warning exist only in
+// English, so their paragraphs carry lang="en" for screen readers and browser
+// translation.
 func renderFixActions(lang string) (string, error) {
 	registry := fix.Default()
 
@@ -106,7 +86,7 @@ func renderFixActions(lang string) (string, error) {
 		fmt.Fprintf(&b, "          <h3>%s</h3>\n", escText(heading))
 		b.WriteString("          <dl class=\"fix-actions\">\n")
 		for _, id := range ids {
-			entry, err := renderOneFix(registry, id, lang)
+			entry, err := renderOneFix(registry, id)
 			if err != nil {
 				return "", err
 			}
@@ -117,9 +97,8 @@ func renderFixActions(lang string) (string, error) {
 	return strings.TrimRight(b.String(), "\n"), nil
 }
 
-// domainOf reads the domain prefix off a finding ID ("ssh.rootlogin" ->
-// SourceSSH) against model.AllSources(), the one table every domain lookup
-// in this codebase is supposed to go through.
+// domainOf reads the domain prefix off a finding ID ("ssh.rootlogin" is
+// SourceSSH).
 func domainOf(id string) (model.Source, bool) {
 	prefix, _, ok := strings.Cut(id, ".")
 	if !ok {
@@ -133,15 +112,9 @@ func domainOf(id string) (model.Source, bool) {
 	return 0, false
 }
 
-// renderOneFix renders one finding's entry: what fix.Default() builds for
-// it, exactly as an operator applying it would see.
-//
-// registry.Patterns() is what put id here, so Build failing on it is not a
-// case to skip past; every registered pattern is supposed to build against
-// fixtest.Finding, and TestEveryRegisteredFixIsValid already holds that for
-// the whole registry. An error here means this function found a gap that
-// test does not cover, and it should fail the site build.
-func renderOneFix(registry *fix.Registry, id, lang string) (string, error) {
+// renderOneFix renders one finding's entry. id comes from registry.Patterns(), so
+// a fix that does not build is an error.
+func renderOneFix(registry *fix.Registry, id string) (string, error) {
 	fx, ok, err := registry.Build(fixtest.Finding(id))
 	if err != nil {
 		return "", fmt.Errorf("fix-actions: building %s: %w", id, err)
@@ -151,9 +124,9 @@ func renderOneFix(registry *fix.Registry, id, lang string) (string, error) {
 	}
 
 	effective := fx.EffectiveKind()
-	kind := kindLabels[lang][effective]
+	kind := kindLabels[effective]
 	if kind == "" {
-		return "", fmt.Errorf("fix-actions: %s resolved to a kind with no %s label", id, lang)
+		return "", fmt.Errorf("fix-actions: %s resolved to a kind with no label", id)
 	}
 	if len(fx.Actions) == 0 {
 		return "", fmt.Errorf("fix-actions: %s built a fix with no actions", id)
@@ -174,10 +147,8 @@ func renderOneFix(registry *fix.Registry, id, lang string) (string, error) {
 		}
 		b.WriteString(action)
 	} else {
-		// Review only: Validate requires at least two actions there, each an
-		// independent alternative, and
-		// Actions[0] is the one `fix --all --review` and every UI preselect;
-		// see the Fix doc comment in internal/fix/registry.go.
+		// Alternatives of a Review fix. Actions[0] is the one `fix --all
+		// --review` applies.
 		b.WriteString("              <ul>\n")
 		for i, a := range fx.Actions {
 			suffix := ""
@@ -198,26 +169,10 @@ func renderOneFix(registry *fix.Registry, id, lang string) (string, error) {
 	return b.String(), nil
 }
 
-// renderAction renders one action's label and its warning. Both go through
-// inline() (changelog.go): register.go writes
-// paths and commands in backticks the same way the changelog does, and a
-// literal backtick reaching the page unrendered would be the same defect
-// checkChangelogSyntax exists to catch on that page.
-//
-// Always English, and always marked lang="en": see renderFixActions's doc
-// comment for why the text itself is not localized yet. "(recommended)" is
-// left untranslated for the same reason.
-//
-// An exec action with no Warning is an error here:
-// it is the one Action.Kind with no rollback checkpoint, and every exec
-// action registered today already says so in its own words (firewall.go,
-// updates.go); this page's job is to surface that text. A future exec fix registered without a
-// Warning should fail the site build.
-//
-// An empty Benefit fails the same way, for every action kind: fix.Validate already refuses to let one reach the registry
-// (see internal/fix/registry.go), but this page calls registry.Build
-// directly and never goes through Validate, so it is the one path where
-// that guarantee would otherwise go unenforced.
+// renderAction renders one action's label, benefit and warning. Text goes through
+// inline() because register.go writes paths and commands in backticks. An exec
+// action has no rollback, so one without a Warning fails the build, as does any
+// action without a Benefit: this path never goes through fix.Validate.
 func renderAction(a fix.Action, labelSuffix string) (string, error) {
 	if a.Benefit == "" {
 		return "", fmt.Errorf("action (%q) carries no Benefit", a.Label)
@@ -234,42 +189,19 @@ func renderAction(a fix.Action, labelSuffix string) (string, error) {
 	return b.String(), nil
 }
 
-// checksFixKindCell matches one row of the checks table's existing 4-column
-// shape, up through its Fix column: the same row findingRow (docs_test.go)
-// pins, captured so only the Fix cell's text needs replacing. Left as a
-// single group up to that cell, because nothing here
-// needs to know the description or severity; changing that shape only where
-// this needs it is what keeps two regexes reading the same rows from
-// drifting apart.
-//
-// autoLabel/reviewLabel are interpolated in: those come from kindLabels, and reading them from the
-// same table renderOneFix reads its own kind name from is what keeps the
-// two from disagreeing about what a row says, in either language, even
-// though today both languages spell both words the same way.
-func checksFixKindCell(lang string) *regexp.Regexp {
-	auto := regexp.QuoteMeta(kindLabels[lang][model.RemediationAuto])
-	review := regexp.QuoteMeta(kindLabels[lang][model.RemediationReview])
-	return regexp.MustCompile(
-		`(<tr><td><code>([a-z0-9.\-]+)</code></td>.*?<td>)(` + auto + `|` + review + `)(</td></tr>)`)
-}
+// fixKindCell matches one row of the checks table, capturing the ID and an Auto
+// or Review Fix cell.
+var fixKindCell = regexp.MustCompile(
+	`(<tr><td><code>([a-z0-9.\-]+)</code></td>.*?<td>)(` +
+		regexp.QuoteMeta(kindLabels[model.RemediationAuto]) + `|` +
+		regexp.QuoteMeta(kindLabels[model.RemediationReview]) + `)(</td></tr>)`)
 
-// linkFixColumnRows rewrites the checks table's Fix column so its
-// Auto/Review cell links down to the matching entry renderFixActions
-// produced, instead of sitting as plain text next to a description of what
-// running it does with nothing connecting the two.
-//
-// This runs on the *rendered* fragment, never on
-// content/{lang}/docs/checks.html itself: the source file the table's own
-// regex-pinned tests (findingRow, severityCell in docs_test.go) read stays
-// exactly as written, so this cannot touch what those tests check. Every
-// candidate is re-verified against the registry, so a row this function cannot back with a
-// real entry below is left as plain text instead of becoming a dead link:
-// the row read "Auto" was already correct, wiring it to nothing at all
-// would not be.
-func linkFixColumnRows(html string, registry *fix.Registry, lang string) string {
-	pattern := checksFixKindCell(lang)
-	return pattern.ReplaceAllStringFunc(html, func(m string) string {
-		sub := pattern.FindStringSubmatch(m)
+// linkFixColumnRows links each Auto or Review cell of the rendered checks table
+// to its entry in the fix-actions section. A row with no registered fix stays
+// plain text, because its link would lead nowhere.
+func linkFixColumnRows(html string, registry *fix.Registry) string {
+	return fixKindCell.ReplaceAllStringFunc(html, func(m string) string {
+		sub := fixKindCell.FindStringSubmatch(m)
 		before, id, kind, after := sub[1], sub[2], sub[3], sub[4]
 		if !registry.Has(id) {
 			return m

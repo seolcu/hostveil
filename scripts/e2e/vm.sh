@@ -14,18 +14,11 @@
 #   HOSTVEIL_E2E_DISTRO=fedora scripts/e2e/vm.sh up
 #                                         # Fedora instead of Ubuntu (port 2223)
 #
-# Why it exists: the individual-only fixes restart daemons and edit /etc, so
-# their scenarios need systemd as PID 1 and a real Docker, which a rootless
-# container does not give. They could only run in CI, and debugging them there
-# took thirteen round trips of two to six minutes each, eight of them failures,
-# with the cause dug out of logs afterwards. This is the same Ubuntu release
-# the ubuntu-latest runner uses, the same script, and a shell into the VM the
-# moment a scenario fails, which CI can never give.
+# The scenarios restart daemons and edit /etc, so they need systemd as PID 1 and
+# a real Docker, which a rootless container does not give. This edits only the
+# VM. Never run them on your own machine.
 #
-# It edits only the VM. That is what makes it the safe local path AGENTS.md
-# asks for: never run these scenarios on your own machine.
-#
-# The proxmox scenario wants Debian, not Ubuntu; run it in a container:
+# The proxmox scenario wants Debian; run it in a container:
 #   podman run --rm -e HOSTVEIL_ASSUME_HOST=1 -v "$PWD:/src:ro,Z" debian:13 \
 #     bash -c 'apt-get update -qq && /src/scripts/e2e/individual.sh proxmox'
 
@@ -34,23 +27,19 @@ set -euo pipefail
 cd "$(dirname "$0")/../.." || exit 1
 
 DISTRO=${HOSTVEIL_E2E_DISTRO:-ubuntu}
-# Each distribution gets its own cache, port and provisioned disk, so an
-# Ubuntu and a Fedora VM can be up side by side without one overwriting the
-# other's base image.
+# Each distribution gets its own cache, port and disk, so both VMs can be up at
+# once.
 case $DISTRO in
 ubuntu)
-    # The release the ubuntu-latest runner uses, provisioned with what the
-    # runner already has, so a scenario passing here means what it means in CI.
+    # The release the ubuntu-latest runner uses, with what the runner already
+    # has.
     IMAGE_URL=https://cloud-images.ubuntu.com/noble/current/noble-server-cloudimg-amd64.img
     VMUSER=ubuntu
     DEFAULT_PORT=2222
     PACKAGES="docker.io, docker-compose-v2, jq, curl, ufw, openssh-server, python3, xz-utils"
     ;;
 fedora)
-    # No CI runner is Fedora, and until this the project had never booted a
-    # Fedora host at all: the distros job scans a container, and
-    # scripts/measure/Vagrantfile records that the Fedora box would not come
-    # up. firewalld is what Fedora ships enabled, so it stays.
+    # firewalld is what Fedora ships enabled, so it stays.
     IMAGE_URL=https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Cloud/x86_64/images/Fedora-Cloud-Base-Generic-44-1.7.x86_64.qcow2
     VMUSER=fedora
     DEFAULT_PORT=2223
@@ -66,19 +55,14 @@ CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/hostveil/e2e/$DISTRO
 STATE=$CACHE/vm
 PORT=${HOSTVEIL_E2E_PORT:-$DEFAULT_PORT}
 # Guest ports a scenario can reach from outside the VM. Each is forwarded from
-# 127.0.0.1:OUTSIDE+port on this machine, and QEMU's user network answers the
-# guest's 10.0.2.2 with this machine's loopback, so a scenario connecting to
-# 10.0.2.2:OUTSIDE+port leaves the VM and comes back in through its network
-# card, where the firewall applies. That is the one view of an exposed port
-# that is not the host's own opinion of itself.
+# 127.0.0.1:OUTSIDE+port on this machine, and the guest reaches this machine's
+# loopback at 10.0.2.2. A connection to 10.0.2.2:OUTSIDE+port therefore comes
+# back in through the VM's network card, where the firewall applies.
 PROBE_PORTS=(6379 8080 9000)
 OUTSIDE=$(((PORT - 2222 + 1) * 10000))
 BASE=$CACHE/${IMAGE_URL##*/}
-# Provisioning (Docker, a firewall, node) takes minutes, and a reset that
-# paid it every time would put back the wait this script exists to remove. So
-# the first boot provisions, powers off, and keeps its disk as PROVISIONED;
-# every run after that is a throwaway overlay on top of it. Delete $CACHE to
-# provision afresh.
+# Provisioning takes minutes, so the first boot keeps its disk as PROVISIONED and
+# every run is a throwaway overlay on it. Delete $CACHE to provision again.
 PROVISIONED=$CACHE/provisioned.qcow2
 SEED=$CACHE/seed.iso
 KEY=$CACHE/id_ed25519
@@ -102,8 +86,8 @@ running() {
     [[ -f $STATE/pid ]] && kill -0 "$(cat "$STATE/pid")" 2>/dev/null
 }
 
-# The cloud-config installs PACKAGES, starts Docker, and puts a node new
-# enough for OpenClaw in /usr/local, the same on every distribution.
+# OpenClaw needs a newer node than the distributions package, so one goes in
+# /usr/local.
 seed() {
     local pub
     pub=$(cat "$KEY.pub")
@@ -169,8 +153,8 @@ wait_exit() {
     done
 }
 
-# provision builds PROVISIONED once: boot the cloud image with the seed, wait
-# for cloud-init to finish, and power off so the disk is consistent.
+# provision builds PROVISIONED once. It powers off at the end so the disk is
+# consistent.
 provision() {
     echo "provisioning the $DISTRO VM (once; takes several minutes)…"
     [[ -f $BASE ]] || {
@@ -238,7 +222,7 @@ cmd_run() {
     vssh "sudo install -m 0755 /tmp/$(basename "$bin") /usr/local/bin/hostveil"
 
     # In CI, a failure inside the VM writes its summary there; carry it out to
-    # the job's own, so it reads the same as a scenario run on the runner.
+    # the job's own.
     local summary=""
     if [[ -n ${GITHUB_STEP_SUMMARY:-} ]]; then
         summary=GITHUB_STEP_SUMMARY=/tmp/hv-summary.md
@@ -264,9 +248,8 @@ cmd_run() {
     return "$rc"
 }
 
-# One function, called on the last line: bash reads a script as it runs, and
-# a run lasts long enough to edit this file in the middle of one, which
-# otherwise ends it at whatever the edit left half-read.
+# Called on the last line: bash reads a script as it runs, so editing this file
+# during a run would otherwise break it.
 main() {
     case ${1:-} in
     up) cmd_up ;;

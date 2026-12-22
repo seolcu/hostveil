@@ -7,16 +7,12 @@ SKIP_TRIVY=false
 FORCE=false
 UNINSTALL=false
 
-# The repository every release artifact is fetched from, and the one the
-# build provenance attestation must name. One constant so a URL and the
-# identity being verified can never drift apart.
+# Release artifacts are fetched from here, and the build provenance attestation
+# must name it.
 REPO="seolcu/hostveil"
 
-# Colors mean one thing across all of hostveil: risk and success/failure,
-# never structure. This matches internal/clirender/text.go, the only other
-# place in the codebase that colors raw sequential terminal output: plain
-# 16-color ANSI, since a shell script can't assume
-# 24-bit support, and gated the same way `colorEnabled()` gates the CLI.
+# Colors mean risk and success or failure, as in internal/clirender/text.go.
+# Plain 16-color ANSI, because a shell script cannot assume 24-bit support.
 if [[ -t 1 && -z "${NO_COLOR+x}" ]]; then
   BOLD=$'\033[1m'; DIM=$'\033[2m'; RESET=$'\033[0m'
   RED=$'\033[31m'; GREEN=$'\033[32m'; YELLOW=$'\033[33m'
@@ -57,15 +53,9 @@ package_owner() {
 
 # uninstall removes what this script installed, and nothing else.
 #
-# It does not delete the state directory. That is where the
-# rollback checkpoints live (the backups of every file Hostveil has edited
-# on this host) and removing Hostveil is not a statement that the operator
-# no longer wants the ability to undo what it did. So the path is printed
-# with the command to remove it, and the decision stays theirs.
-#
-# trivy is likewise left in place: this script offers to install it, but it
-# is a general-purpose scanner that may well predate Hostveil or be used by
-# something else, and silently removing another tool is not ours to do.
+# The state directory stays, because it holds the rollback checkpoints: the
+# backups of every file Hostveil edited here. The command to remove it is
+# printed. trivy stays too, because something else may use it.
 uninstall() {
   local removed=false
   local target="${BIN_DIR}/hostveil"
@@ -176,17 +166,12 @@ case "$OS" in
 esac
 
 # ─── privilege ────────────────────────────────────────────────────────────
-# Installing into /usr/bin on Linux needs root. Which is not the same as needing
-# sudo, and the script used to assume it was: it called `sudo install`
-# unconditionally, so on a host where you are *already* root and sudo is not
-# installed it got all the way through downloading and verifying and then died
-# with "sudo: command not found". That is not an exotic host: Debian's own
-# default is root-only administration with no sudo, and every
-# `docker run … | bash` is the same shape. On macOS, /usr/bin is protected by
-# SIP, so binaries go to /usr/local/bin.
+# Installing into /usr/bin needs root, which is not the same as needing sudo: a
+# root shell on Debian or in a container often has none. On macOS, SIP protects
+# /usr/bin, so binaries go to /usr/local/bin.
 #
-# An array so that the empty case expands to nothing at
-# all, instead of to an empty argument that `install` would read as a filename.
+# An array, so the empty case expands to nothing and not to an empty argument
+# that `install` would read as a filename.
 SUDO=()
 if [[ ${EUID} -ne 0 ]]; then
   if [[ "$OS" == "darwin" && -d "$BIN_DIR" && -w "$BIN_DIR" ]]; then
@@ -317,8 +302,7 @@ elif command -v brew &>/dev/null; then PM="brew"
 fi
 
 # ─── OPTIONAL DEPENDENCY: TRIVY ───────────────────────────────────────────
-# Trivy enables image CVE scanning. Hostveil works fully without it, so it
-# is entirely optional and can be added later.
+# Trivy enables image CVE scanning. Hostveil works without it.
 DEP_TRIVY=true
 if [[ "$SKIP_TRIVY" != true ]] && ! $FORCE && [[ -t 0 ]] && ! command -v trivy &>/dev/null; then
   printf "  Install Trivy for optional image CVE scanning? [Y/n] "
@@ -363,8 +347,8 @@ install_tool() {
       case "$ARCH" in amd64) TRIVY_ARCH="64bit" ;; arm64) TRIVY_ARCH="ARM64" ;; esac
       TRIVY_TAR="trivy_${TRIVY_VER}_${TRIVY_OS}-${TRIVY_ARCH}.tar.gz"
       TRIVY_BASE="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VER}"
-      # Extract into its own directory. A bare `find` over $WORK_DIR would also
-      # match anything named trivy that another step left there.
+      # Extract into its own directory, so the `find` below cannot match a file
+      # another step left in $WORK_DIR.
       TRIVY_DIR="${WORK_DIR}/trivy-unpack"
       mkdir -p "$TRIVY_DIR"
 
@@ -373,11 +357,8 @@ install_tool() {
         return 1
       }
 
-      # Verified for the same reason Hostveil's own archive is: this is
-      # installed to $BIN_DIR and Hostveil then executes it. Trivy publishes
-      # checksums with every release, and skipping them here while insisting
-      # on them for Hostveil would secure the front door and leave the side
-      # one open.
+      # Verified like Hostveil's own archive, because it is installed to $BIN_DIR
+      # and Hostveil executes it.
       curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "${TRIVY_BASE}/trivy_${TRIVY_VER}_checksums.txt" \
         -o "${TRIVY_DIR}/checksums.txt" || {
         echo "  ${RED}ERROR:${RESET} could not download trivy's checksums; refusing to install it unverified" >&2
@@ -458,14 +439,10 @@ curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "$URL" -o "${WORK_DIR}/${TAR}" |
   exit 1
 }
 
-# Verification is mandatory, and every way it can fail is fatal.
-#
-# This used to warn and install anyway when the checksums file could not be
-# fetched or did not list the archive. That turns a network-level attacker
-# who can serve one file and block another into an attacker who can hand you
-# any binary they like, and this binary is about to be installed to
-# $BIN_DIR and run as root. There is no partial credit here: either the
-# artifact matches what the release published, or it does not get installed.
+# Verification is mandatory, and every way it can fail is fatal, including a
+# checksums file that cannot be fetched or does not list the archive. Otherwise
+# an attacker who can block one file could supply any binary, and this one runs
+# as root.
 echo "  ${DIM}•${RESET} hostveil: verifying checksum..."
 CHECKSUM_URL="https://github.com/${REPO}/releases/download/v${VERSION}/hostveil-checksums.txt"
 if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "$CHECKSUM_URL" -o "${WORK_DIR}/hostveil-checksums.txt"; then
@@ -488,13 +465,10 @@ if [[ "$EXPECTED" != "$ACTUAL" ]]; then
 fi
 echo "  ${GREEN}✓${RESET} checksum verified"
 
-# The checksums file comes from the same GitHub release as the tarball, so
-# matching it proves the download was not corrupted or partially swapped in
-# transit. It does not prove the release itself is genuine. The release workflow
-# mints a signed build provenance attestation tying the archive to the
-# workflow run and commit that produced it, and that is the claim worth
-# checking. Verified when gh is installed, recent enough, and authenticated;
-# skipped with a warning when gh lacks the subcommand or credentials.
+# The checksums file comes from the same release as the archive, so a match does
+# not prove the release is genuine. The build provenance attestation ties the
+# archive to the workflow run and commit that produced it. It is skipped with a
+# warning when gh lacks the subcommand or credentials.
 if command -v gh >/dev/null 2>&1; then
   if ! gh attestation verify --help >/dev/null 2>&1; then
     echo "  ${YELLOW}⚠${RESET} skipping build provenance check: installed gh does not support 'gh attestation verify'"

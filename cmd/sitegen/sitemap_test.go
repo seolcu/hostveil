@@ -9,16 +9,6 @@ import (
 	"testing"
 )
 
-// TestTheSitemapListsEveryRenderedPageExactlyOnce.
-//
-// The sitemap is built from the URLs the render loops compute, which is what
-// makes "a page that is rendered is in the sitemap" true by construction. This
-// checks the construction holds: it counts the HTML files sitegen
-// wrote and requires one <loc> each, no more and no fewer.
-//
-// A sitemap that silently lost a page would be indistinguishable from a
-// complete one, which is the failure mode of every reference in this
-// repository, and the reason the generator derives the lists.
 func TestTheSitemapListsEveryRenderedPageExactlyOnce(t *testing.T) {
 	root := repoRootFromSitegen(t)
 	raw, err := os.ReadFile(filepath.Join(root, "site", "sitemap.xml"))
@@ -63,8 +53,8 @@ func TestTheSitemapListsEveryRenderedPageExactlyOnce(t *testing.T) {
 		if !strings.HasPrefix(u.Loc, siteURL+"/") {
 			t.Errorf("%q is not an absolute URL under %s; a relative loc is ignored", u.Loc, siteURL)
 		}
-		// Every page exists in both languages, so every entry carries all
-		// three alternates; the same triple head.tmpl emits.
+		// Every page exists in both languages, so every entry carries all three
+		// alternates.
 		langs := map[string]bool{}
 		for _, l := range u.Links {
 			langs[l.Hreflang] = true
@@ -78,16 +68,6 @@ func TestTheSitemapListsEveryRenderedPageExactlyOnce(t *testing.T) {
 	}
 }
 
-// TestTheSitemapCarriesNoTimestamp.
-//
-// <lastmod> is the obvious thing to add and the one thing that cannot be
-// added. Its accurate sources are a file mtime or a build time, and either makes
-// two runs of the same commit produce different bytes, which CI checks with
-// `git diff --exit-code site/`, and which the whole generator rests on. A
-// constant date would be a lie a crawler acts on.
-//
-// Written down as a test because the next person to read
-// the sitemap spec will reach for it.
 func TestTheSitemapCarriesNoTimestamp(t *testing.T) {
 	raw := string(readSite(t, "sitemap.xml"))
 	for _, tag := range []string{"<lastmod>", "<changefreq>", "<priority>"} {
@@ -109,23 +89,9 @@ func TestRobotsPointsAtTheSitemap(t *testing.T) {
 	}
 }
 
-// TestTheCardImageDimensionsMatchTheFile.
-//
-// og:image:width and og:image:height are two integers describing a third
-// thing. They are read out of the PNG at generation time so they cannot
-// disagree with it; this checks that the reading worked, because the failure
-// mode of ogImageSize is to return 0,0 and emit two tags a scraper will
-// believe.
+// ogImageSize returns 0,0 on failure, so check that it read the file.
 func TestTheCardImageDimensionsMatchTheFile(t *testing.T) {
-	root := repoRootFromSitegen(t)
-	cwd, err := os.Getwd()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Chdir(root); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chdir(cwd) })
+	inRepoRoot(t)
 
 	w, h := ogImageSize()
 	if w == 0 || h == 0 {

@@ -1,15 +1,9 @@
 #!/usr/bin/env bash
 # What the kernel says is listening, and on which address.
 #
-# The external scan asks what answers from off the host; this asks what is
-# bound, which is the question the compose port-binding fixes are
-# about. The two disagree in an informative way: a port bound to 0.0.0.0
-# whose backend is not serving refuses a connection, so an external scan
-# reads it as closed while the binding is still wide open, and the moment
-# something starts serving behind it, it is exposed.
-#
-# The kernel's own answer, and so independent of Hostveil in the only sense
-# that matters: nothing here consults a rule set, ours or anyone's.
+# A port bound to 0.0.0.0 whose backend is not serving refuses a connection, so
+# the external scan reads it as closed while the binding is still open. The
+# compose port-binding fixes change the binding, which only this sees.
 set -euo pipefail
 
 command -v ss >/dev/null || { echo '{"error":"ss (iproute2) not installed"}'; exit 0; }
@@ -27,8 +21,8 @@ for line in sys.stdin:
         port = int(port)
     except ValueError:
         continue
-    # A wildcard bind is reachable on every interface the host has; "*" is
-    # how ss writes the v6 wildcard.
+    # A wildcard bind is reachable on every interface; "*" is how ss writes the
+    # v6 one.
     if addr in ("0.0.0.0", "::", "*", ""):
         public.append(port)
     elif addr.startswith("127.") or addr == "::1":

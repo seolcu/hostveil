@@ -11,13 +11,9 @@ import (
 )
 
 // PackageAsset is the release's own package file for this origin and
-// architecture, e.g. hostveil_3.17.0_linux_amd64.deb.
-//
-// The release publishes one per format per architecture, and installing it is
-// what keeps dpkg or rpm describing the filesystem correctly. There is no apt
-// or dnf repository to upgrade from, so `apt install --only-upgrade hostveil`
-// would find nothing and report success, which is the failure mode this
-// avoids by fetching the file the release has.
+// architecture, e.g. hostveil_3.17.0_linux_amd64.deb. Hostveil has no apt or dnf
+// repository, so `apt install --only-upgrade hostveil` would find nothing and
+// exit 0.
 func PackageAsset(o Origin, version string) (string, error) {
 	ext := ""
 	switch o {
@@ -31,12 +27,8 @@ func PackageAsset(o Origin, version string) (string, error) {
 	return fmt.Sprintf("hostveil_%s_%s_%s.%s", version, runtime.GOOS, runtime.GOARCH, ext), nil
 }
 
-// InstallPackage hands a downloaded package file to the tool that owns it.
-//
-// The file is installed by path. apt and dnf both accept
-// that and both record it properly, so the package database stays true and a
-// later `apt remove hostveil` still works, which is the whole reason for not
-// simply writing over /usr/bin/hostveil.
+// InstallPackage installs a downloaded package file by path through the package
+// manager, so its database stays correct.
 func InstallPackage(ctx context.Context, r platform.CommandRunner, o Origin, path string) error {
 	argv, err := installArgv(r, o, path)
 	if err != nil {
@@ -52,8 +44,8 @@ func installArgv(r platform.CommandRunner, o Origin, path string) ([]string, err
 	switch o {
 	case OriginDeb:
 		if platform.Has(r, "apt-get") {
-			// apt-get: apt prints that its CLI is not a stable
-			// interface for scripts, and this is a script.
+			// apt warns that its command line is not a stable interface for
+			// scripts.
 			return []string{"apt-get", "install", "-y", "--allow-downgrades", path}, nil
 		}
 		if platform.Has(r, "dpkg") {
@@ -73,10 +65,6 @@ func installArgv(r platform.CommandRunner, o Origin, path string) ([]string, err
 }
 
 // RemovePackage uninstalls through the tool that owns the binary.
-//
-// By package name here: removal is a database operation and the
-// file may already be gone. Unlike the install side this needs no repository,
-// so it is the ordinary command and it works everywhere.
 func RemovePackage(ctx context.Context, r platform.CommandRunner, o Origin) error {
 	var argv []string
 	switch {
@@ -97,12 +85,8 @@ func RemovePackage(ctx context.Context, r platform.CommandRunner, o Origin) erro
 	return nil
 }
 
-// Rebuild reinstalls a go-install binary from source, which is the only thing
-// that corresponds to how it got there.
-//
-// Replacing it with a release archive would work and would be wrong: somebody
-// who built from source gets a binary stamped with their build, and swapping
-// it for a published one discards that without saying so.
+// Rebuild reinstalls a go-install binary from source. A release archive would
+// replace the operator's own build with a published one.
 func Rebuild(ctx context.Context, r platform.CommandRunner) error {
 	if !platform.Has(r, "go") {
 		return fmt.Errorf("this binary was built with `go install` and the Go toolchain is no longer on PATH, " +
@@ -115,11 +99,9 @@ func Rebuild(ctx context.Context, r platform.CommandRunner) error {
 	return nil
 }
 
-// WriteTemp puts downloaded bytes somewhere a package tool can read them.
-//
-// Mode 0600 in a private directory: the file is about to be installed as root,
-// and a world-writable staging path would let another local account swap it
-// between the verification and the install.
+// WriteTemp puts downloaded bytes where a package tool can read them. The
+// directory is private, so another local account cannot swap the file between the
+// verification and the install.
 func WriteTemp(name string, data []byte) (path string, cleanup func(), err error) {
 	dir, err := os.MkdirTemp("", "hostveil-update-")
 	if err != nil {

@@ -9,12 +9,6 @@ import (
 	"testing"
 )
 
-// Host detection had no test at all, and it decides which distro-specific
-// branch every other checker takes: the updates checker skips itself
-// entirely on PMUnknown, and reads a completely different set of files on
-// apt than on dnf. Getting this wrong does not produce a wrong finding, it
-// produces a silently skipped domain.
-
 // pmRunner reports a fixed set of binaries as present.
 type pmRunner struct{ present map[string]bool }
 
@@ -37,9 +31,8 @@ func have(names ...string) pmRunner {
 	return pmRunner{present: m}
 }
 
-// The os-release files here are copied from the distros they name. ID_LIKE
-// sits next to ID on half of them, which is the trap: a prefix test that
-// accepted it reports Ubuntu as Debian and Rocky as Fedora.
+// Copied from the distros they name. A prefix test that accepted ID_LIKE would
+// report Ubuntu as Debian.
 func TestParseOSReleaseID(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, want string
@@ -71,8 +64,6 @@ func TestParseOSReleaseID(t *testing.T) {
 	}
 }
 
-// A host with no readable os-release is not an error: Detect is documented
-// as tolerant, and an unknown distro must degrade and let the scan go on.
 func TestAMissingOSReleaseIsEmptyNotFatal(t *testing.T) {
 	orig := osReleasePath
 	osReleasePath = filepath.Join(t.TempDir(), "nope")
@@ -83,9 +74,8 @@ func TestAMissingOSReleaseIsEmptyNotFatal(t *testing.T) {
 	}
 }
 
-// Order matters: Debian and Ubuntu ship both apt-get and (on some
-// images) other tools, so the most specific has to win. Getting this
-// backwards sends the updates checker down the wrong branch entirely.
+// Debian and Ubuntu images can carry other tools beside apt-get, so the order
+// decides which branch the updates checker takes.
 func TestDetectPackageManager(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -108,10 +98,7 @@ func TestDetectPackageManager(t *testing.T) {
 	}
 }
 
-// The running-init directory is a stronger signal than the binary being on
-// PATH: a container image can ship systemctl without systemd ever being
-// pid 1, and telling a user to `systemctl enable` something there is advice
-// that cannot work.
+// A container image can ship systemctl without systemd being pid 1.
 func TestDetectServiceManager(t *testing.T) {
 	realDir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(realDir, "systemd", "system"), 0o755); err != nil {
@@ -141,9 +128,8 @@ func TestDetectServiceManager(t *testing.T) {
 	}
 }
 
-// Detect must fill in what it can and leave the rest empty, and it must carry the runner through: checkers construct no
-// runner of their own, so an Env without one is a nil dereference waiting
-// in every domain.
+// Checkers use the runner from Env, so one without it would panic in every
+// domain.
 func TestDetectIsTolerantAndCarriesTheRunner(t *testing.T) {
 	orig := osReleasePath
 	osReleasePath = filepath.Join(t.TempDir(), "absent")

@@ -1,28 +1,19 @@
 #!/usr/bin/env bash
-# Put a throwaway host into the `seeded` profile: the
-# misconfigured self-hosted server the published measurements were taken on.
+# Put a throwaway host into the `seeded` profile: the misconfigured self-hosted
+# server the published measurements were taken on.
 #
 #   scripts/measure/seed.sh [--user NAME] [--no-instruments] [--force]
 #   scripts/measure/run.sh -c -p seeded /tmp/measurement.json
 #
-# This exists because the measurements page told a reader to clone the repo and
-# run the harness, and the harness measures whatever host it is pointed at. The
-# seeding lived in an unpublished script, so the published figures were not
-# reproducible by the instructions published beside them, and the fixture drifted
-# from the product without anything noticing: an earlier copy of it wrote the
-# OpenClaw config to ~/.config/openclaw/, which is not a path the agent checker
-# scans, so the domain reported "no agent runtime found" on a host seeded to have
-# two. internal/docs/seed_test.go now holds every path here against the checker.
-#
-# The fixtures are scripts/measure/fixtures/seed/ and fixtures/stacks/: the
-# host the published figures were taken on. The Vagrant demo grew its own
-# (demo/seed/, demo/stacks/) for a booth, so these stay as they were measured.
-#
-# IT EDITS THE HOST IT RUNS ON, destructively and without a way back: it opens
-# an SSH drop-in, adds a second UID 0 account, world-reads /etc/shadow, and
+# IT EDITS THE HOST IT RUNS ON, destructively and without a way back: it opens an
+# SSH drop-in, adds a second UID 0 account, world-reads /etc/shadow, and
 # publishes datastores on 0.0.0.0. Use a container or a VM you are willing to
 # throw away. It refuses to run anywhere that does not look like one unless
 # --force says otherwise.
+#
+# The fixtures are scripts/measure/fixtures/. They stay as they were measured;
+# the Vagrant demo has its own (demo/seed/, demo/stacks/).
+# internal/docs/seed_test.go holds the agent paths here to the checker.
 set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -39,7 +30,7 @@ while [ $# -gt 0 ]; do
       ;;
     --no-instruments) INSTRUMENTS=0; shift ;;
     --force) FORCE=1; shift ;;
-    -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
     *) echo "seed: unknown argument $1" >&2; exit 2 ;;
   esac
 done
@@ -50,16 +41,10 @@ say() { printf '\n==> %s\n' "$*"; }
 
 # --- what this host was made to look like -------------------------
 #
-# The measurement is only comparable across distributions if the fixture means
-# the same thing on each of them, and it cannot always: Alpine has no
-# unattended-upgrades and nothing that stands in for it, so a host seeded there
-# has no "automatic updates are switched off" weakness to find. The number that
-# comes back is then higher for a reason that has nothing to do with hostveil.
-#
-# That is the same failure this whole project is built against (an absence
-# read as an all-clear) so it is recorded. Every weakness declares itself as it is seeded, the manifest goes
-# where run.sh can put it in the measurement JSON, and a `require` that does
-# not arrive stops the script instead of producing a host that cannot be interpreted.
+# A distribution may be unable to express a weakness: Alpine has no
+# unattended-upgrades to switch off, so its score is higher for a reason that is
+# not about Hostveil. Every weakness is recorded in a manifest as it is seeded,
+# and run.sh puts that in the measurement JSON.
 MANIFEST=${SEED_MANIFEST:-/var/lib/hostveil-measure/seeded.json}
 DOCKER_BENCH_REV=154869da6418089decf7e1ab0cfca0e1cdfc5c49
 TRIVY_INSTALL_REV=dcbadb7b15076c405ce7d59f04cde9991b90da22
@@ -69,17 +54,15 @@ MISSING=()
 seeded() { SEEDED+=("$1"); }
 
 # unseedable records a weakness this distribution cannot express, with the
-# reason. It is not a failure: it is the difference between two hosts, which
-# is exactly what a cross-distribution measurement is for.
+# reason. It is not a failure.
 unseedable() {
   MISSING+=("$1|$2")
   printf '  -- %s: not seeded on %s (%s)\n' "$1" "$DISTRO_ID" "$2"
 }
 
-# require fails the run. Reserved for the weaknesses every supported
-# distribution can express: if one of those is missing, the host is broken,
-# and measuring it would report Hostveil finding
-# nothing on a host that was never made bad.
+# require fails the run. It is for the weaknesses every supported distribution
+# can express: without one of those, the measurement would describe a host that
+# was never made bad.
 require() {
   local what=$1 && shift
   if "$@"; then
@@ -90,9 +73,7 @@ require() {
   fi
 }
 
-# The weaknesses, each named once and testable on its own. They are functions
-# so that what is being asserted reads as a
-# sentence and shellcheck can see it.
+# The weaknesses, each testable on its own.
 have_docker()      { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }
 have_weak_ssh()    { grep -qiE '^[[:space:]]*PermitRootLogin[[:space:]]+yes' /etc/ssh/sshd_config.d/00-hostveil-demo.conf 2>/dev/null; }
 have_firewall()    { command -v "$1" >/dev/null 2>&1; }
@@ -134,10 +115,8 @@ write_manifest() {
 
 # --- the distribution seam -------------------------------------------------
 #
-# Everything below this line that touches a package manager, a service
-# manager, or a config path goes through one of these. The script used to call
-# apt-get and systemctl directly, which is why every published measurement was
-# taken on Ubuntu: not a decision, just the only host the fixture could build.
+# Everything below that touches a package manager, a service manager or a config
+# path goes through one of these.
 DISTRO_ID=unknown
 DISTRO_LIKE=""
 if [ -r /etc/os-release ]; then
@@ -154,9 +133,8 @@ case "$DISTRO_ID $DISTRO_LIKE" in
   *) echo "seed: unsupported distribution '$DISTRO_ID'; it needs an entry in the distro seam" >&2; exit 1 ;;
 esac
 
-# Alpine runs OpenRC, which is not a smaller systemd: it has no unit files, so
-# Hostveil's systemd domain skips there and the axis is renormalised away. That
-# is the behaviour worth measuring on it.
+# Alpine runs OpenRC and has no unit files, so the systemd domain skips there and
+# its axis is left out of the score.
 case "$PKG" in
   apt|dnf) INIT=systemd ;;
   apk) INIT=openrc ;;
@@ -199,17 +177,14 @@ svc_restart() {
   esac
 }
 
-# The names differ, and picking the wrong one fails silently: the service
-# simply never starts and the finding it was meant to produce never fires.
+# The names differ, and a service under the wrong name never starts.
 case "$PKG" in
   apt) SSHD_SVC=ssh; SSHD_PKG=openssh-server; REDIS_PKG=redis-server; REDIS_SVC=redis-server; REDIS_CONF=/etc/redis/redis.conf ;;
   dnf) SSHD_SVC=sshd; SSHD_PKG=openssh-server; REDIS_PKG=redis; REDIS_SVC=redis; REDIS_CONF=/etc/redis/redis.conf ;;
   apk) SSHD_SVC=sshd; SSHD_PKG=openssh; REDIS_PKG=redis; REDIS_SVC=redis; REDIS_CONF=/etc/redis.conf ;;
 esac
 
-# The guard is not security, it is a speed bump in front of an irreversible
-# script. A container or a VM is the intended target; anything else is very
-# likely somebody's actual machine.
+# This stops the script from running on somebody's actual machine by accident.
 disposable() {
   [ -f /.dockerenv ] && return 0
   [ -n "${container:-}" ] && return 0
@@ -234,16 +209,14 @@ fi
 export DEBIAN_FRONTEND=noninteractive
 
 SEED_HOME=$(getent passwd "$SEED_USER" 2>/dev/null | cut -d: -f6)
-# busybox getent is absent on a minimal Alpine; the passwd file is the same
-# file Hostveil's own agent checker reads, so fall back to it.
+# busybox getent is absent on a minimal Alpine.
 [ -n "$SEED_HOME" ] || SEED_HOME=$(awk -F: -v u="$SEED_USER" '$1 == u { print $6 }' /etc/passwd)
 [ -n "$SEED_HOME" ] || { echo "seed: no such user: $SEED_USER" >&2; exit 1; }
 
 say "base packages ($DISTRO_ID, $PKG, $INIT)"
 pkg_refresh
-# ufw is Debian's; Fedora ships firewalld and Alpine neither. Hostveil probes
-# ufw, firewall-cmd, nft and iptables in that order, so what matters is that
-# *a* firewall exists to be found switched off.
+# ufw is Debian's; Fedora ships firewalld and Alpine neither. A firewall has to
+# exist to be found switched off.
 case "$PKG" in
   apt) pkg_install ca-certificates curl git ufw "$SSHD_PKG" sudo iproute2 systemd-sysv python3 jq || true ;;
   dnf) pkg_install ca-certificates curl git firewalld "$SSHD_PKG" sudo iproute python3 jq || true ;;
@@ -261,21 +234,17 @@ if ! command -v docker >/dev/null 2>&1; then
 fi
 svc_enable docker || true
 docker version --format '{{.Server.Version}}' 2>&1 | tail -1 || true
-# Half the domains are about containers, so a host without a daemon is not a
-# different measurement, it is most of one missing.
+# Half the domains are about containers.
 require docker have_docker
 
 say "weak SSH: a drop-in that outranks the image's own"
-# Ubuntu's sshd_config includes sshd_config.d/*.conf at the top and sshd keeps
-# the FIRST value it obtains for each keyword, so the cloud image's own
-# drop-ins beat anything appended to the main file. The 00- prefix sorts ahead
-# of them. This also makes the fixture exercise the checker's Include handling.
+# sshd keeps the first value it reads for each keyword, and Ubuntu's sshd_config
+# includes sshd_config.d/*.conf at the top. The 00- prefix sorts ahead of the
+# cloud image's own drop-ins.
 install -d -m 0755 /etc/ssh/sshd_config.d
 install -m 0644 "$FIXTURES/seed/sshd_hostveil.conf" /etc/ssh/sshd_config.d/00-hostveil-demo.conf
-# Not every sshd_config includes the drop-in directory. Ubuntu's does at the
-# top of the file, which gives the 00- prefix precedence; Alpine's and Fedora's
-# may not, and a drop-in nothing reads seeds nothing. Prepend the Include when
-# it is absent, because sshd keeps the first value for each keyword.
+# Alpine's and Fedora's sshd_config may not include the drop-in directory.
+# Prepend the Include when it is absent.
 if ! grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config 2>/dev/null; then
   tmp_sshd=$(mktemp)
   {
@@ -293,24 +262,15 @@ say "firewall installed and left off, automatic updates installed and switched o
 case "$PKG" in
   apt) ufw --force disable >/dev/null 2>&1 || true; require firewall-off have_firewall ufw ;;
   dnf) svc_disable firewalld || true; require firewall-off have_firewall firewall-cmd ;;
-  # Alpine has no ufw and no firewalld. iptables with an empty ruleset is the
-  # accurate equivalent: a firewall mechanism present and not filtering anything,
-  # which is the state firewall.inactive describes.
+  # Alpine has no ufw and no firewalld. iptables with an empty ruleset is a
+  # firewall that is present and filters nothing.
   apk) require firewall-off have_firewall iptables ;;
 esac
 
-# unattended-upgrades is *installed* and then switched off, because that is
-# what an ordinary Ubuntu box looks like: the package ships with the
-# distribution and the operator turns it off, or a minimal image leaves the
-# periodic keys at zero.
-#
-# The distinction decides which remediation Hostveil offers, so seeding it
-# wrong measures the wrong path. Writing the config for a package that is not
-# installed (which this script used to do) produces a host no distribution
-# ships: the finding then carries no config path, Hostveil offers the exec
-# install instead of the one-file edit, and apt's postinst leaves an existing
-# "0" alone, so the fix completes and the finding survives. The harness caught
-# it, as an apt config file changing with no before-state recorded for it.
+# unattended-upgrades is installed and then switched off, which is what an
+# ordinary Ubuntu box looks like. Writing the config without the package would
+# make Hostveil offer the exec install and not the one-file edit, and apt's
+# postinst leaves an existing "0" alone, so the finding would survive the fix.
 case "$PKG" in
   apt)
     pkg_install unattended-upgrades || true
@@ -322,10 +282,7 @@ EOF
     seeded updates-off
     ;;
   dnf)
-    # Fedora's equivalent is dnf-automatic, installed and left disabled for the
-    # same reason: it is what an ordinary host looks like when the operator
-    # turned it off, and it is the state that decides which remediation
-    # Hostveil offers.
+    # Installed and left disabled, for the same reason as on Debian.
     pkg_install dnf-automatic || true
     svc_disable dnf-automatic.timer || true
     if command -v dnf-automatic >/dev/null 2>&1 || [ -f /etc/dnf/automatic.conf ]; then
@@ -335,41 +292,30 @@ EOF
     fi
     ;;
   apk)
-    # Alpine ships no unattended-upgrade mechanism at all, so there is nothing
-    # to install and switch off. The domain has no weakness to find here, and
-    # that raises the score for a reason that is about Alpine and not about
-    # Hostveil, which is why it is recorded.
+    # Alpine has nothing to install and switch off.
     unseedable updates-off "Alpine ships no unattended-upgrade mechanism"
     ;;
 esac
 
 say "host-level weaknesses: a native datastore on 0.0.0.0, a uid-0 twin, loose perms"
-# A NON-Docker datastore on every interface. This is the exposure a Compose
-# audit can never see, and the one Hostveil reports and declines to fix,
-# because the config path differs per datastore.
+# Hostveil reports a datastore outside Docker and does not fix it, because the
+# config path differs per datastore.
 pkg_install "$REDIS_PKG" || true
 if [ -f "$REDIS_CONF" ]; then
   sed -i 's/^bind .*/bind 0.0.0.0/; s/^protected-mode yes/protected-mode no/' "$REDIS_CONF" 2>/dev/null || true
-  # apt's postinst already starts the service before this edit runs, and
-  # `enable --now` on an already-running unit does not reload its config:
-  # it has to be a restart, or the listener stays on the package's default
-  # bind address and the weakness silently fails to seed.
+  # apt's postinst has already started the service, and `enable --now` does not
+  # reload a running unit, so it has to be a restart.
   svc_enable "$REDIS_SVC" || true
   svc_restart "$REDIS_SVC" \
     || redis-server "$REDIS_CONF" --daemonize yes >/dev/null 2>&1 || true
 fi
-# The listener is the weakness. This is the exposure a Compose
-# audit can never see, and it is the one Hostveil reports and declines to fix
-# because the config path differs per datastore, so a run without it is
-# missing the finding that argues for that decline.
 if have_exposed_redis; then
   seeded exposed-datastore
 else
   unseedable exposed-datastore "redis did not come up listening on 0.0.0.0:6379"
 fi
 
-# adduser on Alpine is busybox's and takes different flags from shadow's
-# useradd, which is not installed there by default.
+# busybox adduser takes different flags from shadow's useradd.
 if [ "$PKG" = apk ]; then
   pkg_install shadow >/dev/null 2>&1 || true
 fi
@@ -381,13 +327,8 @@ require uid0-twin have_uid0_twin
 require shadow-readable have_open_shadow
 
 say "sysctl overrides that fight the distribution's own defaults"
-# ptrace_scope=0 and perf_event_paranoid<2 are among the most-copied lines in
-# "gdb: Operation not permitted" and "perf: Permission denied" troubleshooting
-# guides; an operator running a game server or profiling a stuck daemon
-# applies both and drops them in sysctl.d to survive a reboot. This is an
-# operator undoing a hardened default; most of
-# the sysctl domain's other rules already match what these distributions ship
-# and would need a far less plausible edit to trip.
+# Common lines from "gdb: Operation not permitted" and "perf: Permission denied"
+# guides.
 cat > /etc/sysctl.d/98-local.conf <<'EOF'
 kernel.yama.ptrace_scope = 0
 kernel.perf_event_paranoid = -1
@@ -398,11 +339,8 @@ require debug-sysctl have_debug_sysctl
 say "an unhardened operator-written systemd unit"
 case "$INIT" in
   systemd)
-    # A hand-written backup unit with none of the sandboxing directives: what
-    # copying a tutorial's minimal [Unit]/[Service]/[Install] skeleton for a
-    # backup script produces, and one of the most common ways a self-hoster
-    # ends up with an *operator* unit (as opposed to a distro-packaged one) in
-    # the first place.
+    # A hand-written unit with none of the sandboxing directives, as a tutorial's
+    # minimal skeleton leaves it.
     cat > /usr/local/bin/backup-stacks.sh <<'EOF'
 #!/bin/sh
 set -eu
@@ -427,15 +365,9 @@ EOF
 esac
 
 say "AI agent runtime configs (OpenClaw + Hermes) under $SEED_HOME"
-# Neither project is packaged, and neither ships a daemon this could accurately
-# run, so this seeds their *configuration*. That is what the agent domain
-# judges: a runtime is detected by its home-directory layout, and the findings
-# are about the config's contents and the file modes around it.
-#
-# The paths matter and are pinned by internal/docs/seed_test.go
-# against internal/check/agent's own runtime table. A fixture that writes
-# somewhere the checker does not look produces "no agent runtime found" on a
-# host seeded to have two, and reads as a clean domain.
+# Only the configuration is seeded. The agent domain detects a runtime by its
+# home-directory layout and judges the config and the file modes.
+# internal/docs/seed_test.go holds these paths to the checker's own table.
 install -d -m 0700 -o "$SEED_USER" -g "$SEED_USER" "$SEED_HOME/.openclaw"
 install -d -m 0755 -o "$SEED_USER" -g "$SEED_USER" "$SEED_HOME/.openclaw/credentials"
 install -d -m 0700 -o "$SEED_USER" -g "$SEED_USER" "$SEED_HOME/.openclaw/state"
@@ -443,9 +375,6 @@ install -m 0644 -o "$SEED_USER" -g "$SEED_USER" "$FIXTURES/seed/openclaw.json" "
 
 install -d -m 0700 -o "$SEED_USER" -g "$SEED_USER" "$SEED_HOME/.hermes"
 install -m 0644 -o "$SEED_USER" -g "$SEED_USER" "$FIXTURES/seed/hermes.env" "$SEED_HOME/.hermes/.env"
-# These paths are the ones internal/docs/seed_test.go holds against the agent
-# checker's own table, which is what stopped an earlier copy of this script
-# writing them somewhere the scan never looks.
 require agent-configs have_agent_cfg
 
 say "compose stacks"
@@ -458,16 +387,14 @@ for dir in /opt/stacks/*/; do
   ( cd "$dir" && timeout 900 docker compose up -d 2>&1 | tail -2 ) \
     || echo "     (a service did not start; its compose file is still audited)"
 done
-# The compose *files* are what the container domain audits, so they are the
-# weakness: a service that failed to start still produces its findings.
+# The container domain audits the compose files, so a service that failed to
+# start still produces its findings.
 require compose-stacks have_stacks
 
 if [ "$INSTRUMENTS" = 1 ]; then
   say "the instruments the harness reports through"
-  # Absent ones are recorded as absent, so this is a
-  # convenience, but a run missing one is a run missing a whole column, and
-  # the CVE domain being absent also *raises* the score, because an excluded
-  # axis leaves the denominator.
+  # Without Trivy the CVE axis leaves the score's denominator, which raises the
+  # score.
   pkg_install lynis || echo "  lynis: install failed (no packaged lynis on $DISTRO_ID)"
   if [ ! -x /opt/docker-bench-security/docker-bench-security.sh ]; then
     if git init -q /opt/docker-bench-security &&

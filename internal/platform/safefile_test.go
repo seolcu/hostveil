@@ -38,10 +38,8 @@ func TestReadFileNoFollowRefusesASymlink(t *testing.T) {
 	}
 }
 
-// The FIFO case is the one that used to hang: open(2) on a FIFO with no
-// writer blocks until one appears, which for an attacker's FIFO is never.
-// The read runs in a goroutine so a regression shows up as a test failure
-// with a message.
+// open(2) on a FIFO with no writer blocks. The read runs in a goroutine so that a
+// regression fails the test instead of hanging it.
 func TestReadFileNoFollowDoesNotBlockOnAFIFO(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "fifo")
 	if err := syscall.Mkfifo(p, 0o600); err != nil {
@@ -158,9 +156,7 @@ func TestWriteFileAtomicBeneathDetectsAnExternalEdit(t *testing.T) {
 	}
 }
 
-// WriteFileAtomic must be able to create a file that does not exist yet,
-// that is the checkpoint store writing a fresh backup blob. Preserving the
-// owner of a file with no prior owner is not an error.
+// The checkpoint store writes new files this way, and they have no prior owner.
 func TestWriteFileAtomicCreatesANewFile(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "new.txt")
 	if err := WriteFileAtomic(p, []byte("hello"), 0o600); err != nil {
@@ -175,7 +171,6 @@ func TestWriteFileAtomicCreatesANewFile(t *testing.T) {
 	}
 }
 
-// Replacing an existing file keeps its mode, or a fix would silently tighten every file it touched.
 func TestWriteFileAtomicKeepsTheTargetMode(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "conf")
 	if err := os.WriteFile(p, []byte("old"), 0o644); err != nil {
@@ -189,8 +184,6 @@ func TestWriteFileAtomicKeepsTheTargetMode(t *testing.T) {
 	}
 }
 
-// The temporary must not survive a failure, or a directory of half-written
-// .hostveil-* files accumulates beside every file Hostveil has ever edited.
 func TestWriteFileAtomicLeavesNoTemporaryBehind(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "conf")

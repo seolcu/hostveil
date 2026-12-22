@@ -9,34 +9,15 @@ import (
 	"strings"
 )
 
-// The site had 32 pages, no sitemap and no robots.txt, so the only route in
-// for a crawler was whatever it happened to follow from the landing page, and
-// the Korean half is reachable only through a language switcher.
-//
-// Both files are generated here, and the URLs come from the render loops. main() already
-// computes View.Canonical for every page it writes; a page that is rendered is
-// therefore in the sitemap by construction, and a page that is not rendered
-// cannot be. That is the same move cmd/sitegen/changelog.go makes for the
-// changelog: derive, never copy.
-
 // page is one rendered URL and its two language alternates, captured as the
 // page is written.
 type page struct {
 	canonical, en, ko string
 }
 
-// sitemap renders the URL set as a sitemap with hreflang alternates.
-//
-// No <lastmod>, <changefreq> or <priority>. A real lastmod needs
-// a file mtime or a build timestamp, and either would make the output differ
-// between two runs of the same commit, which CI checks with
-// `git diff --exit-code site/`, and which the whole design of this generator
-// rests on. A fake one is worse than none. The other two elements have been
-// ignored by every major crawler for years.
-//
-// The xhtml:link alternates mirror what head.tmpl already emits per page, so a
-// crawler is told the same thing twice by two mechanisms that cannot disagree:
-// both are built from the same View.
+// sitemap renders the URL set with hreflang alternates. It has no <lastmod>: a
+// file mtime or build time would make the output differ between two runs of the
+// same commit, which CI checks. Crawlers ignore <changefreq> and <priority>.
 func sitemap(pages []page) string {
 	var b strings.Builder
 	b.WriteString(`<?xml version="1.0" encoding="UTF-8"?>` + "\n")
@@ -55,11 +36,6 @@ func sitemap(pages []page) string {
 }
 
 // robots allows everything and points at the sitemap.
-//
-// Nothing is disallowed. The one non-page file the site serves is
-// install.sh, which .github/workflows/pages.yml copies in at deploy time and
-// which the landing page tells people to curl: a site that told crawlers to
-// ignore its own install command would be hiding the thing it advertises.
 func robots() string {
 	return "User-agent: *\nAllow: /\n\nSitemap: " + siteURL + "/sitemap.xml\n"
 }
@@ -73,21 +49,12 @@ func writeSitemap(outDir string, pages []page) error {
 	return os.WriteFile(filepath.Join(outDir, "robots.txt"), []byte(robots()), 0o644)
 }
 
-// ogImageSize reads the dimensions of the card image out of the file itself.
-//
-// og:image:width and og:image:height are two integers describing a third
-// thing, which is the shape this repository keeps getting wrong; the
-// measurements page, the READMEs, a screenshot naming findings that do not
-// exist. Decoding the PNG header costs nothing and removes the possibility:
-// redraw the card at another size and the tags follow it.
-//
-// A failure here is not fatal. The tags are a hint to a link unfurler, and a
-// site that refuses to build because it could not measure a PNG would be
-// trading a real thing for a cosmetic one; the tags are simply omitted.
-// ogImage is the card a link to the site unfurls as: the same drawn card
-// scripts/social-preview.py makes for the repository, so a link to either
-// looks like the same product.
+// ogImage is the card a link to the site unfurls as, drawn by
+// scripts/social-preview.py.
 const ogImage = "social-preview.png"
+
+// ogImageSize reads the card's dimensions from the file for the og:image tags.
+// When it cannot be read, the size is 0 by 0 and the tags are omitted.
 
 func ogImageSize() (int, int) {
 	f, err := os.Open(filepath.Join("site", "assets", ogImage))

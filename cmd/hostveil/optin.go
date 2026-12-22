@@ -10,15 +10,10 @@ import (
 )
 
 // withDomains holds the opt-in domains --with named for this invocation.
-// buildEngine hands it to the engine, so every command that scans honours it
-// without its own plumbing.
+// buildEngine hands it to the engine.
 var withDomains []model.Source
 
 // addWithFlag registers --with on a command that scans.
-//
-// A flag on each command, because sudo's
-// env_reset would drop the variable on the re-exec (see elevate.go), and
-// because "no config file" rules out remembering the choice anywhere else.
 func addWithFlag(fs *flag.FlagSet) {
 	fs.Func("with", "also run these opt-in domains (comma-separated: "+optInNames()+")", func(v string) error {
 		srcs, err := parseOptIn(v)

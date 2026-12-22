@@ -1,21 +1,13 @@
 name: Release
 
-# Runs when a v* tag appears, which happens when a maintainer publishes a
-# release. The release and its tag are created by hand (see docs/RELEASING.md); this
-# workflow re-verifies the tagged commit, builds the artifacts, and attaches
-# them.
+# Runs when a maintainer publishes a release, which creates its v* tag (see
+# docs/RELEASING.md). It verifies the tagged commit, builds the artifacts and
+# attaches them.
 #
-# A `push: tags` trigger works here because the tag is created with a real
-# user's credentials. Events created with the default GITHUB_TOKEN do not
-# start workflow runs, which is what made this trigger unusable while
-# release-please was cutting the tag, and why its release pull request could
-# never satisfy the branch ruleset's required checks, so every release had to
-# go through an admin bypass. Removing release-please removes that whole
-# problem.
+# The tag has to be created with a real user's credentials: events created with
+# the default GITHUB_TOKEN do not start workflow runs.
 #
-# workflow_dispatch is the manual re-run: if the tag push does not start a run
-# for any reason, or goreleaser fails on something transient, this rebuilds
-# and re-uploads for an existing tag without needing a new one.
+# workflow_dispatch rebuilds and re-uploads for an existing tag.
 on:
   push:
     tags: ["v*"]
@@ -27,9 +19,8 @@ on:
 
 permissions: {}
 
-# Two releases in quick succession must not interleave their uploads. Queue
-# instead of cancelling: a run that has started attaching artifacts to a
-# release has to be allowed to finish.
+# Two releases must not interleave their uploads, and a run that has started
+# attaching artifacts has to finish.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -55,9 +46,7 @@ jobs:
           fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
 
-  # The same gate branch protection runs on pull requests, re-run against the
-  # exact commit the tag points at. The release pull request is gone, so this
-  # is no longer redundant: it is the only check that the tagged commit builds.
+  # The gate pull requests run, against the commit the tag points at.
   ci:
     needs: resolve
     permissions:
@@ -66,11 +55,9 @@ jobs:
     with:
       ref: ${{ needs.resolve.outputs.tag }}
 
-  # A tag must point at a commit that is on main. This is the guard for the
-  # failure that produced v3.0.0: a release published from a commit that was
-  # never on main, pointing every install.sh user at abandoned code. The tag
-  # ruleset does not prevent this: it only forbids updating and deleting a v*
-  # tag. Creating one on the wrong commit is allowed.
+  # A tag must point at a commit that is on main. The tag ruleset only forbids
+  # updating and deleting a v* tag, so one can be created on any commit, and
+  # install.sh would send every user to it.
   verify-on-main:
     needs: resolve
     runs-on: ubuntu-latest
@@ -90,10 +77,8 @@ jobs:
             echo "::error::Invalid release tag: $TAG (expected vMAJOR.MINOR.PATCH)"
             exit 1
           fi
-          # checkout gives us the triggering ref; main and the tag object are
-          # fetched explicitly so this works for a tag push and for a manual
-          # dispatch alike, and never silently compares against a ref that
-          # was not fetched.
+          # checkout gives the triggering ref. main and the tag are fetched
+          # explicitly, so this works for a tag push and for a manual dispatch.
           git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
           git fetch origin "+refs/tags/${TAG}:refs/tags/${TAG}"
 
@@ -109,15 +94,13 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
-      # Required to mint a build-provenance attestation for the release
-      # artifacts: id-token to request the OIDC token that identifies this
-      # workflow, attestations to record the signed statement.
+      # For the build-provenance attestation: id-token requests the OIDC token
+      # that identifies this workflow, attestations records the signed statement.
       id-token: write
       attestations: write
     runs-on: ubuntu-latest
     steps:
-      # Check out the tag by name, so
-      # the artifacts match the tag even if main has since moved.
+      # By name, so the artifacts match the tag even if main has moved.
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.tag }}
@@ -128,10 +111,8 @@ jobs:
           check-latest: true
       - name: Install syft
         uses: anchore/sbom-action/download-syft@v0
-      # Plain GITHUB_TOKEN is enough. The release already exists (a
-      # maintainer created it along with the tag) and goreleaser runs
-      # mode: keep-existing, so this only uploads archives, checksums, and
-      # SBOMs onto it and leaves the notes alone.
+      # The release already exists and goreleaser runs mode: keep-existing, so
+      # this uploads the artifacts and leaves the notes alone.
       - uses: goreleaser/goreleaser-action@v7
         with:
           args: release --clean
@@ -147,12 +128,9 @@ jobs:
             dist/*.sbom.json
             dist/hostveil-checksums.txt
 
-  # The release is published before any artifact exists, because a maintainer
-  # creates it to make the tag. What can be fixed is the consequence:
-  # scripts/install.sh resolves the version by following the /releases/latest
-  # redirect, and a draft release is not "Latest", so demoting a release
-  # whose build failed keeps installers on the last good version instead of
-  # sending them to tarballs that were never uploaded.
+  # The release is published before any artifact exists. install.sh follows the
+  # /releases/latest redirect, which skips drafts, so demoting a release whose
+  # build failed keeps installers on the last good version.
   demote-on-failure:
     needs: [resolve, ci, verify-on-main, goreleaser]
     if: >-

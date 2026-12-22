@@ -1,33 +1,19 @@
 #!/usr/bin/env python3
-"""Fail on the two claims in a measurement that are promises.
+"""Fail when a measurement breaks one of the claims Hostveil makes.
 
-Everything else the harness records is an observation: Lynis publishes a new
-release, a distribution changes a default, an image gets a new base, and the
-number moves without any diff being responsible. A check that turns red for
-those is a check somebody turns off within a month, and then the two claims
-below stop being checked either.
+Everything else the harness records is an observation, which can move with a
+Lynis release or a new base image. These fail:
 
-So exactly two things fail here.
+  The fixes changed no file. Without this, "every changed file was restored"
+  would pass on a host where `fix --all` did nothing.
 
-  Rollback restored every file the fixes changed. This is what makes editing
-  an operator's server a reasonable thing to ask for, and it either holds or
-  the feature is not what it says it is.
+  Rollback did not restore every file the fixes changed.
 
-  hostveil's own score moved at all. Not by how much, that is a judgement
-  about weighting and it is allowed to change. A run where nothing moved
-  means the fixes did not apply, or the scan is no longer reading what the
-  fixes wrote, and either way the harness measured nothing.
+  Hostveil's own score did not move. By how much is a judgement about
+  weighting and is not checked.
 
-There is a third, quieter one: the fixes have to have changed a file. Without
-it "every changed file was restored" is a statement about the empty set and
-passes on a host where `fix --all` did nothing at all.
-
-A control run has neither promise to make about rollback, because hostveil
-changed nothing to roll back. It keeps exactly one, and it is the sharper of
-the two: the score has to move when the host is hardened by somebody else's
-standard. A score that only responds to hostveil's own fixes is measuring
-Hostveil alone, and that is the failure the control group exists to
-detect.
+A control run has nothing to roll back and keeps only the last one: the score
+has to move when the host is hardened by another standard.
 
 Usage: check.py <measurement.json>
 """
@@ -51,31 +37,22 @@ def main():
     phases = doc.get("phases") or {}
     before = (phases.get("before") or {}).get("hostveil") or {}
 
-    # A Review fix Hostveil itself marks "not reversible" (installing a
-    # package, running a distribution upgrade) has no checkpoint by design,
-    # and the packages it pulls in can rewrite files no finding ever named
-    # (a compiler binary reinstalled as rkhunter's dependency, /etc/shadow
-    # rewritten by a new service account) as an ordinary side effect of doing
-    # exactly what it said. That is not the rollback promise breaking; it is
-    # the promise never having covered ground Hostveil declined to checkpoint
-    # in the first place. A run with nothing not-reversible in it is still
-    # held to the original, unconditional standard.
+    # A Review fix marked "not reversible" (installing a package, upgrading the
+    # distribution) has no checkpoint, and the packages it pulls in can rewrite
+    # files no finding named. A run with none of those is held to a complete
+    # restore.
     residue_expected = (doc.get("reviewed") or {}).get("not_reversible", 0) > 0
 
-    # Which phase the score is read from is the whole difference between the
-    # two runs. "after" is the host with Hostveil's own fixes on disk;
-    # "controlled" is the host somebody else hardened. Keyed off the phase
-    # that exists, so a run mislabelled
-    # with -p cannot be checked against the wrong claim.
+    # "after" is the host with Hostveil's fixes on disk, and "controlled" is the
+    # host hardened without it. Keyed off the phase that exists, so a wrong -p
+    # cannot select the wrong claim.
     control = "controlled" in phases
     later = "controlled" if control else "after"
     after = (phases.get(later) or {}).get("hostveil") or {}
 
     failures = []
 
-    # Every rollback claim below belongs to a run that applied fixes. A
-    # control run has none of them to make, and asserting them would fail it
-    # for the thing that defines it.
+    # The rollback claims apply only to a run that applied fixes.
     if not control:
         if not rollback.get("paths_changed_by_fixes"):
             failures.append(

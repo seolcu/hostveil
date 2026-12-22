@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-// adminBin writes an executable of the given name into a directory that is not
-// on PATH, and points adminDirs at it for the duration of the test.
+// adminBin writes a file of the given name into a directory that is not on PATH,
+// and points adminDirs at it for the duration of the test.
 func adminBin(t *testing.T, name string, mode os.FileMode) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -22,19 +22,10 @@ func adminBin(t *testing.T, name string, mode os.FileMode) string {
 	return path
 }
 
-// The defect this closes, at the layer it lives in.
-//
-// On Debian and its derivatives /usr/sbin is not on a non-root user's PATH, and
-// ufw, nft and iptables all live there. exec.LookPath therefore fails for a
-// firewall that is installed and running, and the firewall domain reads a
-// front-end it cannot find as one that is not installed, then reads every
-// front-end missing as "no firewall is active". A real Debian 13 host scored
-// 50/100 with a High finding unprivileged and 100/100 clean as root, minutes
-// apart, and the High one advised installing a firewall that was already
-// running.
+// Debian leaves /usr/sbin off a non-root user's PATH. If the search missed it, a
+// host running ufw would be reported as having no firewall.
 func TestLookPathFindsAToolThatOnlyLivesInAnAdminDir(t *testing.T) {
-	// A name PATH cannot possibly resolve, so a pass here can only come from
-	// the admin-directory search.
+	// A name PATH cannot resolve, so only the admin-directory search can find it.
 	const name = "hostveil-test-fw"
 	want := adminBin(t, name, 0o755)
 
@@ -51,9 +42,6 @@ func TestLookPathFindsAToolThatOnlyLivesInAnAdminDir(t *testing.T) {
 	}
 }
 
-// A file that is not executable is not a tool. Returning it would hand the
-// caller a path that fails at exec, which reads as "the tool errored": a
-// coverage gap where there is really nothing installed at all.
 func TestLookPathIgnoresANonExecutableFileInAnAdminDir(t *testing.T) {
 	const name = "hostveil-test-notabin"
 	adminBin(t, name, 0o644)
@@ -64,7 +52,6 @@ func TestLookPathIgnoresANonExecutableFileInAnAdminDir(t *testing.T) {
 	}
 }
 
-// A directory of the right name is not a tool either.
 func TestLookPathIgnoresADirectoryInAnAdminDir(t *testing.T) {
 	const name = "hostveil-test-dir"
 	dir := t.TempDir()
@@ -81,9 +68,7 @@ func TestLookPathIgnoresADirectoryInAnAdminDir(t *testing.T) {
 	}
 }
 
-// A name carrying a separator is a path the caller chose. Resolving its
-// basename under /usr/sbin would run a different program than the one named,
-// which is the one outcome worse than not finding it.
+// Resolving the basename under /usr/sbin would run a different program.
 func TestLookPathDoesNotRewriteAPathTheCallerGave(t *testing.T) {
 	const name = "hostveil-test-explicit"
 	adminBin(t, name, 0o755)
@@ -95,8 +80,7 @@ func TestLookPathDoesNotRewriteAPathTheCallerGave(t *testing.T) {
 	}
 }
 
-// PATH still wins. The admin directories are appended, so a host that
-// shadows a tool earlier on PATH keeps its own answer.
+// A host that shadows a tool earlier on PATH keeps its own answer.
 func TestPathStillWinsOverTheAdminDirs(t *testing.T) {
 	const name = "hostveil-test-shadowed"
 	adminBin(t, name, 0o755)

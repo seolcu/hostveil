@@ -16,9 +16,8 @@ func finding(sev model.Severity, fixed bool) model.Finding {
 	return f
 }
 
-// exitCode is Hostveil's CI contract and had no test at all. A regression
-// here silently turns every pipeline gate into a no-op (always 0) or a
-// permanent red (always 1), and nothing else in the suite would notice.
+// exitCode is the CI contract: wrong here, and every pipeline gate always passes
+// or always fails.
 func TestExitCode(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -53,10 +52,8 @@ func TestExitCode(t *testing.T) {
 	}
 }
 
-// A failed domain contributes no findings, so before this an unreachable
-// Docker socket silenced the two heaviest axes and the pipeline saw exit 0.
-// A blind scan and a clean host must not look the same to the one consumer
-// that never reads the output.
+// A failed domain contributes no findings, so without its own code a blind scan
+// would look like a clean host to CI.
 func TestExitCodeReflectsDomainState(t *testing.T) {
 	domain := func(st model.ScanState) model.DomainResult {
 		return model.DomainResult{Source: model.SourceCompose, State: st}
@@ -72,8 +69,6 @@ func TestExitCodeReflectsDomainState(t *testing.T) {
 		{"a degraded domain is reported and does not gate", nil, []model.DomainResult{domain(model.ScanDegraded)}, 0},
 		{"everything ran and found nothing", nil, []model.DomainResult{domain(model.ScanDone)}, 0},
 		{
-			// Findings win: the gate exists to answer "is this host exposed",
-			// and a domain that also failed does not make that less true.
 			"findings outrank an incomplete scan",
 			[]model.Finding{finding(model.SeverityHigh, false)},
 			[]model.DomainResult{domain(model.ScanError)},
@@ -95,10 +90,6 @@ func TestExitCodeReflectsDomainState(t *testing.T) {
 	}
 }
 
-// -h is a request. Go's flag package reports it as
-// flag.ErrHelp after printing usage, and treating that as a parse failure
-// made `hostveil scan --help` exit 2. The top-level form was fixed in #520
-// and the same bug survived one level down in every subcommand.
 func TestParseFlagsTreatsHelpAsSuccess(t *testing.T) {
 	for _, arg := range []string{"-h", "--help"} {
 		fs := flag.NewFlagSet("scan", flag.ContinueOnError)
@@ -134,25 +125,8 @@ type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }
 
-// needsRoot must not elevate for commands that only print, or a user
-// checking the version gets a password prompt.
-func TestNeedsRootExcludesPrintOnlyCommands(t *testing.T) {
-	for _, cmd := range []string{"version", "help", "bogus", ""} {
-		if needsRoot(cmd) {
-			t.Errorf("%q should not trigger elevation", cmd)
-		}
-	}
-	for _, cmd := range []string{"scan", "tui", "fix", "serve", "web", "explain", "rollback", "history", "update", "uninstall"} {
-		if !needsRoot(cmd) {
-			t.Errorf("%q reads root-only state and should elevate", cmd)
-		}
-	}
-}
-
-// The dispatch bug: a leading flag set explicit=false, which on a terminal
-// picked the TUI, and cmdTUI ignores its arguments entirely. So `hostveil
-// --json` opened the TUI and printed no JSON, and `hostveil --bogus` opened
-// the TUI and reported no error, while both behaved correctly when piped.
+// A leading flag has to reach scan's parser on a terminal as well, or the TUI
+// would open and drop it.
 func TestResolveCommand(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -165,9 +139,6 @@ func TestResolveCommand(t *testing.T) {
 		{"nothing on a terminal opens the TUI", nil, true, "tui", nil},
 		{"nothing when piped prints a scan", nil, false, "scan", nil},
 
-		// The regressions. Both must reach scan with the flag intact, on a
-		// terminal as well as piped, so the flag is either honored or refused,
-		// and never silently dropped.
 		{"--json on a terminal reaches scan", []string{"--json"}, true, "scan", []string{"--json"}},
 		{"--json piped reaches scan", []string{"--json"}, false, "scan", []string{"--json"}},
 		{"unknown flag reaches scan to be rejected", []string{"--bogus"}, true, "scan", []string{"--bogus"}},
@@ -190,8 +161,6 @@ func TestResolveCommand(t *testing.T) {
 	}
 }
 
-// TTY-ness must never change whether a flag is honored: only what happens
-// when there are no arguments at all.
 func TestFlagHandlingDoesNotDependOnTTY(t *testing.T) {
 	for _, args := range [][]string{{"--json"}, {"--bogus"}, {"-v", "--no-color"}, {"scan"}} {
 		tty, _ := resolveCommand(args, true)
@@ -202,12 +171,8 @@ func TestFlagHandlingDoesNotDependOnTTY(t *testing.T) {
 	}
 }
 
-// A mistyped --theme is a usage error:
-// the user asked for something specific and did not get it. It is caught
-// before the TUI's terminal check, so it reports the same way when piped.
-// The subcommands are called directly: run() would
-// re-exec under sudo, and a *valid* theme would leave cmdServe listening
-// forever. Both must refuse before either of those can happen.
+// The subcommands are called directly: run() would re-exec under sudo, and a
+// valid theme would leave cmdServe listening.
 func TestUnknownThemeIsAUsageError(t *testing.T) {
 	t.Setenv("HOSTVEIL_NO_SUDO", "1")
 	for name, cmd := range map[string]func(context.Context, []string) int{"tui": cmdTUI, "serve": cmdServe} {
@@ -217,8 +182,6 @@ func TestUnknownThemeIsAUsageError(t *testing.T) {
 	}
 }
 
-// resolveTheme is the one place the precedence lives; every UI goes through
-// it, so a valid flag must survive whatever the environment happens to say.
 func TestResolveThemePrefersTheFlag(t *testing.T) {
 	t.Setenv(themeEnv, "gruvbox")
 	got, err := resolveTheme("nord")
@@ -241,22 +204,10 @@ func TestResolveThemeReadsTheEnvironment(t *testing.T) {
 	}
 }
 
-// TestTheGateStillMeansWhatItMeant is the compatibility claim the severity
-// change makes to everyone running `hostveil scan` in CI.
-//
-// The gate is documented in two languages as "exit 1 when any unfixed finding
-// is Critical or High". Those two levels became one (now called High) and the
-// promise is that the *set* did not move: everything that gated before gates
-// now, and nothing that did not has started to. A pipeline that has been
-// green stays green for the same reasons.
-//
-// It is written against the old scale's ordinals, because its constants
-// no longer exist and the numbers are what a snapshot
-// on disk holds, and reading one back is the only way left to name a level
-// this build has never heard of.
+// High replaced the older Critical and High levels. The set of findings that
+// fails a CI gate must be the same as on the four-level scale, which snapshots on
+// disk still hold as ordinals.
 func TestTheGateStillMeansWhatItMeant(t *testing.T) {
-	// The four-level scale, by the ordinal each level was serialized as, and
-	// whether it gated.
 	for _, tc := range []struct {
 		ordinal int
 		name    string

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Assemble one measurement run into the JSON that gets committed.
 
-run.sh leaves every phase and every hash table in a working directory; this
-turns that pile into a document. It is a separate file because the rollback comparison is the part of the harness most easily got
-subtly wrong, and a heredoc cannot be read on its own or tested.
+run.sh leaves every phase and every hash table in a working directory, and this
+turns them into one document.
 
 Usage: report.py <workdir> <profile>
 """
@@ -72,9 +71,6 @@ def host():
     except OSError:
         pass
     out["kernel"] = os.uname().release
-    # The architecture, because the page wants to say it and had nothing to
-    # say it from. It named one anyway, out of the filename, which is the
-    # one claim on that page nothing checked.
     out["arch"] = os.uname().machine
     return out
 
@@ -82,17 +78,13 @@ def host():
 def rollback_verdict(work):
     """Did undoing every fix put the watched paths back byte for byte?
 
-    Three tables: before the fixes, after them, and after the rollback. The
-    before table is the authority: it was taken off the live filesystem
-    before Hostveil wrote anything, which is the only reading a checkpoint
-    cannot influence.
+    The before table was taken off the live filesystem before Hostveil wrote
+    anything, so a checkpoint cannot influence it.
 
-    A path that only appears after the fixes ran is a file a fix created.
-    Whether its absence beforehand is *known* depends on where it lives: the
-    directories run.sh enumerates whole were listed entry by entry, so a name
-    missing from that listing was not there. Anywhere else, the
-    before-state was never observed, and the run says so instead of assuming
-    it.
+    A path that only appears after the fixes ran is a file a fix created. Its
+    absence beforehand is known only in the directories run.sh enumerates
+    whole. Anywhere else the before-state was never observed, and the run
+    reports that.
     """
     before = read_hashes(os.path.join(work, "hash.before"))
     after = read_hashes(os.path.join(work, "hash.after"))
@@ -127,23 +119,13 @@ def rollback_verdict(work):
     }
 
 
-# The identifier sets each instrument reports, and where to find them.
+# The report diffs the sets of identifiers each instrument reports, because one
+# check clearing while another appears leaves a count unchanged. The labels carry
+# no dots: the documentation test addresses a figure by dotted path.
 #
-# A count is not evidence (one check clearing while another appears leaves
-# the total where it was) so the report diffs the sets and says which
-# identifiers left and which arrived.
-#
-# The labels carry no dots. The documentation test addresses a figure in this
-# document by dotted path, so a key containing one would be unreachable from
-# the page that publishes it.
-# The order phases are reported in, which is the order they happen in. A run
-# carries a subset: Hostveil runs take before → after → restarted → reviewed →
-# restored, and a control run takes before → controlled, because nothing
-# Hostveil does is involved in one.
-#
-# "restored" sorts last even though a control run never reaches it:
-# every delta is measured against "before", so this list is about reading
-# order.
+# PHASE_ORDER is the order phases happen in. A run carries a subset: Hostveil
+# runs take before, after, restarted, reviewed, restored, and a control run takes
+# before, controlled.
 PHASE_ORDER = ("before", "controlled", "after", "restarted", "reviewed", "restored")
 
 SETS = [
@@ -158,13 +140,10 @@ SETS = [
 def deltas(phases):
     """What moved, per instrument, against the before-state.
 
-    Both comparisons are reported because they answer different questions.
-    `after` is the host with the files changed and nothing restarted, which
-    is exactly what `hostveil fix --all` leaves behind. `restarted` is the
-    same host once the services have read those files. An instrument that
-    moves only in the second column is not a fix that failed: it is a fix
-    that is not in force yet, and the difference is the single most useful
-    thing this harness has to say.
+    `after` is the host with the files changed and nothing restarted, which is
+    what `hostveil fix --all` leaves behind. `restarted` is the same host once
+    the services have read those files. An instrument that moves only in the
+    second is reading a fix that was not in force yet.
     """
     out = {}
     if "before" not in phases:
@@ -194,9 +173,7 @@ def deltas(phases):
 def fix_phase(work):
     """What `fix --all --yes` said it did.
 
-    Read out of the CLI's own output,
-    because a fix that failed leaves no checkpoint and would otherwise not
-    appear anywhere in the report at all.
+    Read from the CLI's output, because a fix that failed leaves no checkpoint.
     """
     lines = read_lines(os.path.join(work, "fix.log"))
     attempted, failed = 0, []
@@ -229,20 +206,10 @@ SEED_MANIFEST = os.environ.get(
 def seeded_manifest():
     """What the fixture managed to seed, and what this distribution could not.
 
-    The measurement is only comparable across distributions if the host means
-    the same thing on each, and it cannot always: Alpine ships no
-    unattended-upgrade mechanism, so there is no "automatic updates are off"
-    weakness there to find. The updates axis then reads better on Alpine for a
-    reason that has nothing to do with hostveil.
-
-    Publishing the score without saying so would be the same mistake the
-    scanner itself is built against (an absence read as an all-clear) so the
-    manifest travels with the numbers.
-
-    A run on a host seeded by an older copy of seed.sh has no manifest, and
-    that is reported as absent: "nothing was
-    recorded" and "nothing was missing" are the two readings this whole
-    harness exists to keep apart.
+    A distribution may be unable to express a weakness (Alpine has no
+    unattended upgrades to switch off), which raises its score. A missing
+    manifest is reported as an error, because "nothing was recorded" and
+    "nothing was missing" are different.
     """
     if not os.path.exists(SEED_MANIFEST):
         return {"error": "no seed manifest at " + SEED_MANIFEST}
@@ -257,11 +224,8 @@ def main():
 
     phases = {}
     for phase in PHASE_ORDER:
-        # Only the phases that ran. A control run has two of them and
-        # a Hostveil run has five, and reading a fixed list would put an
-        # {"error": "No such file"} object under every phase the other kind of
-        # run does not have; a report that looks like five failed
-        # measurements.
+        # Only the phases that ran, so a report has no error object for a phase
+        # that does not belong to this kind of run.
         if not os.path.exists(os.path.join(work, phase + ".hostveil.json")):
             continue
         phases[phase] = {
@@ -283,10 +247,8 @@ def main():
         "phases": phases,
         "deltas": deltas(phases),
     }
-    # The hostveil-driven keys are omitted when nothing
-    # applied a fix. "attempted: 0, failed: []" is a claim that Hostveil tried
-    # nothing and succeeded, which is not what a control run means; it means
-    # Hostveil was never asked.
+    # Omitted when nothing applied a fix. "attempted: 0" would say Hostveil tried
+    # and had nothing to do.
     if os.path.exists(os.path.join(work, "fix.log")):
         doc["fixes"] = fix_phase(work)
     if os.path.exists(os.path.join(work, "reviewed.json")):

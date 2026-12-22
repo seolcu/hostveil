@@ -4,42 +4,19 @@
     pip install fonttools brotli
     python3 scripts/korean-subset.py
 
-Why the site ships a font at all. The site is set in the reader's own system
-face (San Francisco, Segoe UI, whatever the desktop uses) and for Latin that
-is the whole story. For Hangul it is not: a Mac draws it in Apple SD Gothic
-Neo, Windows in Malgun Gothic, and a Linux desktop in whatever the
-distribution happened to install, often under a name the stack did not ask
-for ("Noto Sans KR" is the Google Fonts name; distributions register "Noto
-Sans CJK KR"). So the Korean pages carry one sans of their own, and Korean
-reads the same on every machine.
+The site uses the reader's system font. For Hangul that differs on every
+machine, so the Korean pages carry Noto Sans KR.
 
-One family, Noto Sans KR, for both body and labels. The site used to be a
-Georgia serif with monospace labels, and carried a Korean serif (Nanum
-Myeongjo) for the body beside this sans for the labels. The brand moved to a
-single sans, and a second Korean face would now only be a second voice.
+The full face is megabytes, so this keeps only the syllables the site uses. A
+new syllable then falls back to a system font in the middle of a word. The
+script writes a manifest of what it built, and internal/docs/koreanfont_test.go
+fails when a page uses a syllable outside it.
 
-Why a subset. Korean is 11,172 syllables and the full face is megabytes. The
-whole Korean site (16 pages) uses 766 of them, so the subset is the site's
-own repertoire and nothing else, which is what gets a weight down to
-about 50KB. **This is why internal/docs/koreanfont_test.go exists**: a subset
-is silent when it is wrong. Write one new Korean sentence with one syllable
-that was not in the site when this ran, and that syllable alone falls back to
-a system font mid-word: a different face, a different weight, at a size
-no one chose. It is invisible to anyone reviewing the diff and invisible to
-anyone whose system font happens to look close enough. The manifest this
-writes is what the test reads, so the build fails instead.
+Every @font-face in site/korean.css has a unicode-range of the Hangul blocks,
+so Latin text keeps the system face and is left out of the subset.
 
-Hangul only. Every @font-face in site/korean.css carries a unicode-range of
-the Hangul blocks, so Latin, digits and punctuation keep coming from the
-system face exactly as they do on the English pages, and an
-English page (which contains three Hangul syllables, the 한국어 switcher)
-downloads none of this. That is also why the subset drops the Latin the source
-faces carry: unicode-range means it could never be reached.
-
-Not byte-reproducible. woff2 output depends on the fonttools and
-brotli versions, so this is not wired into the `git diff --exit-code site/`
-gate the way cmd/sitegen is. What is pinned is coverage, which does not depend
-on either.
+woff2 output depends on the fonttools and brotli versions, so the result is not
+byte-reproducible and is not in the `git diff --exit-code site/` gate.
 """
 
 from __future__ import annotations
@@ -56,10 +33,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 KO_HTML = ROOT / "site" / "ko"
 OUT = ROOT / "site" / "assets" / "fonts"
 
-# Pinned to a commit: this has to fetch the same bytes in a
-# year's time, and google/fonts rebuilds these files in place. The digest is
-# checked as well, so a URL that starts answering with something else fails
-# loudly.
+# Pinned to a commit, because google/fonts rebuilds these files in place. The
+# digest is checked too.
 UPSTREAM = "https://raw.githubusercontent.com/google/fonts/e1118da94a8cb00cf6d06cdac9ef13eb1e5c6ab7"
 
 SOURCES = [
@@ -75,9 +50,8 @@ SOURCES = [
     },
 ]
 
-# The blocks site/korean.css declares as the unicode-range. Syllables are what
-# modern Korean is written in; the jamo blocks are here so that a
-# stray ㄱ or a decomposed syllable is covered.
+# The blocks site/korean.css declares as the unicode-range. The jamo blocks cover
+# a stray jamo or a decomposed syllable.
 HANGUL_BLOCKS = [
     (0x1100, 0x11FF),  # Hangul Jamo
     (0x3130, 0x318F),  # Hangul Compatibility Jamo
@@ -95,9 +69,7 @@ def in_hangul(ch: str) -> bool:
 def site_hangul() -> list[str]:
     """Every Hangul codepoint the generated Korean site contains.
 
-    The whole file is read, attributes included: an aria-label and a title
-    attribute are read aloud and shown in a tooltip, so a syllable there needs
-    a glyph as much as one in a paragraph does.
+    Attributes count too: a title attribute is shown in a tooltip.
     """
     pages = sorted(KO_HTML.rglob("*.html"))
     if not pages:
@@ -151,10 +123,8 @@ def main() -> None:
             f"--output-file={out}",
             "--flavor=woff2",
             "--text=" + "".join(chars),
-            # Nothing here needs shaping: modern Korean is precomposed
-            # syllables, one codepoint to one glyph. Keeping the layout
-            # tables would keep the jamo composition machinery for jamo
-            # this site does not use.
+            # Modern Korean is precomposed syllables, one codepoint to one glyph,
+            # so the layout tables are not needed.
             "--layout-features=",
             "--no-hinting",
             "--drop-tables+=DSIG",

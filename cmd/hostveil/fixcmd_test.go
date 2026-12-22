@@ -15,15 +15,11 @@ import (
 	"github.com/seolcu/hostveil/internal/history"
 )
 
-// `fix` and `rollback` are the two commands that change the host, and
-// neither had a single test: every assertion in this package stopped at flag
-// parsing. What follows drives them through a fake Docker daemon and a real
-// compose file in a temp directory, so the whole path (scan, resolve the
-// finding, preview, prompt, apply, checkpoint, roll back) runs for real
-// without touching the machine running the tests.
+// These tests drive `fix` and `rollback` through a fake Docker daemon and a real
+// compose file in a temp directory.
 
-// exposedRedis is the fixture: a datastore published on 0.0.0.0, which is
-// compose.ds018; High, and Auto-fixable by binding it to loopback.
+// exposedRedis publishes a datastore on 0.0.0.0, which is compose.ds018: High,
+// and Auto-fixable by binding it to loopback.
 const exposedRedis = "services:\n  cache:\n    image: redis\n    ports:\n      - \"6379:6379\"\n"
 
 // fixtureHost points newEngine at a temp compose file and a temp state
@@ -37,9 +33,8 @@ func fixtureHost(t *testing.T) string {
 	}
 	stateDir := t.TempDir()
 
-	// One engine for the whole test: the CLI builds a fresh one per command,
-	// but they must share a state directory or a fix applied by `fix` would
-	// be invisible to `history`.
+	// Every engine built here shares one state directory, or a fix applied by
+	// `fix` would be invisible to `history`.
 	build := func() *core.Engine {
 		return core.New(core.Config{
 			Registry: check.NewRegistry(composecheck.New()),
@@ -50,9 +45,6 @@ func fixtureHost(t *testing.T) string {
 	}
 	origEngine, origEngineWithAI := newEngine, newEngineWithAI
 	newEngine = build
-	// explain goes through this seam instead, so it needs the same
-	// fixture; otherwise a test builds a fake engine and then reaches past
-	// it into the real host the moment --ai (or its absence) is checked.
 	newEngineWithAI = func(bool) *core.Engine { return build() }
 	t.Cleanup(func() { newEngine, newEngineWithAI = origEngine, origEngineWithAI })
 	return path
@@ -94,8 +86,6 @@ func TestFixAppliesAndPrintsTheRollbackID(t *testing.T) {
 	}
 }
 
-// The confirmation is the last thing between a user and a changed host, so
-// declining it must change nothing at all.
 func TestFixDecliningTheConfirmationChangesNothing(t *testing.T) {
 	path := fixtureHost(t)
 	withStdin(t, "n\n")
@@ -114,8 +104,6 @@ func TestFixDecliningTheConfirmationChangesNothing(t *testing.T) {
 	}
 }
 
-// Anything other than an explicit yes is a no. A prompt that treats a
-// stray keystroke as consent is worse than no prompt.
 func TestFixOnlyAnExplicitYesApplies(t *testing.T) {
 	for _, answer := range []string{"", "\n", "no\n", "maybe\n", "Y E S\n"} {
 		path := fixtureHost(t)
@@ -127,10 +115,8 @@ func TestFixOnlyAnExplicitYesApplies(t *testing.T) {
 	}
 }
 
-// Two prompts in a row used to lose the second answer: each call built its
-// own bufio.Scanner over os.Stdin, and the first read ahead into a buffer
-// that went out of scope with it. The confirmation then read EOF, which is
-// "no", so a Review fix could never be applied interactively at all.
+// A reader per prompt reads ahead, and the second prompt then sees EOF, which is
+// a "no".
 func TestTwoPromptsInARowBothGetTheirAnswer(t *testing.T) {
 	withStdin(t, "1\ny\n")
 	if got := prompt("first: "); got != "1" {
@@ -158,8 +144,6 @@ func TestFixWithNoArgumentIsAUsageError(t *testing.T) {
 	}
 }
 
-// --all must touch only Auto findings. The compose fixture has a Manual one
-// (a hardcoded secret is not machine-fixable), which must survive untouched.
 func TestFixAllAppliesOnlyTheSafeOnes(t *testing.T) {
 	path := fixtureHost(t)
 
@@ -178,23 +162,16 @@ func TestFixAllAppliesOnlyTheSafeOnes(t *testing.T) {
 	}
 }
 
-// A batch where every fix failed used to print "✓ Applied 0 · failed 3" and
-// exit 0.
-//
-// The tick and the status are the two things an unattended caller reads, and
-// both said the run had gone fine. `scan` has documented the opposite
-// contract since it was written (a non-zero status means the run did not do
-// what it was asked) and `fix --all` is the command most likely to be in a
-// cron line.
+// An unattended caller reads the mark and the exit status, so both have to show
+// the failure.
 func TestFixAllReportsFailureWhenNothingCouldBeApplied(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through a read-only directory, so the fix cannot be made to fail this way")
 	}
 	path := fixtureHost(t)
 
-	// The fix writes through a temp file beside the target, so a directory
-	// no account may write to is what stops it, and it stops it at the write,
-	// after the backup, which is the failure shape that matters.
+	// The fix writes through a temp file beside the target, so a read-only
+	// directory stops it at the write, after the backup.
 	dir := filepath.Dir(path)
 	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
@@ -242,9 +219,8 @@ func TestHistoryThenRollbackRestoresTheFile(t *testing.T) {
 	}
 }
 
-// An operator's later edit is not something to discard silently. Rollback
-// keeps no backup of its own, so it declines, and the CLI has to report
-// that as a decision.
+// Rollback keeps no backup of its own, so overwriting a later edit could not be
+// undone.
 func TestRollbackDeclinesOverAnExternalEdit(t *testing.T) {
 	path := fixtureHost(t)
 	if code, _ := runCmd(t, func() int {
@@ -269,8 +245,6 @@ func TestRollbackDeclinesOverAnExternalEdit(t *testing.T) {
 	}
 }
 
-// --force is the escape hatch, and it must work: a decline the
-// user cannot override is just a failure.
 func TestRollbackForceOverridesTheDecline(t *testing.T) {
 	path := fixtureHost(t)
 	if code, _ := runCmd(t, func() int {
@@ -322,8 +296,7 @@ func TestHistoryOnAFreshHostSaysSo(t *testing.T) {
 	}
 }
 
-// rollbackIDFrom pulls a checkpoint ID out of what `history` printed, which
-// is exactly how an operator gets one.
+// rollbackIDFrom pulls a checkpoint ID out of what `history` printed.
 func rollbackIDFrom(t *testing.T, listing string) string {
 	t.Helper()
 	const marker = "hostveil rollback "

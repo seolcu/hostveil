@@ -11,29 +11,12 @@ import (
 	"testing"
 )
 
-// The nightly workflow fuzzes each target for five minutes, from a matrix it
-// lists by hand. Nothing connects that list to the targets that exist, so a
-// Fuzz function added tomorrow is never fuzzed, and the failure is silent in
-// the worst way: nightly stays green, the matrix still names four targets, and
-// the new parser is the one no fuzz target exercises.
-//
-// This is the same shape as the shellcheck step that named two of thirteen
-// scripts, and as the E2E selection that matched no domain: a claim living
-// outside Go, where the compiler cannot hold it to anything. So the set is
-// derived from the source and compared, in both directions: a target listed
-// but absent would fail the nightly run loudly, at 5 AM. This catches it
-// earlier.
 var (
 	fuzzMatrixTarget  = regexp.MustCompile(`(?m)^\s*-?\s*target:\s*(\w+)\s*$`)
 	fuzzMatrixPackage = regexp.MustCompile(`(?m)^\s*-?\s*package:\s*(\S+)\s*$`)
 )
 
-// fuzzTargets walks the repository for Fuzz functions, returning each target
-// name against the package path it lives in.
-//
-// Extracted so more than one thing can be held to the real list. It was inline
-// in the test below, which is why AGENTS.md was free to name three of the five:
-// the workflow was pinned and the prose beside it was not.
+// fuzzTargets returns each Fuzz function in the repository with its package path.
 func fuzzTargets(t *testing.T) map[string]string {
 	t.Helper()
 	root := repoRoot(t)
@@ -54,7 +37,7 @@ func fuzzTargets(t *testing.T) map[string]string {
 		}
 		f, perr := parser.ParseFile(token.NewFileSet(), path, nil, 0)
 		if perr != nil {
-			return nil // not this test's job to report unparseable Go
+			return nil // the compiler reports this
 		}
 		for _, decl := range f.Decls {
 			fn, ok := decl.(*ast.FuncDecl)
@@ -83,6 +66,8 @@ func fuzzTargets(t *testing.T) map[string]string {
 	return found
 }
 
+// nightly.yml lists its targets by hand. One missing from the matrix is never
+// fuzzed, and nightly stays green.
 func TestEveryFuzzTargetIsFuzzedNightly(t *testing.T) {
 	found := fuzzTargets(t)
 
@@ -123,10 +108,8 @@ func TestEveryFuzzTargetIsFuzzedNightly(t *testing.T) {
 	}
 }
 
-// isFuzzTarget reports whether fn has the one signature `go test -fuzz` will
-// accept: a single *testing.F parameter and no results. Without this a helper
-// named FuzzSomethingHelper would be demanded of the workflow, and the error
-// would be about a workflow and miss the helper's name.
+// isFuzzTarget reports whether fn has the signature `go test -fuzz` accepts: one
+// *testing.F parameter and no results.
 func isFuzzTarget(fn *ast.FuncDecl) bool {
 	if fn.Type.Results != nil || fn.Type.Params == nil || len(fn.Type.Params.List) != 1 {
 		return false
@@ -151,9 +134,8 @@ func captured(re *regexp.Regexp, s string) []string {
 	return out
 }
 
-// A crash corpus is only worth uploading if it is uploaded from the job that
-// produced it, so the matrix has to keep running every target after one of
-// them fails. fail-fast defaults to true.
+// fail-fast defaults to true, which would cancel the other targets and lose their
+// crash corpora.
 func TestOneFailingFuzzTargetDoesNotCancelTheOthers(t *testing.T) {
 	wf := readRepoFile(t, filepath.Join(".github", "workflows", "nightly.yml"))
 	if !strings.Contains(wf, "fail-fast: false") {

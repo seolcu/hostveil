@@ -24,9 +24,8 @@ func TestRunRemoteScanParsesReportOnExitOne(t *testing.T) {
 
 	prev := remoteRunner
 	t.Cleanup(func() { remoteRunner = prev })
-	// Simulate remote `hostveil scan --json` returning exit 1 (HIGH findings) with valid JSON.
+	// A remote scan with High findings exits 1 and still prints valid JSON.
 	r := checktest.New().Fail(errors.New("exit status 1"), "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "--", "admin@vps-01", "hostveil scan --json")
-	// Script output alongside error by wrapping runner.
 	remoteRunner = &outputErrRunner{out: raw, err: errors.New("exit status 1"), fallback: r}
 
 	got, err := runRemoteScan(context.Background(), "admin@vps-01", "", "")

@@ -2,34 +2,18 @@ package docs
 
 import (
 	"go/ast"
-	"go/parser"
 	"go/token"
-	"io/fs"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
 
-// The environment-variable reference exists because a dozen variables were
-// scattered across five pages with no reference anywhere, and two (the ones
-// that decide whether Hostveil re-executes itself as root) were documented
-// nowhere user-facing at all. cmd/hostveil/elevate_test.go asserted, in a
-// failure message, that "HOSTVEIL_ELEVATED is documented", which was not true
-// of anything a user could read.
-//
-// A reference page's failure mode is omission, and omission is invisible: the
-// page looks complete either way. So this harvests what Hostveil's own code
-// reads and requires every name to appear on the page.
-//
-// It covers Hostveil's own reads only. The terminal libraries underneath the
-// TUI read a dozen more (TERM, COLORTERM, TEA_TRACE and the rest) and those
-// are on the page too, but they cannot be harvested from this tree and their
-// absence would not be caught here. That gap is stated: the page's own note says which rows come from a dependency.
 var hostveilVar = regexp.MustCompile(`<code>(HOSTVEIL_[A-Z0-9_]+)</code>`)
 
+// This covers Hostveil's own reads. The page also lists variables the terminal
+// libraries read, and a missing one of those is not caught here.
 func TestEveryVariableHostveilReadsIsDocumented(t *testing.T) {
 	page := readRepoFile(t, filepath.Join("cmd", "sitegen", "content", "en", "docs", "environment.html"))
 	ko := readRepoFile(t, filepath.Join("cmd", "sitegen", "content", "ko", "docs", "environment.html"))
@@ -45,23 +29,15 @@ func TestEveryVariableHostveilReadsIsDocumented(t *testing.T) {
 	}
 }
 
-// And `--help`, which is the reference a user reaches without a browser.
-//
-// The site pages were pinned and `--help` was not, so it drifted: flags and
-// variables existed, worked, and were documented on the site while the
-// built-in help said nothing about them.
 func TestEveryVariableHostveilReadsIsInTheBuiltInHelp(t *testing.T) {
 	help := readRepoFile(t, filepath.Join("cmd", "hostveil", "main.go"))
-	// Only the ones a person sets. The elevation guards and the
-	// debug switch are documented on the site; --help is a short page and
-	// listing every internal variable would bury the four that matter.
+	// Only the ones a person sets. The elevation guards and the debug switch are
+	// documented on the site.
 	for _, name := range []string{"HOSTVEIL_THEME", "HOSTVEIL_GLYPHS", "HOSTVEIL_NO_SUDO"} {
 		if !strings.Contains(help, name) {
 			t.Errorf("`hostveil help` does not mention %s", name)
 		}
 	}
-	// And the flags those variables override, for the same reason: a flag
-	// missing from --help is a feature the only offline reference denies.
 	for _, flag := range []string{"--theme", "--glyphs", "--addr"} {
 		if !strings.Contains(help, flag+" ") {
 			t.Errorf("`hostveil help` does not document %s", flag)
@@ -69,13 +45,8 @@ func TestEveryVariableHostveilReadsIsInTheBuiltInHelp(t *testing.T) {
 	}
 }
 
-// And the reverse. A row for a variable nothing reads is advice that cannot
-// work: the reader sets it, nothing happens, and the page is the reason they
-// tried.
-//
-// Only HOSTVEIL_-prefixed names are checked in this direction: everything
-// else on the page is either read by a dependency or listed as
-// *not* read (DOCKER_HOST, LANGUAGE), and this test cannot tell those apart.
+// Only HOSTVEIL_ names are checked in this direction, because the page also lists
+// variables a dependency reads or nothing reads (DOCKER_HOST, LANGUAGE).
 func TestNoHostveilVariableIsDocumentedButUnread(t *testing.T) {
 	page := readRepoFile(t, filepath.Join("cmd", "sitegen", "content", "en", "docs", "environment.html"))
 	read := readEnvNames(t)
@@ -96,35 +67,16 @@ func TestNoHostveilVariableIsDocumentedButUnread(t *testing.T) {
 	}
 }
 
-// readEnvNames harvests the variable names Hostveil's own code reads.
-//
-// It resolves single-assignment consts, because two of the names are held
-// that way (themeEnv, glyphsEnv) and a harvest that only looked at call
-// arguments would miss exactly the two variables a user is most likely to
-// set. It also follows one level of indirection through a helper whose first
-// parameter is the key, which is how internal/ai reads its two.
+// readEnvNames harvests the variable names Hostveil's own code reads. It resolves
+// constants, and follows a helper whose first parameter is the key.
 func readEnvNames(t *testing.T) []string {
 	t.Helper()
-	root := repoRoot(t)
-	fset := token.NewFileSet()
 	consts := map[string]string{}
 	var files []*ast.File
-
 	for _, dir := range []string{"cmd/hostveil", "internal"} {
-		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-				return err
-			}
-			f, perr := parser.ParseFile(fset, path, nil, 0)
-			if perr != nil {
-				t.Fatalf("parse %s: %v", path, perr)
-			}
+		walkGoFiles(t, filepath.Join(repoRoot(t), dir), func(_ string, _ *token.FileSet, f *ast.File) {
 			files = append(files, f)
-			return nil
 		})
-		if err != nil {
-			t.Fatalf("walk %s: %v", dir, err)
-		}
 	}
 
 	for _, f := range files {
@@ -138,7 +90,7 @@ func readEnvNames(t *testing.T) []string {
 				if !ok || len(vs.Names) != 1 || len(vs.Values) != 1 {
 					continue
 				}
-				if s, ok := envStringLit(vs.Values[0]); ok {
+				if s, ok := stringLit(vs.Values[0]); ok {
 					consts[vs.Names[0].Name] = s
 				}
 			}
@@ -149,7 +101,7 @@ func readEnvNames(t *testing.T) []string {
 	add := func(n ast.Expr) {
 		switch arg := n.(type) {
 		case *ast.BasicLit:
-			if s, ok := envStringLit(arg); ok {
+			if s, ok := stringLit(arg); ok {
 				names = append(names, s)
 			}
 		case *ast.Ident:
@@ -157,15 +109,9 @@ func readEnvNames(t *testing.T) []string {
 				names = append(names, s)
 			}
 		case *ast.SelectorExpr:
-			// os.Getenv(tui.LayoutEnv); a const another package exports.
-			// Without this arm the read is invisible here and the variable
-			// goes undocumented with both tests still passing, which is the
-			// failure mode this file exists to prevent, one level up.
-			//
-			// consts is flat and keyed by name, so two
-			// packages exporting the same const name would collide. They do
-			// not today, and a collision would have to be between two names
-			// whose values both start with HOSTVEIL_ to matter at all.
+			// A constant another package exports, such as
+			// os.Getenv(tui.LayoutEnv). consts is keyed by bare name, so two
+			// packages exporting one name would collide.
 			if s, ok := consts[arg.Sel.Name]; ok {
 				names = append(names, s)
 			}
@@ -185,16 +131,11 @@ func readEnvNames(t *testing.T) []string {
 					add(call.Args[0])
 				}
 			case *ast.Ident:
-				// envOr(key, default) in internal/ai: the key is arg 0.
+				// envOr(key, default) in internal/ai.
 				if fn.Name == "envOr" {
 					add(call.Args[0])
 				}
-				// getenv("X") where getenv is an injected func(string) string,
-				// which is how this repository tests anything that reads the
-				// environment. sshHint takes os.Getenv as a parameter, so the
-				// name it reads appeared in no os.Getenv call anywhere and
-				// this page could have gone on omitting it with every test
-				// here green.
+				// An injected func(string) string, such as the one sshHint takes.
 				if strings.EqualFold(fn.Name, "getenv") || strings.EqualFold(fn.Name, "lookupenv") {
 					add(call.Args[0])
 				}
@@ -205,20 +146,9 @@ func readEnvNames(t *testing.T) []string {
 	slices.Sort(names)
 	names = slices.Compact(names)
 
-	// Nothing-extracted guard. Hostveil reads several; a harvest that stopped
-	// matching would make both tests above pass while checking nothing.
 	if len(names) < 6 {
 		t.Fatalf("only %d environment reads harvested (%v): the harvest is broken",
 			len(names), names)
 	}
 	return names
-}
-
-func envStringLit(n ast.Node) (string, bool) {
-	lit, ok := n.(*ast.BasicLit)
-	if !ok || lit.Kind != token.STRING {
-		return "", false
-	}
-	s, err := strconv.Unquote(lit.Value)
-	return s, err == nil
 }

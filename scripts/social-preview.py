@@ -10,22 +10,15 @@
 
     python3 scripts/social-preview.py
 
-They are drawn, because each is rendered at a
-fraction of its size: the name, the mark and one sentence have to survive
-being shrunk, and nothing else is allowed on the card to compete with them.
+Each image is shown at a fraction of its size, so a card holds only the name,
+the mark and one sentence. The palette is site/styles.css's two schemes, the
+mark is internal/ui/web/assets/mark.svg, and the sentence is the site's
+headline.
 
-Nothing here is invented. The palette is site/styles.css's two schemes (the
-dark one is the dashboard's default theme), the mark is the geometry of
-internal/ui/web/assets/mark.svg scaled,
-and the sentence is the site's own headline.
-
-Fonts are looked up with fc-match, so this runs on
-any machine that has them: Inter for Latin (the closest open face to the
-system fonts the site is set in), and Noto Sans KR for the Korean banners.
-HOSTVEIL_FONT_SANS, HOSTVEIL_FONT_SANS_MEDIUM and HOSTVEIL_FONT_KO take a file
-path instead, which is how to point it at a static instance of the variable
-Noto Sans KR that scripts/korean-subset.py fetches.
-
+Fonts are looked up with fc-match: Inter for Latin and Noto Sans KR for the
+Korean banners. HOSTVEIL_FONT_SANS, HOSTVEIL_FONT_SANS_MEDIUM and
+HOSTVEIL_FONT_KO take a file path instead, for example a static instance of the
+variable Noto Sans KR that scripts/korean-subset.py fetches.
 Uploading the social preview is a manual step: GitHub has no API for it.
 Settings -> General -> Social preview. See AGENTS.md.
 """
@@ -126,8 +119,7 @@ def social_preview(sans, sans_medium, mono):
     img, d = canvas(W, H, p)
     s = SS
 
-    # The mark, very large and very faint, bleeding off the right edge: the
-    # one bit of texture the card carries.
+    # A large, faint mark bleeding off the right edge.
     ghost = Image.new("RGB", img.size, p["bg"])
     gd = ImageDraw.Draw(ghost)
     gm = 600 * s

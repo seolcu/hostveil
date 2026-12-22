@@ -5,19 +5,16 @@
 # See README.md for one-time setup per platform.
 
 Vagrant.configure("2") do |config|
-  # Canonical's official Ubuntu 24.04 cloud image: published for libvirt,
-  # virtualbox, and qemu, so one box works across Linux/macOS/Windows.
+  # Canonical's official image, published for libvirt, virtualbox and qemu.
   config.vm.box = "cloud-image/ubuntu-24.04"
   config.vm.hostname = "homelab"
 
-  # The web dashboard: reach it at http://localhost:8787 on the host.
-  # The helper and the dashboard both print localhost:8787. Silently choosing
-  # another host port makes those successful-looking instructions wrong, so a
-  # real collision must stop here and name the port that needs freeing.
+  # run.sh prints localhost:8787, so a port collision must stop here.
+  # auto_correct would pick another port and leave that URL wrong.
   config.vm.network "forwarded_port", guest: 8787, host: 8787, auto_correct: false
 
-  # Mount the repo at /hostveil so provisioning builds the CURRENT source.
-  # rsync works identically across providers (virtualbox/libvirt).
+  # The repo at /hostveil, so provisioning builds the current source. rsync works
+  # the same on both providers.
   config.vm.synced_folder "..", "/hostveil",
     type: "rsync",
     rsync__exclude: [".git/", "demo/.vagrant/"]
@@ -29,18 +26,10 @@ Vagrant.configure("2") do |config|
     lv.memory = ENV.fetch("HOSTVEIL_DEMO_MEMORY", "2048").to_i
     lv.cpus = ENV.fetch("HOSTVEIL_DEMO_CPUS", "2").to_i
 
-    # The box ships an 8.7GB disk and this demo does not fit on it. The stack
-    # images, Trivy's vulnerability DB (about 1.2GB), Ubuntu and the Go
-    # toolchain together left an earlier version of this VM at 95% full.
-    #
-    # That silently changes what the demo shows.
-    # Trivy exports an image to a temp file before scanning it, so an image
-    # larger than the free space cannot be scanned at all, and it fails with
-    # "no space left on device". Hostveil reports that as partial coverage,
-    # and a vulnerability axis that skipped the heaviest images scores
-    # *better* than the truth, which a demo of a security tool must not do.
-    #
-    # qcow2 is sparse, so this costs what it uses and not 24GB.
+    # The box's own 8.7GB disk is too small. Trivy exports an image to a temp
+    # file before scanning it, so a full disk skips the largest images and the
+    # CVE domain then scores better than it should. qcow2 is sparse, so this
+    # costs only what it uses.
     lv.machine_virtual_size = 24
   end
 
@@ -50,13 +39,10 @@ Vagrant.configure("2") do |config|
     vb.cpus = ENV.fetch("HOSTVEIL_DEMO_CPUS", "2").to_i
   end
 
-  # VirtualBox has no equivalent of machine_virtual_size built in, so the same
-  # disk problem needs a plugin there: `vagrant plugin install vagrant-disksize`.
-  # Guarded, because an unconditional `config.disksize`
-  # is an unknown-configuration error on every machine that does not have it,
-  # which would break the libvirt path over a setting it does not use. Without
-  # the plugin the demo still comes up; the CVE domain is the part that runs
-  # out of room, and it says so.
+  # VirtualBox needs a plugin to resize the disk: `vagrant plugin install
+  # vagrant-disksize`. Setting config.disksize without it is an error on every
+  # provider, so it is guarded. Without the plugin the CVE domain runs out of
+  # room and says so.
   if Vagrant.has_plugin?("vagrant-disksize")
     config.disksize.size = "24GB"
   end

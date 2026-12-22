@@ -1,9 +1,7 @@
-// Package ai provides OPTIONAL, advisory-only explanations. Everything
-// Hostveil does (detection, scoring, fixes) works with no AI at all;
-// this only adds a plain-language second opinion when the user opts in.
-// HOSTVEIL_AI_PROVIDER (see FromEnv) selects the backend and defaults to a
-// local LLM (Ollama), so nothing leaves the host unless an operator names
-// an off-host provider explicitly. AI is never allowed to drive an action.
+// Package ai provides optional, advisory explanations of findings. Detection,
+// scoring and fixes work without it, and nothing it returns drives an action. The
+// default backend is a local Ollama, so nothing leaves the host unless the
+// operator names another provider (see FromEnv).
 package ai
 
 import (
@@ -15,25 +13,19 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// Explainer turns a finding into an extra plain-language explanation, and
-// can also weigh a fix's trade-off against a description of the host it
-// would run on.
+// Explainer turns findings into advisory text. siteContext is the operator's own
+// description of this host (LoadContext), or "" when none is set.
 type Explainer interface {
 	// Available reports whether the provider can be reached right now.
 	Available(ctx context.Context) bool
-	// Explain returns an advisory explanation for the finding. siteContext
-	// is the operator's own description of this host (ai.LoadContext),
-	// or "" if none has been set: see buildPrompt for what changes when
-	// it's given.
+	// Explain returns an advisory explanation for one finding.
 	Explain(ctx context.Context, f model.Finding, siteContext string) (string, error)
-	// Advise judges a whole set of findings at once: "which of these
-	// fixes make sense here, and which don't": under the same siteContext
-	// convention as Explain.
+	// Advise judges a set of findings at once: which fixes make sense on this
+	// host.
 	Advise(ctx context.Context, findings []model.Finding, siteContext string) (string, error)
 }
 
-// Noop is the default provider used when AI is disabled: always
-// unavailable, never returns anything.
+// Noop is the provider used when AI is disabled.
 type Noop struct{}
 
 // Available always reports false.
@@ -45,18 +37,9 @@ func (Noop) Explain(context.Context, model.Finding, string) (string, error) { re
 // Advise returns an empty verdict.
 func (Noop) Advise(context.Context, []model.Finding, string) (string, error) { return "", nil }
 
-// buildPrompt composes the advisory prompt for one finding. It
-// sends only the finding's human-readable fields (title, description,
-// suggested fix, service, and its fix's Benefit/SideEffect) and never raw
-// evidence values, so secrets and paths captured as evidence do not leave
-// the host.
-//
-// siteContext, when set, is the operator's own one-line description of
-// this host (internal/ai/context.go). It is what turns a generic
-// explanation into a situational one: cve.outdated-image's fix is
-// attractive on a self-hosted box that wants CVE patches fast and risky on
-// one that is stable today, and Hostveil has no way to know which side of
-// that this host is on without being told.
+// buildPrompt composes the prompt for one finding. It sends only the title,
+// description, suggested fix, service and the fix's Benefit and SideEffect.
+// Evidence is never sent, because it can hold secrets and paths.
 func buildPrompt(f model.Finding, siteContext string) string {
 	var b strings.Builder
 	b.WriteString("You are a friendly security assistant helping someone who self-hosts on Linux but is not a security expert. ")
@@ -86,10 +69,8 @@ func buildPrompt(f model.Finding, siteContext string) string {
 	return b.String()
 }
 
-// buildAdvisePrompt composes the advisory prompt for a whole batch of
-// findings at once: the same redaction discipline as buildPrompt, extended
-// to a list. Asked to keep to one line per finding so the answer stays
-// scannable regardless of how many are sent.
+// buildAdvisePrompt composes the prompt for a list of findings, with the same
+// rule about evidence as buildPrompt.
 func buildAdvisePrompt(findings []model.Finding, siteContext string) string {
 	var b strings.Builder
 	b.WriteString("You are a friendly security assistant helping someone who self-hosts on Linux but is not a security expert. ")
@@ -117,11 +98,8 @@ func buildAdvisePrompt(findings []model.Finding, siteContext string) string {
 	return b.String()
 }
 
-// safeEndpoint appends path to a validated http(s) origin with no
-// credentials, query, or fragment, then returns the joined URL. Rejecting
-// those guards against a base URL smuggling a target the caller did not
-// intend: an embedded password, or a query string a proxy in front of the
-// provider might interpret.
+// safeEndpoint appends path to an http(s) base URL. It refuses credentials, a
+// query or a fragment, which could redirect the request.
 func safeEndpoint(base, path string) (string, error) {
 	u, err := url.Parse(base)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {

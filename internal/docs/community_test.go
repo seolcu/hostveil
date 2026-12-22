@@ -1,9 +1,3 @@
-// The community-health files are read by GitHub and by people, never by the
-// compiler, so they go stale silently, with the extra hazard
-// that GitHub degrades a malformed file instead of rejecting it. An issue
-// form with a YAML error falls back to a blank editor, which silently reopens
-// the exact hole `blank_issues_enabled: false` exists to close: security
-// reports arriving as public issues. Check what is mechanical, never the prose.
 package docs
 
 import (
@@ -16,10 +10,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// TestIssueFormsAreWellFormed pins what GitHub requires of an issue
-// form: parseable YAML, a name and description, and a non-empty body whose
-// every element declares a type. Anything less renders as a broken template
-// chooser with no error surfaced to anyone.
+// GitHub degrades a malformed issue form to a blank editor with no error, and
+// security reports then arrive as public issues.
 func TestIssueFormsAreWellFormed(t *testing.T) {
 	dir := filepath.Join(repoRoot(t), ".github", "ISSUE_TEMPLATE")
 	entries, err := os.ReadDir(dir)
@@ -51,8 +43,7 @@ func TestIssueFormsAreWellFormed(t *testing.T) {
 				t.Errorf("%s does not parse: %v", name, err)
 				continue
 			}
-			// The explicit false is why the file exists: blank issues are
-			// how a vulnerability report ends up public.
+			// Blank issues are how a vulnerability report ends up public.
 			if cfg.BlankIssuesEnabled == nil || *cfg.BlankIssuesEnabled {
 				t.Errorf("%s must set blank_issues_enabled: false", name)
 			}
@@ -117,21 +108,26 @@ func TestIssueFormsAreWellFormed(t *testing.T) {
 	}
 }
 
-// TestCitationFileMatchesTheRepo keeps CITATION.cff accurate about the things
-// the repo already states elsewhere: the module path names the repository,
-// and LICENSE names the license. A citation pointing at a renamed repo or
-// claiming the wrong license is worse than none.
-func TestCitationFileMatchesTheRepo(t *testing.T) {
-	var cff struct {
-		CFFVersion     string `yaml:"cff-version"`
-		Title          string `yaml:"title"`
-		RepositoryCode string `yaml:"repository-code"`
-		License        string `yaml:"license"`
-		Authors        []any  `yaml:"authors"`
-	}
+type citation struct {
+	CFFVersion     string   `yaml:"cff-version"`
+	Title          string   `yaml:"title"`
+	RepositoryCode string   `yaml:"repository-code"`
+	License        string   `yaml:"license"`
+	Authors        []any    `yaml:"authors"`
+	Keywords       []string `yaml:"keywords"`
+}
+
+func loadCitation(t *testing.T) citation {
+	t.Helper()
+	var cff citation
 	if err := yaml.Unmarshal([]byte(readRepoFile(t, "CITATION.cff")), &cff); err != nil {
 		t.Fatalf("CITATION.cff does not parse: %v", err)
 	}
+	return cff
+}
+
+func TestCitationFileMatchesTheRepo(t *testing.T) {
+	cff := loadCitation(t)
 	if cff.CFFVersion == "" {
 		t.Error("CITATION.cff declares no cff-version, so GitHub will not offer the cite button")
 	}
@@ -147,8 +143,6 @@ func TestCitationFileMatchesTheRepo(t *testing.T) {
 		t.Errorf("CITATION.cff points at %q, but the module is %q", cff.RepositoryCode, m[1])
 	}
 
-	// LICENSE is the GPL text; its title line is enough to anchor the SPDX
-	// family without parsing the whole document.
 	if !strings.Contains(readRepoFile(t, "LICENSE"), "GNU GENERAL PUBLIC LICENSE") ||
 		!strings.HasPrefix(cff.License, "GPL-3.0") {
 		t.Errorf("CITATION.cff says license %q, which does not match LICENSE", cff.License)
@@ -162,10 +156,7 @@ var (
 	mdLink     = regexp.MustCompile(`[^!]\[[^\]]*\]\(([^)\s]+)`)
 )
 
-// TestReadmeLocalReferencesExist checks that every repo-relative image and
-// link across the repository markdown docs resolves. The hero screenshot is
-// the first thing the project page shows, and a moved PNG turns it into a
-// broken-image icon with no CI signal.
+// Every repo-relative image and link in the Markdown documents must resolve.
 func TestReadmeLocalReferencesExist(t *testing.T) {
 	root := repoRoot(t)
 	docs := []struct {
@@ -208,37 +199,11 @@ func TestReadmeLocalReferencesExist(t *testing.T) {
 	}
 }
 
-// TestCitationKeywordsAreTopicShaped.
-//
-// CITATION.cff's keywords are also the repository's GitHub topics. That is not
-// a coincidence being documented after the fact: the topic list lives on
-// GitHub, where nothing in this repository can hold it, and a list with no
-// owner anywhere is the shape everything else in internal/docs exists to
-// prevent. This file is the owner.
-//
-// What can be checked locally is whether GitHub would accept each entry:
-// lowercase, digits and hyphens only, 50 characters at most, not starting or
-// ending with a hyphen. A keyword that fails those is silently dropped when
-// the topics are applied, so the repository would carry fewer topics than the
-// list says and nothing would report it.
-//
-// What cannot be checked here is whether the topics on GitHub match.
-// Applying them needs a token with repo scope, and a workflow holding one
-// permanently to automate a change made about once a year is a worse trade
-// than doing it by hand. The gap is stated here.
+// CITATION.cff's keywords are also the repository's GitHub topics, applied by
+// hand. GitHub drops a topic of the wrong shape without reporting it. Whether the
+// topics on GitHub match is not checked, because that needs a token.
 func TestCitationKeywordsAreTopicShaped(t *testing.T) {
-	var keywords []string
-	inList := false
-	for _, line := range strings.Split(readRepoFile(t, "CITATION.cff"), "\n") {
-		switch {
-		case strings.HasPrefix(line, "keywords:"):
-			inList = true
-		case inList && strings.HasPrefix(line, "  - "):
-			keywords = append(keywords, strings.TrimSpace(strings.TrimPrefix(line, "  - ")))
-		case inList && line != "" && !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "#"):
-			inList = false
-		}
-	}
+	keywords := loadCitation(t).Keywords
 	if len(keywords) < 5 {
 		t.Fatalf("parsed %d keywords out of CITATION.cff; the extraction is broken", len(keywords))
 	}
