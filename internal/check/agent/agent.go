@@ -97,13 +97,15 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 
 	for _, in := range found {
 		s := scan{in: in}
+		var envErr error
 
 		if rel := in.rt.EnvFile; rel != "" {
 			safe := make([]string, 0, len(in.rt.EnvOverrides))
 			for _, v := range in.rt.EnvOverrides {
 				safe = append(safe, v)
 			}
-			if ef, err := loadEnvFile(in.path(rel), safe); err == nil {
+			var ef envFile
+			if ef, envErr = loadEnvFile(in.path(rel), safe); envErr == nil {
 				s.env, s.envKnown = ef, true
 			}
 		}
@@ -129,6 +131,13 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			}
 		}
 
+		// The environment can override the gateway's bind. An unreadable config
+		// already reports this install.
+		if envErr != nil && !os.IsNotExist(envErr) && (s.cfgKnown || s.cfgMissing) {
+			needSudo = needSudo || os.IsPermission(envErr)
+			reasons = append(reasons, unreadCredentials(in, in.rt.EnvFile))
+		}
+
 		modeFs, modeReasons, modeSudo := modeFindings(s)
 		findings = append(findings, modeFs...)
 		reasons = append(reasons, modeReasons...)
@@ -145,7 +154,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	}
 	if len(reasons) > 0 {
 		sort.Strings(reasons)
-		reason := strings.Join(reasons, "; ")
+		reason := strings.Join(slices.Compact(reasons), "; ")
 		if needSudo {
 			reason += "; re-run with sudo for full coverage"
 		}
@@ -156,6 +165,10 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		}
 	}
 	return findings, nil
+}
+
+func unreadCredentials(in install, rel string) string {
+	return fmt.Sprintf("cannot read %s credentials file %s for %s", in.rt.Display, rel, in.user.Name)
 }
 
 // modeFindings flags registry paths whose permissions are looser than the
@@ -189,7 +202,7 @@ func modeFindings(s scan) (out []model.Finding, reasons []string, needSudo bool)
 			keys, rerr = secretKeysIn(s, path)
 			if rerr != nil {
 				if !os.IsNotExist(rerr) {
-					reasons = append(reasons, fmt.Sprintf("cannot read %s credentials file %s for %s", s.in.rt.Display, rule.Rel, s.in.user.Name))
+					reasons = append(reasons, unreadCredentials(s.in, rule.Rel))
 					if !strings.Contains(rerr.Error(), "parsing") {
 						needSudo = true
 					}
