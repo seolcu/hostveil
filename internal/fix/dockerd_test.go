@@ -171,7 +171,7 @@ func TestLiveRestoreRollsBackWithARestart(t *testing.T) {
 	if len(a.AfterRestore) != 1 || !slices.Equal(a.AfterRestore[0], []string{"systemctl", "restart", "docker"}) {
 		t.Errorf("rollback runs %v, want a restart", a.AfterRestore)
 	}
-	if !strings.Contains(a.Warning, "Rolling it back restarts Docker") {
+	if !strings.Contains(a.Warning, "Rolling back restarts Docker") {
 		t.Errorf("the warning does not say the rollback restarts Docker: %s", a.Warning)
 	}
 }

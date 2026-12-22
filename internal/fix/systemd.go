@@ -34,41 +34,32 @@ func (d systemdDirective) build(f model.Finding) (Fix, error) {
 // operator can tell from the Warning whether this unit is one of them.
 var narrowSystemdDirectives = []systemdDirective{
 	{"systemd.no-new-privileges", "NoNewPrivileges", "yes",
-		"Closes the setuid escalation path out of this unit: a compromised process cannot gain " +
-			"more privilege than the service already had, the same protection compose.ds006 gives a " +
-			"container.",
-		"Closes the setuid path out of this service. A service that " +
-			"escalates (anything calling a setuid helper) stops working, and it " +
-			"stops at the next restart."},
+		"Programs in this service can no longer gain more privileges than it started with.",
+		"A service that uses sudo or another setuid program stops working at the next restart."},
 	{"systemd.protect-clock", "ProtectClock", "yes",
-		"Stops the unit changing the system or hardware clock, closing off a way a compromised " +
-			"service could hide its tracks by tampering with timestamps or break time-based " +
-			"authentication.",
-		"Only time-sync daemons (chronyd, ntpd, systemd-timesyncd) legitimately need " +
-			"to change the system or hardware clock. A service that is not one of " +
-			"those stops being able to, at the next restart."},
+		"An attacker who takes over this service can no longer change the clock to hide what they " +
+			"did or to break logins that depend on the time.",
+		"Only time services (chronyd, ntpd, systemd-timesyncd) need to change the clock. Any other " +
+			"service that does so fails after the next restart."},
 	{"systemd.lock-personality", "LockPersonality", "yes",
-		"Stops the unit switching to an alternate execution personality, closing an old technique " +
-			"for bypassing ASLR.",
-		"Needing an alternate execution personality is rare outside emulation and " +
-			"compatibility layers. An ordinary service is unaffected; one that " +
-			"needs one fails at the next restart."},
+		"Programs in this service can no longer turn off protections such as random memory addresses " +
+			"by switching to an old compatibility mode.",
+		"Few programs outside emulators need another execution mode. One that does fails at the next " +
+			"restart."},
 	{"systemd.restrict-suid-sgid", "RestrictSUIDSGID", "yes",
-		"Stops the unit creating new setuid or setgid files, closing a persistence and " +
-			"privilege-escalation path a compromised service could otherwise leave behind for later.",
-		"Only a service that itself creates setuid or setgid files: a package " +
-			"manager, an installer: needs this off. An ordinary network daemon " +
-			"does not create such files and is unaffected."},
+		"An attacker who takes over this service can no longer leave behind a file that gives its " +
+			"owner's rights to whoever runs it.",
+		"A service that creates setuid or setgid files, such as a package manager or an installer, " +
+			"stops working at the next restart. Ordinary network services do not create them."},
 	{"systemd.protect-kernel-logs", "ProtectKernelLogs", "yes",
-		"Stops the unit reading /dev/kmsg directly, closing an information-leak path that can hand " +
-			"an attacker kernel addresses useful for a further exploit.",
-		"Only a service that reads kernel logs directly: a diagnostics tool, an " +
-			"agent reading /dev/kmsg: needs this off. Most services never touch it."},
+		"This service can no longer read the kernel log, which can contain memory addresses that " +
+			"help an attacker.",
+		"A service that reads the kernel log, such as a diagnostics tool or a log collector, can no " +
+			"longer do so after the next restart. Most services never read it."},
 	{"systemd.protect-kernel-modules", "ProtectKernelModules", "yes",
-		"Stops the unit loading or removing kernel modules itself, closing a direct path to " +
-			"running arbitrary code in kernel space from what should be an ordinary service.",
-		"Only a service that loads or removes kernel modules itself at runtime " +
-			"needs this off. Modules loaded at boot are unaffected."},
+		"An attacker who takes over this service can no longer load code into the kernel as a module.",
+		"A service that loads or removes kernel modules while it runs can no longer do so after the " +
+			"next restart. Modules loaded at boot are not affected."},
 }
 
 // riskySystemdDirectives are the eight protections that each break a kind of
@@ -76,33 +67,51 @@ var narrowSystemdDirectives = []systemdDirective{
 // `fix --all --review` would otherwise turn them on for every unit at once.
 var riskySystemdDirectives = []systemdDirective{
 	{"systemd.private-tmp", "PrivateTmp", "yes",
-		"Gives the service a /tmp of its own, so another local process can no longer race it with a predictable temporary file name.",
-		"Two services that hand each other files through /tmp stop seeing each other's files, and anything this service left in /tmp is not there after the restart."},
+		"The service gets its own /tmp, so other local programs can no longer trick it through " +
+			"temporary files.",
+		"Services that pass each other files through /tmp no longer see each other's files. Files " +
+			"that this service left in /tmp are not there after the restart."},
 	{"systemd.protect-home", "ProtectHome", "yes",
-		"Hides /home, /root and /run/user from the service, so a compromise of it cannot read anyone's SSH keys or cloud credentials.",
-		"A service whose data or configuration lives in a home directory (a media server pointed at ~/Videos, a sync client) cannot reach it after the restart and fails or comes up empty."},
+		"An attacker who takes over this service can no longer read SSH keys or cloud credentials in " +
+			"/home, /root and /run/user.",
+		"A service that keeps data or settings in a home directory (a media server that reads " +
+			"~/Videos, a sync client) cannot reach them after the restart. It fails or starts empty."},
 	{"systemd.protect-system", "ProtectSystem", "full",
-		"Mounts /usr, /boot and /etc read-only for this service alone, so a compromise of it cannot replace a binary or edit a login file.",
-		"A service that writes its own configuration under /etc or updates files under /usr (a package manager, a self-updating agent) fails when it tries."},
+		"/usr, /boot and /etc become read-only for this service, so an attacker who takes it over " +
+			"can no longer replace programs or change logins.",
+		"A service that writes its own settings under /etc or updates files under /usr (a package " +
+			"manager, a program that updates itself) fails when it tries."},
 	{"systemd.private-devices", "PrivateDevices", "yes",
-		"Gives the service a minimal /dev with no physical devices, so a compromise of it cannot reach disks, GPUs or other device nodes directly.",
-		"A service that uses hardware (GPU transcoding, a USB or serial device, a TUN interface for a VPN) loses it after the restart."},
+		"The service sees only basic devices such as /dev/null, so an attacker who takes it over can " +
+			"no longer reach disks or GPUs directly.",
+		"A service that uses hardware (GPU transcoding, a USB or serial device, a VPN tunnel) loses " +
+			"it after the restart."},
 	{"systemd.protect-kernel-tunables", "ProtectKernelTunables", "yes",
-		"Makes /proc/sys and /sys read-only for the service, so a compromise of it cannot change kernel networking or security settings.",
-		"A service that manages kernel settings intentionally (a VPN enabling IP forwarding, a network manager, a container runtime) cannot after the restart."},
+		"/proc/sys and /sys become read-only for this service, so an attacker who takes it over can " +
+			"no longer change kernel settings.",
+		"A service that changes kernel settings (a VPN that turns on IP forwarding, a network " +
+			"manager, a container runtime) can no longer do so after the restart."},
 	{"systemd.protect-control-groups", "ProtectControlGroups", "yes",
-		"Makes the cgroup tree read-only for the service, so a compromise of it cannot loosen the limits that isolate other workloads.",
-		"Container runtimes and anything that creates or manages cgroups itself (Docker, containerd, Kubernetes, LXC) stop working after the restart."},
+		"Control groups become read-only for this service, so an attacker who takes it over can no " +
+			"longer lift the limits on other services.",
+		"Container runtimes (Docker, containerd, Kubernetes, LXC) and other programs that manage " +
+			"control groups stop working after the restart."},
 	{"systemd.restrict-namespaces", "RestrictNamespaces", "yes",
-		"Stops the service creating namespaces, removing kernel attack surface that most daemons never use.",
-		"Container runtimes, sandboxes, browsers and anything else that isolates its children with namespaces fail to start them after the restart."},
+		"The service can no longer create namespaces, a kernel feature that attackers have used to " +
+			"become root and that most services never need.",
+		"Container runtimes, sandboxes, browsers and other programs that isolate their processes " +
+			"with namespaces fail to start them after the restart."},
 	{"systemd.memory-deny-write-execute", "MemoryDenyWriteExecute", "yes",
-		"Stops the service creating memory that is both writable and executable, which is how injected code usually gets to run.",
-		"JIT runtimes (Node.js, Java, .NET, PHP with JIT, LuaJIT, browsers) need exactly that memory and crash or refuse to start after the restart."},
+		"The service can no longer create memory that is both writable and executable, which makes " +
+			"it harder for an attacker to run code they inject.",
+		"Programs that compile code while they run (Node.js, Java, .NET, PHP with JIT, LuaJIT, " +
+			"browsers) need this memory. They crash or do not start after the restart."},
 }
 
 // systemdRollbackNote is the reassurance every risky Warning carries.
-const systemdRollbackNote = "The drop-in is a new file with a checkpoint, so rolling it back deletes it; restart the service while you are watching."
+const systemdRollbackNote = "Watch the service as it restarts. Hostveil can roll this back by " +
+	"deleting the new file. After rolling back, run `systemctl daemon-reload` and restart the " +
+	"service."
 
 func (d systemdDirective) buildRisky(f model.Finding) (Fix, error) {
 	fx, err := systemdDropIn(f, d.key, d.value, d.benefit, d.warning+" "+systemdRollbackNote)
@@ -127,12 +136,12 @@ func systemdDropIn(f model.Finding, key, value, benefit, warning string) (Fix, e
 	// directory they live in, so the file would change nothing.
 	path := f.Metadata["dropin"]
 	if path == "" {
-		return Fix{}, fmt.Errorf("no drop-in filename for %s would sort after the ones systemd "+
-			"has already loaded for %s, so any file written here would be overridden", f.ID, f.Service)
+		return Fix{}, fmt.Errorf("cannot fix %s with a new drop-in: %s already has one that loads "+
+			"after any file Hostveil could write and would override it", f.ID, f.Service)
 	}
 	unit := f.Service
 	if unit == "" {
-		return Fix{}, fmt.Errorf("finding %s names no unit", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not name a service; scan again before fixing", f.ID)
 	}
 	line := key + "=" + value
 

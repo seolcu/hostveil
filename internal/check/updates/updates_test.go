@@ -267,7 +267,7 @@ func TestAvailableByPackageManager(t *testing.T) {
 		{platform.PMDnf, true, ""},
 		{platform.PMApk, false, "apk"},
 		{platform.PMPacman, false, "pacman"},
-		{platform.PMUnknown, false, "no recognized package manager"},
+		{platform.PMUnknown, false, "no package manager that Hostveil knows"},
 	} {
 		ok, reason := New().Available(context.Background(), platform.Env{PackageManager: tc.pm})
 		if ok != tc.wantOK {
@@ -531,7 +531,7 @@ func TestDnfProbe1FailureOmitsConfiguredClaim(t *testing.T) {
 	if !errors.As(err, &partial) {
 		t.Fatalf("want PartialError, got %v", err)
 	}
-	if strings.Contains(partial.Reason, "checked that automatic updates are configured") {
+	if strings.Contains(partial.Reason, "automatic updates were checked") {
 		t.Errorf("probe 1 failed, reason must not claim config was checked: %q", partial.Reason)
 	}
 }

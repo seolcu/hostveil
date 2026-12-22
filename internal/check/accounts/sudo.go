@@ -119,7 +119,7 @@ func isSudoTag(s string) bool { return slices.Contains(sudoTags, s) }
 // and the second as a coverage gap.
 var (
 	errNoSudo  = errors.New("sudo is not installed")
-	errNotRoot = errors.New("sudo will not answer for another user unless Hostveil is root")
+	errNotRoot = errors.New("sudo shows other accounts' rules only to root")
 )
 
 // askSudo runs one `sudo -l -U user`.

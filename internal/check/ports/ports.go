@@ -110,8 +110,10 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 				continue
 			}
 			findings = append(findings, exposedFinding(l, shield, "ports.exposed-datastore",
-				"Datastore reachable from the network: "+datastorePorts[l.Port],
-				"A database listening on a non-loopback address is reachable from every network this host is on. Datastores rarely need to accept remote connections directly; exposing one invites credential-stuffing and data theft.",
+				"Database is reachable from the network: "+datastorePorts[l.Port],
+				"Anyone on a network this host is connected to can try to connect to this database "+
+					"and read or change its data. A database rarely needs to accept connections from "+
+					"other machines.",
 				model.SeverityHigh))
 		case adminPorts[l.Port] != "":
 			if seenDS[l.Port] {
@@ -122,8 +124,9 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 				continue
 			}
 			findings = append(findings, exposedFinding(l, shield, "ports.exposed-admin",
-				"Admin panel reachable from the network: "+adminPorts[l.Port],
-				"A management UI listening on a non-loopback address lets anyone who can reach this host attempt to log in and control your services. Bind it to localhost and reach it over an SSH tunnel or VPN.",
+				"Admin panel is reachable from the network: "+adminPorts[l.Port],
+				"Anyone who can reach this host can try to log in to this admin panel. Whoever gets "+
+					"in controls the services it manages.",
 				model.SeverityHigh))
 		default:
 			if l.Port == 22 { // SSH is expected to be reachable
@@ -145,7 +148,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		case firewall.StatusInactive:
 			findings = append(findings, genericFinding(generic))
 		case firewall.StatusUnknown:
-			cov.Missed(0, "cannot read firewall state; re-run with sudo to judge whether open ports are shielded")
+			cov.Missed(0, "cannot read the firewall's state; whether it protects the open ports was "+
+				"not checked; re-run with sudo")
 		}
 	}
 	if c.RedisConfigPath != "" {
@@ -154,7 +158,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		case err == nil:
 			findings = append(findings, redisFindings(data, c.RedisConfigPath)...)
 		case !check.Absent(err):
-			cov.Missed(0, "cannot read "+c.RedisConfigPath+"; Redis's settings were not audited; re-run with sudo")
+			cov.Missed(0, "cannot read "+c.RedisConfigPath+"; Redis's settings were not checked; "+
+				"re-run with sudo")
 		}
 	}
 	var unread []string
@@ -172,7 +177,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	// /root is closed to every scan without root, so the gap needs a cloudflared
 	// that could be using the file.
 	if len(unread) > 0 && platform.Has(env.Runner, "cloudflared") {
-		cov.Missed(0, "cannot read "+strings.Join(unread, ", ")+"; Cloudflare Tunnel routes there were not audited; re-run with sudo")
+		cov.Missed(0, "cannot read "+strings.Join(unread, ", ")+"; Cloudflare Tunnel routes "+
+			"there were not checked; re-run with sudo")
 	}
 	return findings, cov.Err()
 }
@@ -221,14 +227,19 @@ func cloudflaredFindings(data []byte, path string) ([]model.Finding, error) {
 		seen[key] = true
 		out = append(out, model.NewFinding(
 			"ports.tunnel-exposed",
-			"Sensitive service published through Cloudflare Tunnel without Access: "+name,
+			"Cloudflare Tunnel publishes a sensitive service without Access: "+name,
 			model.SeverityHigh,
 			model.SourcePorts,
 			model.RemediationManual,
 			model.WithService(r.Hostname),
-			model.WithDescription("Cloudflare Tunnel forwards public requests for "+r.Hostname+" to "+r.Service+" without originRequest.access.required enabled. Even when the service listens only on 127.0.0.1, anyone on the internet can reach it through the tunnel."),
-			model.WithHowToFix("Enable a Cloudflare Access application policy for "+r.Hostname+" and set originRequest.access.required: true with your teamName and audTag in "+path+", or remove this ingress rule and reach "+name+" over a VPN."),
-			model.WithWhyNoFix("Enabling Cloudflare Access requires a Zero Trust team name and application AUD tag from your Cloudflare account, which Hostveil cannot generate."),
+			model.WithDescription("Cloudflare Tunnel sends requests for "+r.Hostname+" to "+r.Service+" "+
+				"and does not require a Cloudflare Access login. Anyone on the internet can reach "+
+				"the service, even if it listens only on 127.0.0.1."),
+			model.WithHowToFix("Create a Cloudflare Access policy for "+r.Hostname+", then set "+
+				"`originRequest.access.required: true` with your teamName and audTag in "+path+". "+
+				"Or remove this ingress rule and reach "+name+" over a VPN."),
+			model.WithWhyNoFix("Cloudflare Access needs a team name and an application AUD tag from "+
+				"your Cloudflare account, which Hostveil does not have."),
 			model.WithEvidence("config", path),
 			model.WithEvidence("hostname", r.Hostname),
 			model.WithEvidence("service", r.Service),
@@ -301,15 +312,23 @@ func redisFindings(data []byte, path string) []model.Finding {
 			model.WithDescription(desc), model.WithHowToFix(how), model.WithEvidence("config", path)))
 	}
 	if !bindSeen || !bindLoopback {
-		add("ports.redis-bind", "Redis is configured to listen beyond loopback", "Redis should normally be reached by local applications or a private proxy. Every other network attached to the host should not reach it.", "Bind Redis to 127.0.0.1 in "+path+" after confirming no remote client connects directly.", model.RemediationReview)
+		add("ports.redis-bind", "Redis listens on the network", "Redis accepts "+
+			"connections from other machines. Usually only programs on this host need it.", "Check "+
+			"that no other machine connects to Redis directly, then set `bind 127.0.0.1` in "+path+".", model.RemediationReview)
 	}
 	if protectedMode == "no" {
 		// Auto because yes is Redis's default and the change waits for the next
 		// restart (TakesEffectOn).
-		add("ports.redis-protected-mode", "Redis protected mode is disabled", "Protected mode refuses unsafe remote access when authentication and binding are incomplete.", "Set protected-mode yes in "+path+".", model.RemediationAuto)
+		add("ports.redis-protected-mode", "Redis protected mode is off", "With protected mode "+
+			"on, Redis refuses connections from other machines when no password is set. Here it "+
+			"accepts them.", "Set "+
+			"`protected-mode yes` in "+path+".", model.RemediationAuto)
 	}
 	if !configDisabled {
-		add("ports.redis-disable-config", "Redis exposes the CONFIG command", "A compromised Redis client can use CONFIG to rewrite runtime settings and persistence paths.", "Disable CONFIG with `rename-command CONFIG \"\"` in "+path+" after checking administration workflows.", model.RemediationReview)
+		add("ports.redis-disable-config", "Redis clients can use the CONFIG command", "With CONFIG, an "+
+			"attacker who can connect to Redis can change where it saves its data and use that to "+
+			"write files on this host, such as an SSH key.", "Check "+
+			"that none of your tools use CONFIG, then add `rename-command CONFIG \"\"` to "+path+".", model.RemediationReview)
 	}
 	return out
 }
@@ -368,7 +387,9 @@ func exposedFinding(l platform.Listener, shield firewall.Shield, id, title, desc
 		// Names the listener so two exposed datastores get distinct Keys.
 		model.WithService(listenerSubject(l)),
 		model.WithDescription(desc),
-		model.WithHowToFix(fmt.Sprintf("Bind %s to 127.0.0.1 instead of %s, or restrict access with a host firewall / VPN. If it must be remote, put it behind an authenticated reverse proxy.", portLabel(l), l.Addr)),
+		model.WithHowToFix(fmt.Sprintf("Make %s listen on 127.0.0.1 instead of %s, or block the port "+
+			"in a firewall. If other machines need it, use a VPN or put it behind a reverse proxy "+
+			"with a login.", portLabel(l), l.Addr)),
 		model.WithEvidence("port", strconv.Itoa(l.Port)),
 		model.WithEvidence("address", l.Addr),
 	}
@@ -382,10 +403,14 @@ func exposedFinding(l platform.Listener, shield firewall.Shield, id, title, desc
 	switch {
 	case l.Proc == dockerProxy:
 		kind = model.RemediationManual
-		opts = append(opts, model.WithWhyNoFix("Docker publishes this port and accepts its traffic before the host firewall sees it; bind it to 127.0.0.1 in the Compose file instead (compose.ds018/ds019)."))
+		opts = append(opts, model.WithWhyNoFix("Docker publishes this port, and its rules let "+
+			"traffic through before the firewall sees it. Publish the port on 127.0.0.1 in the "+
+			"Compose file instead (compose.ds018 or compose.ds019)."))
 	case shield.Name == "":
 		kind = model.RemediationManual
-		opts = append(opts, model.WithWhyNoFix("Hostveil closes this with a ufw or firewalld rule, and neither is running here; enable a firewall first (firewall.inactive), or bind the service to 127.0.0.1 in its own config."))
+		opts = append(opts, model.WithWhyNoFix("Hostveil closes this port with a ufw or firewalld "+
+			"rule, and neither is running. Turn on a firewall first (firewall.inactive), or make the "+
+			"service listen on 127.0.0.1 in its own configuration."))
 	default:
 		opts = append(opts, model.WithEvidence("firewall", shield.Name))
 		if shield.Zone != "" {
@@ -418,10 +443,14 @@ func genericFinding(generic map[int]platform.Listener) model.Finding {
 		}
 	}
 	list := strings.Join(parts, ", ")
-	return model.NewFinding("ports.exposed", "Services exposed to the network with no firewall",
+	return model.NewFinding("ports.exposed", "Services are open to the network without a firewall",
 		model.SeverityLow, model.SourcePorts, model.RemediationManual,
-		model.WithDescription("These services listen on a non-loopback address and no host firewall is active, so they are reachable from any network this host is on. Even if each is meant to be public, a firewall that denies inbound by default is your backstop when one is accidentally exposed."),
-		model.WithHowToFix("Enable a host firewall that defaults to denying inbound traffic (allow SSH first), and bind any service that does not need to be public to 127.0.0.1. Exposed ports: "+list+"."),
+		model.WithDescription("No firewall is on, so anyone on a network this host is connected to "+
+			"can reach these services. A firewall would also protect a service that you open by "+
+			"mistake."),
+		model.WithHowToFix("Turn on a firewall that denies incoming traffic by default, and allow "+
+			"SSH first. Make each service that other machines do not need listen on 127.0.0.1. Open "+
+			"ports: "+list+"."),
 		model.WithEvidence("ports", list),
 	)
 }

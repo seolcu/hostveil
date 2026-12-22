@@ -58,7 +58,7 @@ func TestPersistKeepsTheDropInWhenItStillWins(t *testing.T) {
 	if a.Path != "/etc/sysctl.d/60-hostveil-dmesg-restrict.conf" {
 		t.Errorf("path = %q, want the drop-in: 10- is read before 60-", a.Path)
 	}
-	if strings.Contains(a.Warning, "will not take effect") {
+	if strings.Contains(a.Warning, "will have no effect") {
 		t.Errorf("this one does take effect: %q", a.Warning)
 	}
 }
@@ -79,7 +79,7 @@ func TestPersistDeclinesToEditAPackageOwnedFile(t *testing.T) {
 	if a.Path != "/etc/sysctl.d/60-hostveil-dmesg-restrict.conf" {
 		t.Errorf("path = %q, want the drop-in: /usr/lib is not ours to edit", a.Path)
 	}
-	if !strings.Contains(a.Warning, "will not take effect") ||
+	if !strings.Contains(a.Warning, "will have no effect") ||
 		!strings.Contains(a.Warning, "/usr/lib/sysctl.d/99-vendor.conf") {
 		t.Errorf("the warning must name the file that overrides this one: %q", a.Warning)
 	}

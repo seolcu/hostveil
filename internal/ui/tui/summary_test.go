@@ -18,7 +18,7 @@ func summaryReport() model.Report {
 	var fs []model.Finding
 	add := func(n int, id string, sev model.Severity, rem model.RemediationKind) {
 		for i := 0; i < n; i++ {
-			fs = append(fs, model.NewFinding(id, "Datastore exposed on all network interfaces",
+			fs = append(fs, model.NewFinding(id, "Database is open on all network interfaces",
 				sev, model.SourceCompose, rem, model.WithService(fmt.Sprintf("svc-%d", i))))
 		}
 	}

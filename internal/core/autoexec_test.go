@@ -29,7 +29,7 @@ func TestAnExecFixIsNeverClassifiedAuto(t *testing.T) {
 	e := New(Config{Fixes: r, Store: history.NewStore(t.TempDir())})
 
 	findings := []model.Finding{model.NewFinding(
-		"updates.disabled", "Automatic security updates are not enabled",
+		"updates.disabled", "Automatic security updates are off",
 		model.SeverityMedium, model.SourceUpdates, model.RemediationAuto)}
 
 	e.classify(findings)

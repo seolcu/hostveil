@@ -42,16 +42,20 @@ func buildAllowOrigins(f model.Finding) (Fix, error) {
 		}
 	}
 	if len(patterns) == 0 {
-		return Fix{}, fmt.Errorf("finding %s names no repositories; re-scan before fixing", f.ID)
+		return Fix{}, fmt.Errorf("finding %s names no repositories; scan again before fixing", f.ID)
 	}
 	return Fix{
 		FindingID: f.ID,
-		Label:     "Let unattended-upgrades install from these repositories",
+		Label:     "Let automatic updates install from these repositories",
 		Kind:      model.RemediationReview,
 		Actions: []Action{{
-			Label:           "Add their origin patterns to " + allowOriginsPath,
-			Benefit:         "Updates from these repositories install on the same schedule as the distribution's own, instead of waiting for someone to notice them.",
-			Warning:         "From then on these repositories update the host unattended, so you are trusting them as much as the distribution. If one ships a kernel and Unattended-Upgrade::Automatic-Reboot is on, its kernel updates will reboot the machine.",
+			Label: "Add these repositories to " + allowOriginsPath,
+			Benefit: "Updates from these repositories install by themselves, like those from " +
+				"the distribution.",
+			Warning: "These repositories can then change this host without asking you, so " +
+				"apply this only if you trust them as much as the distribution. If one of them ships " +
+				"a kernel and Unattended-Upgrade::Automatic-Reboot is on, its kernel updates reboot " +
+				"the machine. " + canRollBack,
 			Kind:            ActionEdit,
 			Path:            allowOriginsPath,
 			CreateIfMissing: true,
@@ -97,10 +101,10 @@ func buildEnableSysstat(f model.Finding) (Fix, error) {
 	if path == "" {
 		return Fix{}, fmt.Errorf("finding %s names no sysstat config", f.ID)
 	}
-	return Fix{Label: "Enable sysstat activity collection", Kind: model.RemediationAuto, Actions: []Action{{
+	return Fix{Label: "Turn on sysstat's data collection", Kind: model.RemediationAuto, Actions: []Action{{
 		Label: "Set ENABLED to true",
-		Benefit: "Turns on the data collection the sysstat package already has installed, so historical " +
-			"resource data starts accumulating instead of the package sitting present but silent.",
+		Benefit: "sysstat starts recording CPU, memory, disk and network use, so you can look back " +
+			"at it later.",
 		Kind: ActionEdit, Path: path, Transform: func(in []byte) ([]byte, error) {
 			re := regexp.MustCompile(`(?m)^ENABLED=.*$`)
 			if re.Match(in) {
@@ -113,22 +117,24 @@ func buildEnableSysstat(f model.Finding) (Fix, error) {
 // pendingSecurityWarning is shown before either package manager's upgrade runs.
 // It names Docker because upgrading that package restarts the daemon and every
 // container with it.
-const pendingSecurityWarning = "Upgrading packages can restart the services they belong to, including sshd " +
-	"and the Docker daemon, and a container whose compose file has no restart policy in force stays down " +
-	"until `docker compose up -d` brings it back. A kernel or libc update may also need a reboot to " +
-	"take effect. There is no rollback checkpoint; undoing this means downgrading the affected packages by hand."
+const pendingSecurityWarning = "An upgrade can restart services, including sshd and Docker. If a " +
+	"container has no restart policy, it stays down until you run `docker compose up -d`. A kernel " +
+	"or libc update also needs a reboot to take effect. " + noRollback + " To undo it, you have to " +
+	"downgrade the packages yourself."
 
 func buildApplySecurityUpdates(f model.Finding) (Fix, error) {
 	var built Fix
-	const benefit = "Applies whatever security patches are already sitting unapplied right now: closes " +
-		"today's already-known gaps without waiting for the next automatic run."
+	const benefit = "Installs the security updates that are waiting, without waiting for the next " +
+		"automatic run."
 	switch f.Evidence["package-manager"] {
 	case "apt":
-		built = execFix("Apply pending security updates", "Refresh apt metadata and fully upgrade installed packages",
+		built = execFix("Install pending security updates", "Update the package lists and upgrade all "+
+			"installed packages",
 			benefit, pendingSecurityWarning,
 			[][]string{{"apt-get", "update"}, {"env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "dist-upgrade", "-y"}})
 	case "dnf":
-		built = execFix("Apply pending security updates", "Upgrade packages covered by security advisories",
+		built = execFix("Install pending security updates", "Upgrade the packages that have a security "+
+			"update",
 			benefit, pendingSecurityWarning,
 			[][]string{{"dnf", "upgrade", "-y", "--security"}})
 	default:
@@ -141,26 +147,23 @@ func buildApplySecurityUpdates(f model.Finding) (Fix, error) {
 // hardeningPackageBenefit is the Benefit of each package
 // buildInstallHardeningPackage installs.
 var hardeningPackageBenefit = map[string]string{
-	"acct": "Installs a forensic record of every command run on this host after the fact; turns " +
-		"\"something happened\" into \"here is exactly what ran and as whom.\"",
-	"sysstat": "Installs ongoing resource-usage history, so a crypto-miner, a DoS, or a runaway " +
-		"process shows up as a visible anomaly instead of vanishing the moment it stops.",
-	"auditd": "Installs a kernel-level audit trail of security-relevant actions; file access, " +
-		"privilege changes, that survives a process exiting or an application log being cleared.",
-	"debsums": "Lets the operator verify every installed package's files against their original " +
-		"checksums on demand; how a tampered binary gets noticed instead of trusted.",
-	"rkhunter": "Installs a rootkit and backdoor scanner, giving the host a second opinion on itself " +
-		"beyond what its own compromised binaries might report.",
-	"libpam-pwquality": "Installs the PAM module that lets password-strength rules be enforced " +
-		"at login time as well as at account creation.",
-	"apt-show-versions": "Lets the operator ask, per package, whether a security update is pending " +
-		"from a specific origin; the same query Hostveil's own updates domain depends on.",
-	"apt-listchanges": "Shows what changed before an upgrade lands, so a package upgrade is " +
-		"something the operator reads before it happens.",
-	"libpam-tmpdir": "Gives every login session its own private /tmp, closing the shared-/tmp race and " +
-		"symlink-attack class of local privilege escalation.",
-	"fail2ban": "Automatically bans an IP after repeated failed logins, cutting off a brute-force " +
-		"attempt while it is still in progress.",
+	"acct": "Every command that ran on this host is recorded with its user and time, so you can look " +
+		"back after an incident.",
+	"sysstat": "You can look back at CPU, memory, disk and network use, for example to see when a " +
+		"crypto-miner started.",
+	"auditd": "The kernel records security events, such as changes to important files and use of " +
+		"elevated privileges. The records stay after a process ends.",
+	"debsums": "You can check installed files against their packages' checksums and notice a program " +
+		"that was replaced.",
+	"rkhunter":         "Scans the host for known rootkits and suspicious changes to system files.",
+	"libpam-pwquality": "Weak passwords are refused when someone sets or changes a password.",
+	"apt-show-versions": "You can list which packages have an update waiting and from which " +
+		"repository.",
+	"apt-listchanges": "You see what changed in a package before an upgrade installs it.",
+	"libpam-tmpdir": "Each login session gets its own temporary directory, so other users cannot " +
+		"interfere with its files in /tmp.",
+	"fail2ban": "An IP address that fails to log in several times is blocked for a while, which " +
+		"slows down password guessing.",
 }
 
 func buildInstallHardeningPackage(f model.Finding) (Fix, error) {
@@ -169,7 +172,8 @@ func buildInstallHardeningPackage(f model.Finding) (Fix, error) {
 	}
 	pkg := f.Evidence["package"]
 	commands := [][]string{{"env", "DEBIAN_FRONTEND=noninteractive", "apt-get", "install", "-y", "--no-install-recommends", pkg}}
-	warning := "Installs " + pkg + " and enables its service. There is no rollback checkpoint; undoing this means removing the package by hand."
+	warning := "This installs " + pkg + " and changes its settings where needed. " + noRollback + " " +
+		"To undo it, remove the package yourself."
 	switch pkg {
 	case "acct":
 		commands = append(commands, []string{"systemctl", "enable", "--now", "acct.service"})
@@ -186,18 +190,18 @@ func buildInstallHardeningPackage(f model.Finding) (Fix, error) {
 		commands = append(commands, []string{"sed", "-i", `s/^CRON_CHECK=.*/CRON_CHECK=weekly/`, "/etc/default/debsums"})
 	case "fail2ban":
 		// The one package here that can cut off this very session.
-		warning += " fail2ban starts watching auth logs immediately and can ban an IP after repeated failed " +
-			"logins, including the one this session is on."
+		warning += " fail2ban can block any IP address after several failed logins, including the " +
+			"one you are connected from."
 	}
-	built := execFix("Install host-hardening package "+pkg, "Install and enable "+pkg,
+	built := execFix("Install "+pkg, "Install and set up "+pkg,
 		hardeningPackageBenefit[pkg], warning, commands)
 	built.Actions[0].Timeout = 20 * time.Minute
 	return built, nil
 }
 
 // autoUpdatesBenefit is shared by every path of buildEnableAutoUpdates.
-const autoUpdatesBenefit = "Once enabled, security patches for every installed package arrive on " +
-	"their own instead of depending on someone remembering to run apt/dnf."
+const autoUpdatesBenefit = "Security updates install by themselves, and you no longer have to " +
+	"remember them."
 
 // buildEnableAutoUpdates installs and enables the distro's automatic
 // security-update mechanism, chosen from the finding's evidence.
@@ -209,11 +213,11 @@ func buildEnableAutoUpdates(f model.Finding) (Fix, error) {
 		if f.Evidence["installed"] == "true" {
 			return enableAptPeriodic(f)
 		}
-		return execFix("Enable automatic security updates (unattended-upgrades)",
-			"Install and enable unattended-upgrades",
+		return execFix("Turn on automatic security updates (unattended-upgrades)",
+			"Install unattended-upgrades and turn it on",
 			autoUpdatesBenefit,
-			"Installs unattended-upgrades and enables its service. There is no rollback checkpoint; "+
-				"undoing this means removing the package by hand.",
+			"Updates install by themselves from then on, and an update can restart its service. "+noRollback+" "+
+				"To undo it, remove the package yourself.",
 			[][]string{
 				{"apt-get", "install", "-y", "unattended-upgrades"},
 				{"systemctl", "enable", "--now", "unattended-upgrades.service"},
@@ -235,10 +239,11 @@ func buildEnableAutoUpdates(f model.Finding) (Fix, error) {
 func enableDnfAutomatic(f model.Finding) (Fix, error) {
 	path := f.Evidence["config"]
 	if path == "" {
-		return Fix{}, fmt.Errorf("finding %s does not name dnf-automatic's config; re-scan before fixing", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not name dnf-automatic's config; scan again before "+
+			"fixing", f.ID)
 	}
 	act := Action{
-		Label:           "Turn on apply_updates in dnf-automatic's config",
+		Label:           "Set apply_updates in dnf-automatic's config",
 		Benefit:         autoUpdatesBenefit,
 		Kind:            ActionEdit,
 		Path:            path,
@@ -254,14 +259,14 @@ func enableDnfAutomatic(f model.Finding) (Fix, error) {
 		act.Label += ", install dnf-automatic"
 	}
 	act.AfterWrite = append(act.AfterWrite, []string{"systemctl", "enable", "--now", "dnf-automatic.timer"})
-	act.Label += " and enable its timer"
+	act.Label += " and turn on its timer"
 	// The package stays: a rollback should not remove one.
 	act.AfterRestore = [][]string{{"systemctl", "disable", "--now", "dnf-automatic.timer"}}
 	act.Timeout = 20 * time.Minute
-	act.Warning = "Starts dnf-automatic's timer, which installs updates on its own from then on, and an " +
-		"update can restart the service it belongs to. The config edit has a checkpoint; rolling it back also " +
-		"stops the timer, but leaves the package installed."
-	return Fix{FindingID: f.ID, Label: "Enable automatic security updates (dnf-automatic)",
+	act.Warning = "Updates install by themselves from then on, and an update can restart its " +
+		"service. " + canRollBack + " Rolling back also stops the timer, but the package stays " +
+		"installed."
+	return Fix{FindingID: f.ID, Label: "Turn on automatic security updates (dnf-automatic)",
 		Kind: model.RemediationReview, Actions: []Action{act}}, nil
 }
 
@@ -324,10 +329,10 @@ func enableAptPeriodic(f model.Finding) (Fix, error) {
 	}
 	return Fix{
 		FindingID: f.ID,
-		Label:     "Enable automatic security updates (unattended-upgrades)",
+		Label:     "Turn on automatic security updates (unattended-upgrades)",
 		Kind:      model.RemediationAuto,
 		Actions: []Action{{
-			Label:           "Switch on apt's periodic update and unattended-upgrade keys",
+			Label:           "Turn on apt's daily package list update and automatic upgrades",
 			Benefit:         autoUpdatesBenefit,
 			Kind:            ActionEdit,
 			Path:            path,

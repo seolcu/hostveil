@@ -46,11 +46,13 @@ type infoJSON struct {
 func readInfo(ctx context.Context, r platform.CommandRunner) (info, bool, string) {
 	out, err := r.Run(ctx, "docker", "info", "--format", "{{json .}}")
 	if err != nil {
-		return info{}, false, "cannot read the daemon's effective configuration with `docker info`; its default hardening settings were not audited"
+		return info{}, false, "`docker info` did not answer; Docker's default security settings were " +
+			"not checked"
 	}
 	var d infoJSON
 	if err := json.Unmarshal(out, &d); err != nil {
-		return info{}, false, "the daemon's `docker info` output could not be parsed; its default hardening settings were not audited"
+		return info{}, false, "cannot parse the output of `docker info`; Docker's default security " +
+			"settings were not checked"
 	}
 
 	i := info{

@@ -134,17 +134,25 @@ func parseFirewalldTarget(out string) inboundPolicy {
 // level and the same fix constraints as firewall.inactive: the SSH port must be
 // known, and the change cannot be rolled back, so it is Review.
 func defaultAllowFinding(which string) model.Finding {
-	how := "Run `ufw default deny incoming`, then `ufw reload`. Make sure your SSH port is allowed first (`ufw allow OpenSSH`): the deny policy takes effect immediately and an unallowed session is the one you are using."
+	how := "Allow your SSH port first (`ufw allow OpenSSH`), or you may lock yourself out. Then run " +
+		"`ufw default deny incoming` and `ufw reload`."
 	if which == "pve-firewall" {
-		how = "Set `policy_in: DROP` under [OPTIONS] in /etc/pve/firewall/cluster.fw (Datacenter → Firewall → Options → Input Policy), after adding rules for anything that must stay reachable; the management network keeps the web interface and SSH through the built-in management IP set."
+		how = "Add rules for everything that must stay reachable. Then set `policy_in: DROP` under " +
+			"[OPTIONS] in /etc/pve/firewall/cluster.fw, or in the web interface under Datacenter > " +
+			"Firewall > Options > Input Policy. The management network can still reach the web " +
+			"interface and SSH."
 	}
 	if which == "firewalld" {
-		how = "Set the default zone's target to something other than ACCEPT (`firewall-cmd --permanent --zone=<zone> --set-target=default`, then `firewall-cmd --reload`). Make sure the ssh service is allowed in that zone first: the new target takes effect immediately."
+		how = "Allow the ssh service in the default zone first, or you may lock yourself out. Then " +
+			"change the zone's target from ACCEPT (`firewall-cmd --permanent --zone=<zone> " +
+			"--set-target=default`) and run `firewall-cmd --reload`."
 	}
 	return model.NewFinding("firewall.default-allow",
-		"Firewall is running but accepts everything by default",
+		"Firewall is on but allows everything by default",
 		model.SeverityHigh, model.SourceFirewall, model.RemediationReview,
-		model.WithDescription("A firewall is active, but its default policy for inbound traffic is to accept. Every port a service binds to a non-loopback address is reachable from any network this host is on, exactly as if no firewall were running: the difference is that `"+which+"` reports it as active, so the host looks protected. A firewall is only a backstop if what it does with traffic no rule matched is refuse it."),
+		model.WithDescription(which+" is on, but it accepts incoming traffic that no rule "+
+			"mentions. Every service that listens on all interfaces is as open as it would be "+
+			"without a firewall."),
 		model.WithHowToFix(how),
 		model.WithEvidence("firewall", which),
 		model.WithEvidence("default_inbound", "allow"),

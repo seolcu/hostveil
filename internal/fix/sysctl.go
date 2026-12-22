@@ -17,75 +17,63 @@ const dropInDir = "/etc/sysctl.d/"
 // sysctlBenefit is the Benefit of each kernel parameter, shared by the persist
 // and the immediate-apply alternatives.
 var sysctlBenefit = map[string]string{
-	"sysctl.ptrace-scope": "Restricts ptrace to a process's own children, closing a well-known " +
-		"technique for one compromised process to read another's memory or inject code into it.",
-	"sysctl.syncookies": "Enables SYN cookies, so a SYN-flood cannot exhaust the connection queue " +
-		"and deny the host's legitimate services.",
-	"sysctl.accept-redirects": "Stops the kernel trusting ICMP redirects, closing an easy way for " +
-		"something on the local network to silently re-route this host's outbound traffic through itself.",
-	"sysctl.protected-links": "Stops a process following a symlink it does not own in a world-writable " +
-		"sticky directory, closing a classic local privilege-escalation and file-clobbering trick.",
-	"sysctl.kptr-restrict": "Hides kernel pointer addresses from unprivileged reads of /proc, taking " +
-		"away information an attacker would otherwise use to build a kernel exploit.",
-	"sysctl.dmesg-restrict": "Stops unprivileged users reading the kernel log, which can leak " +
-		"addresses and details useful for a kernel-level exploit.",
-	"sysctl.sysrq": "Restricts the SysRq magic-key functions to the safe subset, closing the ones " +
-		"that can dump memory or force a reboot from an unprivileged local session.",
-	"sysctl.rp-filter": "Drops packets whose source address could not have arrived on the interface " +
-		"they came in on, closing a common IP-spoofing technique.",
-	"sysctl.accept-source-route": "Stops the kernel honoring source-routed packets, closing a way to " +
-		"make traffic take a path chosen by whoever sent it.",
-	"sysctl.send-redirects": "Stops this host sending ICMP redirects itself, which it should not be " +
-		"doing unless it is a router; removes a route-injection tool a compromised host could " +
-		"use against its neighbors.",
-	"sysctl.suid-dumpable": "Stops a crashed setuid process writing a core dump that can contain " +
-		"whatever secrets were in its memory at the moment it crashed.",
-	"sysctl.protected-fifos": "Stops a process writing into a FIFO it does not own in a world-writable " +
-		"sticky directory; the same class protected-links closes for symlinks.",
-	"sysctl.protected-regular": "Stops a process writing into a regular file it does not own in a " +
-		"world-writable sticky directory, for the same reason.",
-	"sysctl.unprivileged-bpf": "Removes unprivileged users' ability to load BPF programs into the " +
-		"kernel, closing a well-documented local privilege-escalation and kernel-exploit vector.",
-	"sysctl.perf-events": "Restricts performance-counter access so an unprivileged user can't use it " +
-		"to leak kernel addresses or run a side-channel attack against other processes.",
-	"sysctl.icmp-broadcasts": "Stops this host answering ICMP echo requests sent to a broadcast " +
-		"address, closing its use as an amplifier in a Smurf-style denial-of-service attack.",
-	"sysctl.bogus-icmp-errors": "Stops the kernel logging bogus ICMP error responses as if real, " +
-		"reducing log noise and a minor spoofing-detection blind spot.",
-	"sysctl.log-martians": "Logs packets carrying an impossible source or destination address, giving " +
-		"visibility into spoofing or misconfiguration attempts that would otherwise pass silently.",
-	"sysctl.aslr": "Turns on full address space layout randomization, making a memory-corruption bug " +
-		"substantially harder to turn into a reliable exploit.",
-	"sysctl.core-uses-pid": "Includes the process ID in a core dump's filename, so a crash does not " +
-		"silently overwrite an earlier one a security investigation might still need.",
-	"sysctl.ctrl-alt-del": "Stops Ctrl-Alt-Del triggering an instant reboot, closing a trivial " +
-		"denial-of-service available to anyone with physical or console access.",
-	"sysctl.bpf-jit-harden": "Hardens the BPF JIT compiler's output against the spraying techniques " +
-		"used to turn a BPF bug into kernel code execution.",
-	"sysctl.tty-ldisc-autoload": "Stops the kernel auto-loading obscure TTY line disciplines on " +
-		"request, closing a local privilege-escalation path specific line-discipline modules have " +
-		"shipped in the past.",
-	"sysctl.ipv6-accept-redirects-all": "Same protection as accept-redirects, for IPv6, applied to " +
-		"every interface.",
-	"sysctl.ipv6-accept-redirects-default": "Same protection as accept-redirects, for IPv6, as the " +
-		"default template new interfaces inherit.",
-	"sysctl.ipv6-accept-source-route-all": "Same protection as accept-source-route, for IPv6, every " +
-		"interface.",
-	"sysctl.ipv6-accept-source-route-default": "Same protection as accept-source-route, for IPv6, as " +
-		"the default template.",
-	"sysctl.ipv6-send-redirects": "Same protection as send-redirects, for IPv6.",
-	"sysctl.ipv4-default-accept-redirects": "Same protection as accept-redirects, as the IPv4 default " +
-		"template new interfaces inherit.",
-	"sysctl.ipv4-default-rp-filter": "Same protection as rp-filter, as the default template.",
-	"sysctl.proxy-arp-all": "Stops the kernel answering ARP on behalf of other hosts across " +
-		"interfaces, closing an easy way to bridge or spoof between network segments this host sits on.",
-	"sysctl.proxy-arp-default": "Same protection as proxy-arp-all, as the default template.",
-	"sysctl.multicast-forwarding": "Stops this host relaying multicast traffic between interfaces it " +
-		"has no business routing for.",
-	"sysctl.bootp-relay": "Stops this host forwarding BOOTP/DHCP broadcasts between networks it has " +
-		"no business relaying for.",
-	"sysctl.tcp-rfc1337": "Protects against TIME-WAIT assassination, so an off-path attacker cannot " +
-		"reset a connection sitting in TIME_WAIT by spoofing packets at it.",
+	"sysctl.ptrace-scope": "A process can only read the memory of processes it started, so a program " +
+		"that an attacker takes over can no longer read the secrets of another.",
+	"sysctl.syncookies": "Services stay reachable during a SYN flood.",
+	"sysctl.accept-redirects": "Nobody on the local network can use ICMP redirects to send this " +
+		"host's traffic through their own machine.",
+	"sysctl.protected-links": "A local user can no longer use a link in /tmp to make a program " +
+		"running as root overwrite another file.",
+	"sysctl.kptr-restrict": "Only root can see kernel memory addresses, which makes attacks on the " +
+		"kernel harder.",
+	"sysctl.dmesg-restrict": "Only root can read the kernel log, which can contain details that help " +
+		"an attack on the kernel.",
+	"sysctl.sysrq": "Nobody at the keyboard or console can use SysRq to crash the machine, kill " +
+		"processes or remount disks.",
+	"sysctl.rp-filter": "The host drops packets whose source address is probably forged.",
+	"sysctl.accept-source-route": "Nobody can choose the path of a packet to get past a firewall or " +
+		"router.",
+	"sysctl.send-redirects": "This host no longer tells its neighbors to change their routes. If " +
+		"someone breaks in, they cannot use redirects to misdirect other machines.",
+	"sysctl.suid-dumpable": "Secrets in the memory of a program with elevated privileges are not " +
+		"written to disk when it crashes.",
+	"sysctl.protected-fifos": "A program running as root can no longer be tricked into writing to " +
+		"another user's named pipe in /tmp.",
+	"sysctl.protected-regular": "A program running as root can no longer be tricked into using " +
+		"another user's file in /tmp.",
+	"sysctl.unprivileged-bpf": "Only root can load BPF programs, so ordinary users cannot use bugs " +
+		"in that part of the kernel.",
+	"sysctl.perf-events": "Ordinary users can no longer watch kernel activity through performance " +
+		"events.",
+	"sysctl.icmp-broadcasts":   "Nobody can use this host to amplify a ping flood against someone else.",
+	"sysctl.bogus-icmp-errors": "Malformed ICMP errors no longer fill the kernel log.",
+	"sysctl.log-martians": "The log shows packets with an impossible source address, so you can " +
+		"notice a routing mistake or forged traffic.",
+	"sysctl.aslr":           "Programs run at random memory addresses, which makes many attacks fail.",
+	"sysctl.core-uses-pid":  "Each core dump gets its own file and does not overwrite an earlier one.",
+	"sysctl.ctrl-alt-del":   "Ctrl-Alt-Del no longer reboots the host without a clean shutdown.",
+	"sysctl.bpf-jit-harden": "It is harder to use BPF to place an attacker's code in the kernel.",
+	"sysctl.tty-ldisc-autoload": "Ordinary users can no longer make the kernel load old terminal " +
+		"drivers.",
+	"sysctl.ipv6-accept-redirects-all": "Nobody on the local network can use IPv6 redirects to send " +
+		"this host's traffic through their own machine.",
+	"sysctl.ipv6-accept-redirects-default": "Interfaces added later ignore IPv6 redirects as well.",
+	"sysctl.ipv6-accept-source-route-all": "Nobody can choose the path of an IPv6 packet to get past " +
+		"a firewall or router.",
+	"sysctl.ipv6-accept-source-route-default": "Interfaces added later refuse source-routed IPv6 " +
+		"packets as well.",
+	"sysctl.ipv6-send-redirects": "This host no longer tells its neighbors to change their IPv6 " +
+		"routes.",
+	"sysctl.ipv4-default-accept-redirects": "Interfaces added later ignore ICMP redirects as well.",
+	"sysctl.ipv4-default-rp-filter": "Interfaces added later drop packets with a forged source " +
+		"address as well.",
+	"sysctl.proxy-arp-all": "This host stops answering address lookups for other machines, so it no " +
+		"longer connects networks that should be separate.",
+	"sysctl.proxy-arp-default": "Interfaces added later do not answer address lookups for other " +
+		"machines.",
+	"sysctl.multicast-forwarding": "This host stops passing multicast traffic between networks.",
+	"sysctl.bootp-relay":          "This host stops accepting BOOTP packets meant for other machines.",
+	"sysctl.tcp-rfc1337":          "A forged reset packet can no longer disturb a new TCP connection.",
 }
 
 // registerSysctl wires the kernel-hardening fixes into the registry. Findings
@@ -147,18 +135,16 @@ func registerSysctl(r *Registry) {
 }
 
 var moduleBlockBenefit = map[string]string{
-	"sysctl.module-dccp": "Removes the kernel's ability to load the DCCP module at all; a " +
-		"rarely-used protocol on an ordinary self-hosted server, and one that has shown up " +
-		"repeatedly as a local attack vector when left loadable.",
-	"sysctl.module-sctp": "Removes the kernel's ability to load the SCTP module at all; the same " +
-		"reasoning as DCCP: rarely used here, and a repeat source of local kernel bugs when loadable.",
-	"sysctl.module-rds": "Removes the kernel's ability to load the RDS module at all; the same " +
-		"reasoning as DCCP: rarely used here, and a repeat source of local kernel bugs when loadable.",
-	"sysctl.module-tipc": "Removes the kernel's ability to load the TIPC module at all; the same " +
-		"reasoning as DCCP: rarely used here, and a repeat source of local kernel bugs when loadable.",
-	"sysctl.module-usbstorage": "Removes the kernel's ability to load the USB mass-storage driver, " +
-		"closing a common way to pull data off or introduce malware onto a physically-accessible server " +
-		"via a USB drive.",
+	"sysctl.module-dccp": "The kernel can no longer load DCCP, a network protocol few servers use. " +
+		"Bugs in it have let local users become root.",
+	"sysctl.module-sctp": "The kernel can no longer load SCTP, a network protocol few servers use, " +
+		"so bugs in it cannot be used against this host.",
+	"sysctl.module-rds": "The kernel can no longer load RDS, a network protocol few servers use. " +
+		"Bugs in it have let local users become root.",
+	"sysctl.module-tipc": "The kernel can no longer load TIPC, a network protocol few servers use, " +
+		"so bugs in it cannot be used against this host.",
+	"sysctl.module-usbstorage": "USB drives no longer work on this server, so nobody can plug one in " +
+		"to copy data or bring in malware.",
 }
 
 // moduleBlockEffect is "" when the module is not loaded: modprobe reads the
@@ -174,12 +160,13 @@ func moduleBlockEffect(f model.Finding) string {
 func buildModuleBlock(f model.Finding) (Fix, error) {
 	path, module := f.Evidence["config"], f.Evidence["module"]
 	if path == "" || module == "" {
-		return Fix{}, fmt.Errorf("finding %s has incomplete module evidence", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not say which kernel module to block; scan again "+
+			"before fixing", f.ID)
 	}
-	return Fix{Label: "Block optional kernel module " + module, Kind: model.RemediationAuto, Actions: []Action{{
-		Label:           "Persist a modprobe install block",
+	return Fix{Label: "Block the kernel module " + module, Kind: model.RemediationAuto, Actions: []Action{{
+		Label:           "Tell modprobe not to load the module",
 		Benefit:         moduleBlockBenefit[f.ID],
-		Warning:         "Confirm this host does not use " + module + " before applying.",
+		Warning:         "Check that this host does not use " + module + " before you apply this.",
 		Kind:            ActionEdit,
 		Path:            path,
 		CreateIfMissing: true,
@@ -214,7 +201,7 @@ func buildSysctl(f model.Finding) (Fix, error) {
 	a.RestoreNow = sysctlRestore(f, pairs)
 
 	return Fix{
-		Label:   "Harden " + strings.Join(keysOf(pairs), ", "),
+		Label:   "Set safer values for " + strings.Join(keysOf(pairs), ", "),
 		Kind:    model.RemediationAuto,
 		Actions: []Action{a},
 	}, nil
@@ -254,15 +241,16 @@ func buildSysctlReview(f model.Finding) (Fix, error) {
 		commands = append(commands, []string{"sysctl", "-w", kv})
 	}
 	return Fix{
-		Label: "Harden " + strings.Join(keysOf(pairs), ", "),
+		Label: "Set safer values for " + strings.Join(keysOf(pairs), ", "),
 		Kind:  model.RemediationReview,
 		Actions: []Action{
 			persistSysctl(f, pairs, sysctlBenefit[f.ID]),
 			{
-				Label:   "Apply it now: " + strings.Join(keysOf(pairs), ", "),
+				Label:   "Set it now, until the next reboot: " + strings.Join(keysOf(pairs), ", "),
 				Benefit: sysctlBenefit[f.ID],
-				Warning: "Changes the running kernel immediately and has no rollback checkpoint.",
-				Kind:    ActionExec, Commands: commands,
+				Warning: "This changes the running kernel immediately and is lost at the next " +
+					"reboot. " + noRollback,
+				Kind: ActionExec, Commands: commands,
 			},
 		},
 	}, nil
@@ -286,9 +274,10 @@ func persistSysctl(f model.Finding, pairs []string, benefit string) Action {
 
 	if origin != "" && readAfter(origin, dropIn) && operatorOwned(origin) {
 		return Action{
-			Label:         "Persist it: correct " + origin,
-			Benefit:       benefit,
-			Warning:       "Edits a file you wrote. " + origin + " is read after everything in /etc/sysctl.d, so a new file there would be overridden: this changes the line that decides the value.",
+			Label:   "Set it permanently in " + origin,
+			Benefit: benefit,
+			Warning: "This changes the line in " + origin + " that sets the value. That file " +
+				"is read after everything in /etc/sysctl.d, so a new file there would have no effect.",
 			TakesEffectOn: sysctlEffect,
 			Kind:          ActionEdit,
 			Path:          origin,
@@ -305,11 +294,11 @@ func persistSysctl(f model.Finding, pairs []string, benefit string) Action {
 	if origin != "" && readAfter(origin, dropIn) {
 		// A package-owned file under /usr/lib sorts later. Hostveil does not edit
 		// those (an upgrade would undo it), so the Warning says the drop-in loses.
-		warning = "This will not take effect: " + origin + " sets the same parameter and is read after /etc/sysctl.d. " +
-			"Change it there, or remove that assignment, before relying on this file."
+		warning = "This will have no effect: " + origin + " sets the same parameter and is read " +
+			"after /etc/sysctl.d. Change the value there, or remove that line."
 	}
 	return Action{
-		Label:           "Persist it: write " + dropIn,
+		Label:           "Set it permanently in " + dropIn,
 		Benefit:         benefit,
 		Warning:         warning,
 		TakesEffectOn:   sysctlEffect,
@@ -438,7 +427,7 @@ func sysctlStamp(f model.Finding) string {
 func sysctlPairs(f model.Finding) ([]string, error) {
 	raw := f.Evidence["set"]
 	if raw == "" {
-		return nil, fmt.Errorf("finding %s carries no 'set' evidence, so there is no value to write", f.ID)
+		return nil, fmt.Errorf("finding %s does not say which value to set; scan again before fixing", f.ID)
 	}
 	var out []string
 	for _, kv := range strings.Split(raw, ",") {
@@ -447,12 +436,12 @@ func sysctlPairs(f model.Finding) ([]string, error) {
 			continue
 		}
 		if k, _, ok := strings.Cut(kv, "="); !ok || k == "" {
-			return nil, fmt.Errorf("finding %s has malformed 'set' evidence %q", f.ID, raw)
+			return nil, fmt.Errorf("finding %s has a value to set that Hostveil cannot read: %q", f.ID, raw)
 		}
 		out = append(out, kv)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("finding %s has empty 'set' evidence", f.ID)
+		return nil, fmt.Errorf("finding %s does not say which value to set; scan again before fixing", f.ID)
 	}
 	return out, nil
 }

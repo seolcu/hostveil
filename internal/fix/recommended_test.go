@@ -77,7 +77,7 @@ func TestTheFirstAlternativeIsTheRecommendedOne(t *testing.T) {
 
 		want, named := recommendedFirst[id]
 		if strings.HasPrefix(id, "sysctl.") {
-			want, named = struct{ label, why string }{"Persist", sysctlRecommendedWhy}, true
+			want, named = struct{ label, why string }{"permanently", sysctlRecommendedWhy}, true
 		}
 		if !named {
 			t.Errorf("%s offers %d alternatives and none of them is written down as the recommendation; "+

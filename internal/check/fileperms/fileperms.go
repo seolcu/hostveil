@@ -56,7 +56,7 @@ func (r Rule) paths() ([]string, error) {
 			if len(matches) == 0 {
 				dir := filepath.Dir(pattern)
 				if _, err := os.ReadDir(dir); err != nil && !os.IsNotExist(err) {
-					return nil, fmt.Errorf("cannot read %s; the files it holds were not checked", dir)
+					return nil, fmt.Errorf("cannot read %s; the files in it were not checked", dir)
 				}
 			}
 		}
@@ -95,41 +95,95 @@ func New() *Checker { return &Checker{Rules: DefaultRules(), OwnerUID: rootUID} 
 func DefaultRules() []Rule {
 	return []Rule{
 		{Path: "/etc/shadow", MaxMode: 0o640, Sev: model.SeverityHigh, ID: "fileperms.shadow",
-			Title: "/etc/shadow is more permissive than it should be",
-			Desc:  "/etc/shadow holds every account's password hash. If it is readable or writable beyond root (and the shadow group), those hashes can be stolen and cracked offline, or an attacker can set a password directly."},
+			Title: "/etc/shadow has permissions that are too open",
+			Desc: "/etc/shadow holds the password hash of every account. Someone who can read it " +
+				"can guess passwords on their own computer, with no limit on attempts. Someone who " +
+				"can write to it can set a password."},
 		{Path: "/etc/passwd", MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.passwd",
-			Title: "/etc/passwd is writable by non-root users",
-			Desc:  "/etc/passwd defines every account. If it is writable by anyone but root, a local user can add an account or change a UID to escalate to root."},
+			Title: "Users other than root can write to /etc/passwd",
+			Desc: "/etc/passwd lists every account. A user who can write to it can add an account " +
+				"or become root."},
 		{Path: "/etc/group", MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.group",
-			Title: "/etc/group is writable by non-root users",
-			Desc:  "/etc/group defines group membership. If it is writable by non-root users, a local user can add themselves to a privileged group (e.g. sudo, docker) and escalate."},
-		{Path: "/etc/gshadow", MaxMode: 0o640, Sev: model.SeverityHigh, ID: "fileperms.gshadow", Title: "/etc/gshadow is more permissive than it should be", Desc: "/etc/gshadow contains protected group credentials and membership data; access beyond root and the shadow group can expose credentials or enable privilege escalation."},
-		{Path: "/etc/sudoers", MaxMode: 0o440, Sev: model.SeverityHigh, ID: "fileperms.sudoers", Title: "/etc/sudoers is writable or broadly readable", Desc: "A non-root user who can alter sudo policy can grant themselves root access."},
-		{Path: "/etc/sudoers.d/*", Glob: true, MaxMode: 0o440, Sev: model.SeverityHigh, ID: "fileperms.sudoers-dropins", Title: "A sudoers drop-in is writable or broadly readable", Desc: "Sudoers drop-ins carry the same authority as /etc/sudoers; a writable one is a direct path to root."},
-		{Path: "/etc/cron.d/*", Glob: true, MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.cron", Title: "A system cron definition is writable by non-root users", Desc: "Files in /etc/cron.d can schedule commands as root, so non-root write access is a direct privilege-escalation path."},
-		{Path: "/etc/systemd/system/*.service", Glob: true, MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.systemd-units", Title: "A systemd service unit is writable by non-root users", Desc: "A writable system service definition lets a local user replace a command that systemd later starts as root."},
-		{Path: "/root/.docker/config.json", MaxMode: 0o600, Sev: model.SeverityHigh, ID: "fileperms.docker-config", Title: "Root's Docker credentials are readable by other users", Desc: "Docker's config can contain registry authentication tokens; users who can read it can pull private images or publish as the host's registry identity."},
-		{Path: "/boot/grub/grub.cfg", MaxMode: 0o600, Sev: model.SeverityHigh, ID: "fileperms.grub-config", Title: "The GRUB configuration is readable or writable beyond root", Desc: "The bootloader configuration contains kernel command lines and controls what starts before normal host protections are active."},
-		{Path: "/boot/grub2/grub.cfg", MaxMode: 0o600, Sev: model.SeverityHigh, ID: "fileperms.grub2-config", Title: "The GRUB2 configuration is readable or writable beyond root", Desc: "The bootloader configuration controls the kernel and startup options before the operating system's access controls apply."},
-		{Path: "/etc/at.allow", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.at-allow", Title: "The at allowlist is writable by non-root users", Desc: "The at allowlist controls who may schedule future commands; only root should be able to change that policy."},
-		{Path: "/etc/at.deny", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.at-deny", Title: "The at denylist is writable by non-root users", Desc: "A user who can alter the at denylist can change who may schedule commands for later execution."},
-		{Path: "/etc/cron.allow", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.cron-allow", Title: "The cron allowlist is writable by non-root users", Desc: "The cron allowlist decides who may schedule recurring jobs and should be controlled only by root."},
-		{Path: "/etc/cron.deny", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.cron-deny", Title: "The cron denylist is writable by non-root users", Desc: "A user who can alter the cron denylist can change who is permitted to schedule recurring jobs."},
+			Title: "Users other than root can write to /etc/group",
+			Desc: "/etc/group lists who belongs to each group. A user who can write to it can join " +
+				"sudo or docker and become root."},
+		{Path: "/etc/gshadow", MaxMode: 0o640, Sev: model.SeverityHigh, ID: "fileperms.gshadow", Title: "/etc/gshadow " +
+			"has permissions that are too open", Desc: "/etc/gshadow " +
+			"holds group passwords and members. A user who can read it can try to guess the group " +
+			"passwords, and one who can write to it can join groups such as sudo."},
+		{Path: "/etc/sudoers", MaxMode: 0o440, Sev: model.SeverityHigh, ID: "fileperms.sudoers", Title: "/etc/sudoers " +
+			"has permissions that are too open", Desc: "/etc/sudoers " +
+			"decides who can use sudo. A user who can write to it can become root, and one who can " +
+			"read it learns which accounts have sudo."},
+		{Path: "/etc/sudoers.d/*", Glob: true, MaxMode: 0o440, Sev: model.SeverityHigh, ID: "fileperms.sudoers-dropins", Title: "A " +
+			"file in /etc/sudoers.d has permissions that are too open", Desc: "Files " +
+			"in /etc/sudoers.d work like /etc/sudoers. A user who can write to one can become root, " +
+			"and one who can read it learns which accounts have sudo."},
+		{Path: "/etc/cron.d/*", Glob: true, MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.cron", Title: "Users " +
+			"other than root can write to a file in /etc/cron.d", Desc: "Scheduled " +
+			"jobs in /etc/cron.d can run as root. A user who can write to one of these files can run " +
+			"any command as root."},
+		{Path: "/etc/systemd/system/*.service", Glob: true, MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.systemd-units", Title: "Users " +
+			"other than root can write to a systemd service file", Desc: "systemd " +
+			"starts most services as root. A user who can write to a service file can change the " +
+			"command that runs."},
+		{Path: "/root/.docker/config.json", MaxMode: 0o600, Sev: model.SeverityHigh, ID: "fileperms.docker-config", Title: "Other " +
+			"users can access root's Docker credentials", Desc: "This " +
+			"file can hold login tokens for image registries. A user who can read it can pull your " +
+			"private images or push images under your account."},
+		{Path: "/boot/grub/grub.cfg", MaxMode: 0o600, Sev: model.SeverityHigh, ID: "fileperms.grub-config", Title: "Users " +
+			"other than root can access the GRUB configuration", Desc: "GRUB " +
+			"starts the kernel, before any of this host's protections run. A user who can write to " +
+			"its configuration can change how the host starts, and one who can read it may see a " +
+			"boot password hash."},
+		{Path: "/boot/grub2/grub.cfg", MaxMode: 0o600, Sev: model.SeverityHigh, ID: "fileperms.grub2-config", Title: "Users " +
+			"other than root can access the GRUB2 configuration", Desc: "GRUB2 " +
+			"starts the kernel, before any of this host's protections run. A user who can write to " +
+			"its configuration can change how the host starts, and one who can read it may see a " +
+			"boot password hash."},
+		{Path: "/etc/at.allow", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.at-allow", Title: "Users " +
+			"other than root can write to /etc/at.allow", Desc: "This " +
+			"file lists who can schedule a command for later with `at`. Only root should be able to " +
+			"change it."},
+		{Path: "/etc/at.deny", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.at-deny", Title: "Users " +
+			"other than root can write to /etc/at.deny", Desc: "This " +
+			"file lists who cannot schedule a command for later with `at`. Only root should be able " +
+			"to change it."},
+		{Path: "/etc/cron.allow", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.cron-allow", Title: "Users " +
+			"other than root can write to /etc/cron.allow", Desc: "This " +
+			"file lists who can schedule repeating jobs with cron. Only root should be able to " +
+			"change it."},
+		{Path: "/etc/cron.deny", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.cron-deny", Title: "Users " +
+			"other than root can write to /etc/cron.deny", Desc: "This " +
+			"file lists who cannot schedule repeating jobs with cron. Only root should be able to " +
+			"change it."},
 		// Write and read are two findings: Debian and Ubuntu ship 0644, which only
 		// lets local accounts read root's schedule, while a writable crontab is a
 		// path to root.
-		{Path: "/etc/crontab", MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.crontab", Title: "The system crontab is writable by non-root users", Desc: "The system crontab runs commands as root, so non-root write access is a direct privilege-escalation path."},
-		{Path: "/etc/crontab", MaxMode: 0o600, Sev: model.SeverityLow, ID: "fileperms.crontab-readable", Title: "The system crontab is readable by every local account", Desc: "Any local account can read the schedule and command lines of root's system jobs, which can name scripts, paths or credentials worth targeting."},
-		{Path: "/etc/passwd-", MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.passwd-backup", Title: "The passwd backup is writable by non-root users", Desc: "The backup account database can be restored later, so unauthorized changes can become active credentials after recovery work."},
+		{Path: "/etc/crontab", MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.crontab", Title: "Users " +
+			"other than root can write to /etc/crontab", Desc: "Jobs " +
+			"in /etc/crontab can run as root. A user who can write to this file can run any command " +
+			"as root."},
+		{Path: "/etc/crontab", MaxMode: 0o600, Sev: model.SeverityLow, ID: "fileperms.crontab-readable", Title: "Users " +
+			"other than root can read /etc/crontab", Desc: "Any " +
+			"local account can see which commands root runs and when. They can contain script names, " +
+			"paths or passwords that help an attacker."},
+		{Path: "/etc/passwd-", MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.passwd-backup", Title: "Users " +
+			"other than root can write to /etc/passwd-", Desc: "/etc/passwd- " +
+			"is the backup of the account list. If someone changes it and you restore it later, " +
+			"their changes become real accounts."},
 		{Path: "/etc/ssh/sshd_config", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.sshd-config",
-			Title: "sshd_config is writable by non-root users",
-			Desc:  "If the SSH server config is writable by non-root users, an attacker can weaken it (re-enable root login or password auth) and take over remote access."},
+			Title: "Users other than root can write to sshd_config",
+			Desc: "sshd_config holds the SSH server's settings. A user who can write to it can " +
+				"allow root or password logins and use them to get in."},
 		{Path: "/etc/ssh/ssh_host_*_key", Glob: true, MaxMode: 0o640, Sev: model.SeverityHigh, ID: "fileperms.hostkey",
-			Title: "SSH host private key is readable beyond root",
-			Desc:  "An SSH host private key readable by non-root users lets them impersonate this server, enabling man-in-the-middle attacks on anyone connecting over SSH."},
+			Title: "Users other than root can read an SSH host private key",
+			Desc: "This key proves to people connecting over SSH that they reached your server. " +
+				"Someone who copies it can pretend to be your server and intercept their connections."},
 		{Patterns: []string{"/usr/bin/*-linux-gnu-as", "/usr/bin/*-linux-gnu-ld.bfd", "/usr/bin/as", "/usr/bin/ld.bfd", "/usr/bin/gcc"}, MaxMode: 0o750, Sev: model.SeverityLow, ID: "fileperms.compiler", Remediation: model.RemediationReview,
-			Title: "The system compiler is available to every local user",
-			Desc:  "Restricting compiler execution to administrators removes a convenient way for a local foothold to build exploit code, while development hosts may legitimately need broader access."},
+			Title: "Every local user can use the system compiler",
+			Desc: "An attacker who gets a local account can use the compiler to build attack tools " +
+				"here. If people develop software on this host, they may need it."},
 	}
 }
 
@@ -201,7 +255,8 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 		findings = append(findings, model.NewFinding(rule.ID, rule.Title, rule.Sev,
 			model.SourceFilePerms, kind,
 			model.WithDescription(rule.Desc),
-			model.WithHowToFix(fmt.Sprintf("Tighten the mode to %#o or stricter, e.g. `chmod %#o %s`.", rule.MaxMode, rule.MaxMode, badPaths[0])),
+			model.WithHowToFix(fmt.Sprintf("Limit the permissions to %#o, for example with `chmod "+
+				"%#o %s`.", rule.MaxMode, rule.MaxMode, badPaths[0])),
 			model.WithEvidence("files", strings.Join(badEvidence, model.EvidenceSeparator)),
 			// The fix reads "paths": a path may contain the ", " or " (" that
 			// "files" uses.
@@ -216,8 +271,15 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 		findings = append(findings, model.NewFinding(ownerFindingID,
 			"A sensitive system file is not owned by root",
 			model.SeverityHigh, model.SourceFilePerms, model.RemediationReview,
-			model.WithDescription("These files are owned by an account other than root. Permission bits are only half of who can read and write a file: the other half is who the owner is. A mode-0600 /etc/shadow grants everything to its owner and nothing to anyone else, so if that owner is an ordinary user, they hold every password hash on the host while the permissions look exactly right."),
-			model.WithHowToFix("Restore root ownership of the user and leave the group as it is, e.g. `chown root "+strings.SplitN(wrongOwner[0], " ", 2)[0]+"`. Check the group too: /etc/shadow is usually root:shadow on Debian and root:root elsewhere. If this happened to several files at once, something restored them as the wrong user; look at how they got there before assuming a chown is the whole fix."),
+			model.WithDescription("These files belong to an account other than root. The owner of a "+
+				"file can change its permissions, so that account can read and write these files "+
+				"whatever their permissions say. If it owns /etc/shadow, for example, it can read "+
+				"every password hash on the host."),
+			model.WithHowToFix("Make root the owner and leave the group as it is, for example with "+
+				"`chown root "+strings.SplitN(wrongOwner[0], " ", 2)[0]+"`. Check the group too: "+
+				"/etc/shadow is usually root:shadow on Debian and root:root elsewhere. If several "+
+				"files changed owner at once, find out how. A backup restored as the wrong user can "+
+				"do this, and other files may be affected."),
 			model.WithEvidence("files", strings.Join(wrongOwner, model.EvidenceSeparator)),
 			model.WithEvidence("owner-paths", strings.Join(wrongOwnerPaths, model.PathListSeparator)),
 		))

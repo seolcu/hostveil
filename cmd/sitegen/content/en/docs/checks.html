@@ -102,7 +102,7 @@
                 </tbody>
               </table>
             </div>
-            <p>The reason is shown above the list of findings, for example "CVEs skipped: Trivy not installed". <a href="troubleshooting#degraded">Troubleshooting</a> covers the common ones.</p>
+            <p>The reason is shown above the list of findings, for example "CVEs skipped: Trivy is not installed". <a href="troubleshooting#degraded">Troubleshooting</a> covers the common ones.</p>
 
             <h2 id="ssh">SSH <code>ssh.</code></h2>
             <p>Read from <code>sshd_config</code> and the files it includes, such as those in <code>sshd_config.d/</code>. sshd uses the first value it finds for each setting, so a fix edits the file that value is in. Reading these files needs root.</p>
@@ -152,22 +152,22 @@
                   <tr><td><code>compose.ds018</code></td><td>Datastore exposed on all interfaces</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
                   <tr><td><code>compose.ds001</code></td><td>Container runs in privileged mode</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
                   <tr><td><code>compose.ds019</code></td><td>Admin panel exposed on all interfaces</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
-                  <tr><td><code>compose.dr001</code></td><td>Container uses host network mode</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
-                  <tr><td><code>compose.ds017</code></td><td>Sensitive host path mounted read-write</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
+                  <tr><td><code>compose.dr001</code></td><td>Container uses the host's network</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
+                  <tr><td><code>compose.ds017</code></td><td>Container can write to a sensitive host directory</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
                   <tr><td><code>compose.ds005</code></td><td>Adds a dangerous Linux capability</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
                   <tr><td><code>compose.ds020</code></td><td>Shares the host PID namespace</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
                   <tr><td><code>compose.dr005</code></td><td>Hardcoded secret in the environment</td><td><span class="sev high">HIGH</span></td><td>Manual</td></tr>
-                  <tr><td><code>compose.ds006</code></td><td>Missing no-new-privileges hardening</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>compose.ds006</code></td><td>Container does not set no-new-privileges</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>compose.ds021</code></td><td>Shares the host IPC namespace</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
                   <tr><td><code>compose.ds009</code></td><td>Container runs as root</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
                   <tr><td><code>compose.dr002</code></td><td>Port published on all interfaces</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>compose.ds008</code></td><td>No restart policy set</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
-                  <tr><td><code>compose.ds022</code></td><td>Container filesystem is writable</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>compose.ds008</code></td><td>No restart policy</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>compose.ds022</code></td><td>Container can write to its whole filesystem</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
                   <tr><td><code>compose.ds023</code></td><td>Seccomp filtering is disabled</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
                   <tr><td><code>compose.ds024</code></td><td>AppArmor confinement is disabled</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
                   <tr><td><code>compose.ds026</code></td><td>Host user namespace is used</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
-                  <tr><td><code>compose.ds010</code></td><td>No memory limit set</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>compose.ds012</code></td><td>No healthcheck defined</td><td><span class="sev low">LOW</span></td><td>Manual</td></tr>
+                  <tr><td><code>compose.ds010</code></td><td>No memory limit</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>compose.ds012</code></td><td>No healthcheck</td><td><span class="sev low">LOW</span></td><td>Manual</td></tr>
                   <tr><td><code>compose.dr004</code></td><td>Loads secrets from an env_file</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
                 </tbody>
               </table>
@@ -194,17 +194,17 @@
                   <tr><td><code>updates.pending-security</code></td><td>Security updates are available but not installed</td><td><span class="sev high">HIGH</span> / <span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
                   <tr><td><code>updates.reboot-required</code></td><td>Installed updates need a reboot to take effect</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
                   <tr><td><code>updates.origin-excluded</code></td><td>Waiting updates come from repositories unattended-upgrades never installs from</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
-                  <tr><td><code>updates.process-accounting</code></td><td>Process accounting is not installed</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>updates.sysstat</code></td><td>System activity accounting is not installed</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>updates.auditd</code></td><td>The Linux audit daemon is not installed</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
-                  <tr><td><code>updates.debsums</code></td><td>Installed package files cannot be verified</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>updates.process-accounting</code></td><td>No record of the commands that ran</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>updates.sysstat</code></td><td>No history of system activity</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>updates.auditd</code></td><td>The Linux audit service is not installed</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
+                  <tr><td><code>updates.debsums</code></td><td>Installed files cannot be checked for changes</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
                   <tr><td><code>updates.rkhunter</code></td><td>No rootkit scanner is installed</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>updates.pam-pwquality</code></td><td>PAM has no password-quality module</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
-                  <tr><td><code>updates.apt-show-versions</code></td><td>Patch inventory tooling is not installed</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>updates.sysstat-disabled</code></td><td>System activity collection is disabled</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
-                  <tr><td><code>updates.apt-listchanges</code></td><td>APT changelog review is not installed</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>updates.pam-tmpdir</code></td><td>PAM sessions share global temporary directories</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>updates.fail2ban</code></td><td>Repeated authentication failures are not automatically blocked</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
+                  <tr><td><code>updates.pam-pwquality</code></td><td>Weak passwords are not refused</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
+                  <tr><td><code>updates.apt-show-versions</code></td><td>No tool lists which packages have an update</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>updates.sysstat-disabled</code></td><td>System activity is not recorded</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>updates.apt-listchanges</code></td><td>Package changes are not shown before an upgrade</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>updates.pam-tmpdir</code></td><td>Login sessions share the same temporary directory</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>updates.fail2ban</code></td><td>Repeated failed logins are not blocked</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
                 </tbody>
               </table>
             </div>
@@ -219,9 +219,9 @@
                   <tr><td><code>ports.exposed-admin</code></td><td>An admin/management UI (e.g. Portainer) is reachable from the network</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
                   <tr><td><code>ports.tunnel-exposed</code></td><td>A datastore or admin panel is published through Cloudflare Tunnel without Access</td><td><span class="sev high">HIGH</span></td><td>Manual</td></tr>
                   <tr><td><code>ports.exposed</code></td><td>Other services listen on a non-loopback address and no host firewall is active</td><td><span class="sev low">LOW</span></td><td>Manual</td></tr>
-                  <tr><td><code>ports.redis-bind</code></td><td>Redis is configured to listen beyond loopback</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
-                  <tr><td><code>ports.redis-protected-mode</code></td><td>Redis protected mode is disabled</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>ports.redis-disable-config</code></td><td>Redis exposes the CONFIG command</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
+                  <tr><td><code>ports.redis-bind</code></td><td>Redis listens on the network</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
+                  <tr><td><code>ports.redis-protected-mode</code></td><td>Redis protected mode is off</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>ports.redis-disable-config</code></td><td>Redis clients can use the CONFIG command</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
                 </tbody>
               </table>
             </div>
@@ -237,12 +237,12 @@
                   <tr><td><code>accounts.sudo-nopasswd</code></td><td>A sudo rule lets an account run anything as root without being asked for a password</td><td><span class="sev medium">MEDIUM</span></td><td>Manual</td></tr>
                   <tr><td><code>accounts.duplicate-uid</code></td><td>Multiple accounts share one UID</td><td><span class="sev medium">MEDIUM</span></td><td>Manual</td></tr>
                   <tr><td><code>accounts.weak-password-hash</code></td><td>A login account uses a weak password hash</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
-                  <tr><td><code>accounts.password-rounds</code></td><td>Password hashing rounds are not hardened</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
-                  <tr><td><code>accounts.default-umask</code></td><td>New files default to broad permissions</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>accounts.password-rounds</code></td><td>The cost of hashing passwords is not set</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>accounts.default-umask</code></td><td>Every account can read new files by default</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
                   <tr><td><code>accounts.local-banner</code></td><td>The local login warning does not discourage unauthorized access</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
                   <tr><td><code>accounts.remote-banner</code></td><td>The remote login warning does not discourage unauthorized access</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>accounts.password-aging</code></td><td>Password aging defaults are too permissive</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
-                  <tr><td><code>accounts.core-dumps</code></td><td>Core dumps are not explicitly disabled</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>accounts.password-aging</code></td><td>Passwords never expire by default</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>accounts.core-dumps</code></td><td>Core dumps are not disabled</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
                 </tbody>
               </table>
             </div>
@@ -337,8 +337,8 @@
                 <thead><tr><th>ID</th><th>What it flags</th><th>Severity</th><th>Fix</th></tr></thead>
                 <tbody>
                   <tr><td><code>fileperms.shadow</code></td><td><code>/etc/shadow</code> is more permissive than <code>0640</code></td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
-                  <tr><td><code>fileperms.passwd</code></td><td><code>/etc/passwd</code> is writable by non-root users</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
-                  <tr><td><code>fileperms.group</code></td><td><code>/etc/group</code> is writable by non-root users</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
+                  <tr><td><code>fileperms.passwd</code></td><td>Users other than root can write to /etc/passwd</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
+                  <tr><td><code>fileperms.group</code></td><td>Users other than root can write to /etc/group</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
                   <tr><td><code>fileperms.hostkey</code></td><td>An SSH host private key is readable beyond root</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
                   <tr><td><code>fileperms.gshadow</code></td><td><code>/etc/gshadow</code> is too permissive</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
                   <tr><td><code>fileperms.sudoers</code></td><td><code>/etc/sudoers</code> is too permissive</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
@@ -348,16 +348,16 @@
                   <tr><td><code>fileperms.docker-config</code></td><td>Root's Docker credentials are too permissive</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
                   <tr><td><code>fileperms.grub-config</code></td><td>GRUB configuration permissions are too broad</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
                   <tr><td><code>fileperms.grub2-config</code></td><td>GRUB2 configuration permissions are too broad</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
-                  <tr><td><code>fileperms.at-allow</code></td><td>The at allowlist is writable by non-root users</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>fileperms.at-deny</code></td><td>The at denylist is writable by non-root users</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>fileperms.cron-allow</code></td><td>The cron allowlist is writable by non-root users</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>fileperms.cron-deny</code></td><td>The cron denylist is writable by non-root users</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>fileperms.crontab</code></td><td>The system crontab is writable by non-root users</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
-                  <tr><td><code>fileperms.crontab-readable</code></td><td>The system crontab is readable by every local account</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>fileperms.at-allow</code></td><td>Users other than root can write to /etc/at.allow</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>fileperms.at-deny</code></td><td>Users other than root can write to /etc/at.deny</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>fileperms.cron-allow</code></td><td>Users other than root can write to /etc/cron.allow</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>fileperms.cron-deny</code></td><td>Users other than root can write to /etc/cron.deny</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>fileperms.crontab</code></td><td>Users other than root can write to /etc/crontab</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
+                  <tr><td><code>fileperms.crontab-readable</code></td><td>Users other than root can read /etc/crontab</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
                   <tr><td><code>fileperms.passwd-backup</code></td><td>The passwd backup is writable by non-root</td><td><span class="sev high">HIGH</span></td><td>Auto</td></tr>
                   <tr><td><code>fileperms.owner</code></td><td>One of the files above is not owned by root</td><td><span class="sev high">HIGH</span></td><td>Review</td></tr>
-                  <tr><td><code>fileperms.sshd-config</code></td><td><code>sshd_config</code> is writable by non-root users</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>fileperms.compiler</code></td><td>The system compiler is available to every local user</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>fileperms.sshd-config</code></td><td>Users other than root can write to sshd_config</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>fileperms.compiler</code></td><td>Every local user can use the system compiler</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
                 </tbody>
               </table>
             </div>
@@ -371,39 +371,39 @@
                 <thead><tr><th>ID</th><th>What it flags</th><th>Severity</th><th>Fix</th></tr></thead>
                 <tbody>
                   <tr><td><code>sysctl.ptrace-scope</code></td><td>Any process can debug its siblings and read their memory</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.syncookies</code></td><td>TCP SYN-flood protection is off</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.syncookies</code></td><td>Protection against SYN floods is off</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.accept-redirects</code></td><td>ICMP redirects can rewrite this host's routing</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.protected-links</code></td><td>Symlink/hardlink race protections are disabled</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.kptr-restrict</code></td><td>Kernel pointer addresses are visible to all users</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.dmesg-restrict</code></td><td>Any user can read the kernel log</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.sysrq</code></td><td>Magic SysRq is fully enabled</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>sysctl.kptr-restrict</code></td><td>Every user can see kernel memory addresses</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.dmesg-restrict</code></td><td>Every user can read the kernel log</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.sysrq</code></td><td>All Magic SysRq functions are on</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
                   <tr><td><code>sysctl.rp-filter</code></td><td>Source-address spoofing filter is off (strict and loose both pass)</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
                   <tr><td><code>sysctl.accept-source-route</code></td><td>Source-routed packets are accepted</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.send-redirects</code></td><td>The host sends ICMP redirects</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
-                  <tr><td><code>sysctl.suid-dumpable</code></td><td>Privileged processes may write core dumps</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.protected-fifos</code></td><td>FIFO protections are weak</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.protected-regular</code></td><td>Regular-file protections are weak</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.unprivileged-bpf</code></td><td>Unprivileged users can load BPF programs</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.suid-dumpable</code></td><td>Programs with elevated privileges may write core dumps</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.protected-fifos</code></td><td>Protection for named pipes in shared directories is weak</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.protected-regular</code></td><td>Protection for files in shared directories is weak</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.unprivileged-bpf</code></td><td>Any user can load BPF programs</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.perf-events</code></td><td>Performance events are exposed to users</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.icmp-broadcasts</code></td><td>Broadcast pings are accepted</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.bogus-icmp-errors</code></td><td>Bogus ICMP errors are not ignored</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.log-martians</code></td><td>Suspicious source addresses are not logged</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.aslr</code></td><td>Full address-space randomization is disabled</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.log-martians</code></td><td>Packets with impossible source addresses are not logged</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.aslr</code></td><td>Memory addresses are not fully randomized</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.core-uses-pid</code></td><td>Core dump names omit the process ID</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.ctrl-alt-del</code></td><td>Ctrl-Alt-Delete immediately reboots the host</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.bpf-jit-harden</code></td><td>BPF JIT hardening is incomplete</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.tty-ldisc-autoload</code></td><td>TTY use can autoload line disciplines</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.ipv6-accept-redirects-all</code></td><td>IPv6 redirects are accepted globally</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.ipv6-accept-redirects-default</code></td><td>New IPv6 interfaces accept redirects</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.ipv6-accept-source-route-all</code></td><td>IPv6 source routing is accepted globally</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.ipv6-accept-source-route-default</code></td><td>New IPv6 interfaces accept source routing</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.ipv6-send-redirects</code></td><td>The host sends IPv6 redirects</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.ipv6-accept-source-route-all</code></td><td>The host accepts source-routed IPv6 packets</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.ipv6-accept-source-route-default</code></td><td>New IPv6 interfaces will accept source-routed packets</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
+                  <tr><td><code>sysctl.ipv6-send-redirects</code></td><td>The host sends IPv6 ICMP redirects</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.ipv4-default-accept-redirects</code></td><td>New IPv4 interfaces accept redirects</td><td><span class="sev medium">MEDIUM</span></td><td>Auto</td></tr>
-                  <tr><td><code>sysctl.ipv4-default-rp-filter</code></td><td>New IPv4 interfaces lack source validation</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>sysctl.proxy-arp-all</code></td><td>Proxy ARP is enabled globally</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
+                  <tr><td><code>sysctl.ipv4-default-rp-filter</code></td><td>New IPv4 interfaces will not filter forged source addresses</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>sysctl.proxy-arp-all</code></td><td>Proxy ARP is on for all interfaces</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
                   <tr><td><code>sysctl.proxy-arp-default</code></td><td>New interfaces enable Proxy ARP</td><td><span class="sev medium">MEDIUM</span></td><td>Review</td></tr>
-                  <tr><td><code>sysctl.multicast-forwarding</code></td><td>IPv4 multicast forwarding is enabled</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
-                  <tr><td><code>sysctl.bootp-relay</code></td><td>BOOTP relay is enabled</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>sysctl.multicast-forwarding</code></td><td>IPv4 multicast forwarding is on</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
+                  <tr><td><code>sysctl.bootp-relay</code></td><td>BOOTP relay is on</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
                   <tr><td><code>sysctl.tcp-rfc1337</code></td><td>TCP TIME-WAIT protection is disabled</td><td><span class="sev low">LOW</span></td><td>Auto</td></tr>
                   <tr><td><code>sysctl.module-dccp</code></td><td>The optional DCCP protocol is available</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>
                   <tr><td><code>sysctl.module-sctp</code></td><td>The optional SCTP protocol is available</td><td><span class="sev low">LOW</span></td><td>Review</td></tr>

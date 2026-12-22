@@ -30,7 +30,7 @@ func layoutReport() model.Report {
 	var fs []model.Finding
 	for i := 0; i < 60; i++ {
 		fs = append(fs, model.NewFinding("cve.outdated-image",
-			"Image has vulnerabilities with published fixes", model.SeverityHigh,
+			"Image has vulnerabilities that have a fix", model.SeverityHigh,
 			model.SourceCompose, model.RemediationAuto,
 			model.WithService(fmt.Sprintf("cloud/nextcloud-%d", i))))
 	}
@@ -84,8 +84,8 @@ func TestFrameFitsTerminalHeight(t *testing.T) {
 // wrap. Clipped, an exec action's warning loses the reason there is no rollback.
 func TestPreviewAndHistoryFitTerminalWidth(t *testing.T) {
 	longWarn := "This recreates the container: the service goes down briefly and comes " +
-		"back on a different image. There is no rollback checkpoint: exec fixes are " +
-		"not file-backed, so Hostveil cannot undo this."
+		"back on a different image. Hostveil cannot roll this back. Note the " +
+		"current image ID before you apply it."
 
 	preview := &appModel{
 		mode: modePreview, width: 80, height: 30, selected: map[string]bool{},

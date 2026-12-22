@@ -136,7 +136,7 @@ func TestListScrolls(t *testing.T) {
 	var fs []model.Finding
 	for i := 0; i < 20; i++ {
 		fs = append(fs, model.NewFinding("compose.ds006",
-			"Missing no-new-privileges hardening", model.SeverityMedium,
+			"Container does not set no-new-privileges", model.SeverityMedium,
 			model.SourceCompose, model.RemediationManual,
 			model.WithService(fmt.Sprintf("stack/svc-%02d", i))))
 	}

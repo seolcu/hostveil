@@ -10,7 +10,7 @@ import (
 )
 
 func rowFinding(id, service string, r model.RemediationKind) model.Finding {
-	return model.NewFinding(id, "Datastore exposed on all network interfaces",
+	return model.NewFinding(id, "Database is open on all network interfaces",
 		model.SeverityHigh, model.SourceCompose, r,
 		model.WithService(service))
 }

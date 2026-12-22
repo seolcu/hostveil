@@ -80,7 +80,7 @@ func TestTheComposeFixDoesNotEditAFileThatDoesNotDecide(t *testing.T) {
 	if err == nil {
 		t.Fatal("the fix edits one file while the other still publishes the port on every interface")
 	}
-	for _, want := range []string{base, override, "appends"} {
+	for _, want := range []string{base, override, "leave the port open"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("the fix declined without naming %q: %v", want, err)
 		}

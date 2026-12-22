@@ -39,7 +39,8 @@ func (*Checker) Source() model.Source { return model.SourceCVE }
 // Available requires Trivy. The host's packages can be scanned without Docker.
 func (*Checker) Available(_ context.Context, env platform.Env) (bool, string) {
 	if !platform.Has(env.Runner, "trivy") {
-		return false, "Trivy not installed: CVE scan skipped (install it to enable vulnerability scanning)"
+		return false, "Trivy is not installed, so vulnerabilities were not scanned; install it to " +
+			"scan for them"
 	}
 	return true, ""
 }
@@ -79,7 +80,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 
 	projects, unparsed, discoverErr := compose.Discover(ctx, env.Runner)
 	if discoverErr != nil {
-		cov.Missed(0, "cannot enumerate Compose projects; compose images were not scanned")
+		cov.Missed(0, "cannot list Compose projects; their images were not scanned")
 	}
 
 	var targets []target
@@ -127,12 +128,13 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	}
 	// These images are absent from attempted.
 	if len(unparsed) > 0 {
-		cov.Missed(len(unparsed), "cannot parse compose file(s): "+strings.Join(unparsed, ", ")+
-			"; images defined there were not scanned")
+		cov.Missed(len(unparsed), "cannot parse "+strings.Join(unparsed, ", ")+"; images defined "+
+			"there were not scanned")
 	}
 	// No count: the images that could not be listed are unknown.
 	if enumErr != nil {
-		cov.Missed(0, "scanned compose images only; cannot enumerate containers started outside Compose")
+		cov.Missed(0, "cannot list containers started outside Compose; only Compose images were "+
+			"scanned")
 	}
 	return findings, cov.Err()
 }
@@ -338,9 +340,13 @@ func parseHostTrivy(out []byte) ([]model.Finding, error) {
 	}
 	names := slices.Sorted(maps.Keys(pkgs))
 	opts := []model.FindingOption{
-		model.WithDescription(fmt.Sprintf("Installed packages carry %d vulnerabilit%s your distribution has not published a fix for (%s), in %s. Most severe: %s. Run with --json for the full list.",
+		model.WithDescription(fmt.Sprintf("Installed packages have %d vulnerabilit%s that your "+
+			"distribution has not fixed yet (%s), in %s. Most severe: %s. Run Hostveil with --json "+
+			"for the full list.",
 			len(unpatched.ids), plural(len(unpatched.ids)), unpatched.summary(), firstNamed(names), firstNamed(unpatched.sorted()))),
-		model.WithHowToFix("There is no distribution update to install. Check whether the software's own project publishes fixed releases or a package repository (Caddy, nginx and Docker all do), or whether the vulnerable component is reachable in your setup at all."),
+		model.WithHowToFix("There is no update to install yet. Check whether the software's own " +
+			"project has a fixed version or a package repository. Caddy, nginx and Docker have one. " +
+			"Also check whether your setup uses the vulnerable part at all."),
 		model.WithEvidence("packages", strings.Join(names, ", ")),
 	}
 	opts = append(opts, unpatched.evidence()...)
@@ -362,9 +368,10 @@ func demoteToManual(fs []model.Finding) []model.Finding {
 		fs[i].Remediation = model.RemediationManual
 		// fix.WhyNoFix has no answer for these IDs, because a compose service does
 		// have a fix for them.
-		fs[i].WhyNoFix = "This container was started with `docker run`, so there is no compose file to pull through."
-		fs[i].HowToFix = "This container was started with `docker run`, so Hostveil cannot update it for you. " +
-			"Pull the image and recreate the container yourself. " + fs[i].HowToFix
+		fs[i].WhyNoFix = "This container was started with `docker run`, so there is no Compose file " +
+			"for Hostveil to use."
+		fs[i].HowToFix = "This container was started with `docker run`, so Hostveil cannot update " +
+			"it. Pull the image and recreate the container yourself. " + fs[i].HowToFix
 		if fs[i].Evidence == nil {
 			fs[i].Evidence = map[string]string{}
 		}
@@ -546,15 +553,19 @@ func outdatedFinding(t target, g group) (model.Finding, bool) {
 
 	rem := model.RemediationReview
 	reference := "tag"
-	howToFix := fmt.Sprintf("Re-pull the image and recreate the service: `docker compose -f %s pull %s && docker compose -f %s up -d %s`. This re-resolves the tag to whatever it points at now; it does not guarantee that every listed CVE is fixed.", t.file, t.service, t.file, t.service)
+	howToFix := fmt.Sprintf("Pull the image again and recreate the service: `docker compose -f %s "+
+		"pull %s && docker compose -f %s up -d %s`. The new image may not fix every vulnerability "+
+		"listed here.", t.file, t.service, t.file, t.service)
 	if !imageReferenceIsMutable(t.image) {
 		rem = model.RemediationManual
 		reference = "digest"
-		howToFix = "This service pins its image by digest, so pulling cannot change it. Find a newer digest whose base layer ships the patched packages and update the pin. Hostveil cannot compute which digest carries the fixes, so it will not guess."
+		howToFix = "This service pins its image by digest, so pulling does not change it. Find a " +
+			"newer digest that contains the fixes and update the Compose file."
 	}
 
 	opts := append(imageOpts(t),
-		model.WithDescription(fmt.Sprintf("The image %s ships %d vulnerabilit%s that are already fixed upstream (%s). Most severe: %s. Run with --json for the full list.",
+		model.WithDescription(fmt.Sprintf("The image %s has %d vulnerabilit%s that newer package "+
+			"versions fix (%s). Most severe: %s. Run Hostveil with --json for the full list.",
 			t.image, len(g.ids), plural(len(g.ids)), g.summary(), firstNamed(g.sorted()))),
 		model.WithHowToFix(howToFix),
 		model.WithEvidence("reference", reference),
@@ -563,7 +574,7 @@ func outdatedFinding(t target, g group) (model.Finding, bool) {
 	opts = append(opts, g.evidence()...)
 
 	return model.NewFinding("cve.outdated-image",
-		"Image has vulnerabilities with published fixes",
+		"Image has vulnerabilities that have a fix",
 		g.worst(), model.SourceCVE, rem, opts...), true
 }
 
@@ -575,14 +586,17 @@ func unpatchedFinding(t target, g group) (model.Finding, bool) {
 	}
 
 	opts := append(imageOpts(t),
-		model.WithDescription(fmt.Sprintf("The image %s ships %d vulnerabilit%s with no patched version available upstream (%s). Most severe: %s. Run with --json for the full list.",
+		model.WithDescription(fmt.Sprintf("The image %s has %d vulnerabilit%s that have no fix yet "+
+			"(%s). Most severe: %s. Run Hostveil with --json for the full list.",
 			t.image, len(g.ids), plural(len(g.ids)), g.summary(), firstNamed(g.sorted()))),
-		model.WithHowToFix("There is nothing to update to yet. Track the advisories, and consider whether the exposed component is reachable in your setup, whether a mitigation exists, or whether a differently-based image would carry less risk."),
+		model.WithHowToFix("There is nothing to update to yet. Check whether your setup uses the "+
+			"vulnerable part, or whether another image has fewer vulnerabilities. Until there is a "+
+			"fix, open the service to as few networks as you can."),
 	)
 	opts = append(opts, g.evidence()...)
 
 	return model.NewFinding("cve.unpatched-image",
-		"Image has vulnerabilities with no fix available",
+		"Image has vulnerabilities without a fix",
 		g.worst(), model.SourceCVE, model.RemediationUnavailable, opts...), true
 }
 

@@ -107,7 +107,7 @@ func TestRepullFixHasTwoIndependentAlternatives(t *testing.T) {
 			t.Errorf("action %d is not an exec", i)
 		}
 		// The preview is the only place a user learns there is no checkpoint.
-		if !strings.Contains(a.Warning, "no rollback checkpoint") {
+		if !strings.Contains(a.Warning, noRollback) {
 			t.Errorf("action %d warning does not mention the absence of rollback: %q", i, a.Warning)
 		}
 	}
@@ -342,7 +342,7 @@ func TestOutdatedImageBenefitDoesNotOverpromise(t *testing.T) {
 	}
 
 	downloadOnly := fx.Actions[1].Benefit
-	if !strings.Contains(downloadOnly, "before deciding") && !strings.Contains(downloadOnly, "inspect") {
+	if !strings.Contains(downloadOnly, "read the release notes first") {
 		t.Errorf("action 1's Benefit does not explain it lets the operator inspect before committing: %q", downloadOnly)
 	}
 }

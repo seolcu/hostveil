@@ -11,8 +11,8 @@ func sampleReport() model.Report {
 		model.WithHowToFix("Set PermitRootLogin to no or prohibit-password in sshd_config."),
 		model.WithEvidence("PermitRootLogin", "yes"))
 	// Engine.classify sets these, and this package cannot import internal/core.
-	high.FixBenefit = "Keeps key-based root access working while removing the one thing root " +
-		"logins are dangerous for: a guessable or stolen password."
+	high.FixBenefit = "Nobody can log in as root with a password, and root logins with a key " +
+		"keep working."
 	high.FixSideEffect = "Keep a working key for root, or use a sudo user instead."
 
 	medium := model.NewFinding("agent.dockersock", "Container has the Docker socket mounted",

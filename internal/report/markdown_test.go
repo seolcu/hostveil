@@ -60,7 +60,7 @@ func TestMarkdownFindingsCarryPlainLanguageContent(t *testing.T) {
 func TestMarkdownFindingsCarryTheFixTradeOff(t *testing.T) {
 	got := markdownOf(t)
 
-	if !strings.Contains(got, "**Benefit.** Keeps key-based root access working") {
+	if !strings.Contains(got, "**Benefit.** Nobody can log in as root with a password") {
 		t.Error("the High finding's FixBenefit is missing")
 	}
 	if !strings.Contains(got, "**Side effect.** Keep a working key for root") {

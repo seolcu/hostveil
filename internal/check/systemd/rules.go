@@ -43,51 +43,77 @@ var rules = []rule{
 		// users.
 		sev:        model.SeverityLow,
 		sevNonRoot: model.SeverityMedium,
-		desc: "NoNewPrivileges is off, so anything this service runs can gain privileges through a setuid binary; the standard way a foothold inside a service becomes a foothold outside it. " +
-			"It costs nothing on a service that does not escalate, which is why it is the same protection the container domain checks for under the name no-new-privileges.",
+		desc: "NoNewPrivileges is off, so a program in this service can gain more privileges through " +
+			"a setuid file, which runs with its owner's rights. An attacker who takes over the " +
+			"service may use that to become root. Most services never need this.",
 		directive: "NoNewPrivileges=yes",
 		flagged:   func(u unit) bool { return disabled(u.NoNewPrivileges) },
 	},
 	{
 		id:    "systemd.protect-system",
-		title: "A service can write anywhere on the system",
+		title: "A service can write to system directories",
 		// Worth most on a root service, which file permissions do not restrict.
 		sev:        model.SeverityMedium,
 		sevNonRoot: model.SeverityLow,
-		desc: "ProtectSystem is off, so this service can write to /usr, /boot, and /etc. A compromised service that can edit /etc owns every login on the host; one that can write /usr can replace a binary something else runs as root. " +
-			"ProtectSystem=full mounts those read-only for this service alone and needs no change to the program itself.",
+		desc: "ProtectSystem is off, so if this service runs as root, it can write to /usr, /boot " +
+			"and /etc. An attacker who takes it over can then change logins in /etc or replace " +
+			"programs in /usr. ProtectSystem=full makes these directories read-only for this service " +
+			"alone.",
 		directive: "ProtectSystem=full",
 		flagged:   func(u unit) bool { return off(u.ProtectSystem) },
 	},
 	{
 		id:         "systemd.protect-home",
-		title:      "A service can read every user's home directory",
+		title:      "A service can read users' home directories",
 		sev:        model.SeverityMedium,
 		sevNonRoot: model.SeverityLow,
-		desc: "ProtectHome is off, so this service can read /home, /root, and /run/user; the SSH private keys, cloud credentials, and password databases of everyone with an account on this host. " +
-			"Almost no self-hosted service has any business there; ProtectHome=yes hides them from this service without affecting anything else.",
+		desc: "ProtectHome is off, so systemd does not keep this service out of /home, /root and " +
+			"/run/user, where SSH private keys, cloud credentials and password databases are kept. " +
+			"ProtectHome=yes hides these directories from this service alone. Few services need them.",
 		directive: "ProtectHome=yes",
 		flagged:   func(u unit) bool { return off(u.ProtectHome) },
 	},
 	{
 		id:    "systemd.private-tmp",
-		title: "A service shares /tmp with everything else on the host",
+		title: "A service shares /tmp with other programs",
 		sev:   model.SeverityLow,
-		desc: "PrivateTmp is off, so this service reads and writes the same /tmp as every other process. That is the ground the symlink and hardlink races live on: another local process can predict a temporary file's name and have this service overwrite something it chooses. " +
-			"PrivateTmp=yes gives the service a /tmp of its own.",
+		desc: "PrivateTmp is off, so this service uses the same /tmp as every other program. Another " +
+			"local program can guess the name of a temporary file and trick this service into " +
+			"overwriting a file. PrivateTmp=yes gives the service its own /tmp.",
 		directive: "PrivateTmp=yes",
 		flagged:   func(u unit) bool { return disabled(u.PrivateTmp) },
 	},
-	{id: "systemd.private-devices", title: "A service can access host devices", sev: model.SeverityMedium, desc: "PrivateDevices is off, so a compromised service can reach physical and virtual device nodes exposed under /dev.", directive: "PrivateDevices=yes", flagged: func(u unit) bool { return disabled(u.PrivateDevices) }},
-	{id: "systemd.protect-kernel-tunables", title: "A service can change kernel tunables", sev: model.SeverityMedium, desc: "ProtectKernelTunables is off, leaving /proc/sys and related kernel controls writable to a sufficiently privileged service.", directive: "ProtectKernelTunables=yes", flagged: func(u unit) bool { return disabled(u.ProtectKernelTunables) }},
-	{id: "systemd.protect-kernel-modules", title: "A service can load or alter kernel modules", sev: model.SeverityMedium, desc: "ProtectKernelModules is off, so a compromised privileged service can modify the code running in the kernel.", directive: "ProtectKernelModules=yes", flagged: func(u unit) bool { return disabled(u.ProtectKernelModules) }},
-	{id: "systemd.protect-control-groups", title: "A service can alter control groups", sev: model.SeverityMedium, desc: "ProtectControlGroups is off, allowing a privileged service to manipulate cgroups used to isolate and account for other workloads.", directive: "ProtectControlGroups=yes", flagged: func(u unit) bool { return disabled(u.ProtectControlGroups) }},
-	{id: "systemd.protect-kernel-logs", title: "A service can read or alter kernel logs", sev: model.SeverityLow, desc: "ProtectKernelLogs is off, so a compromised service may obtain sensitive kernel diagnostics or interfere with them.", directive: "ProtectKernelLogs=yes", flagged: func(u unit) bool { return disabled(u.ProtectKernelLogs) }},
-	{id: "systemd.protect-clock", title: "A service can change the system clock", sev: model.SeverityLow, desc: "ProtectClock is off, so a privileged service can alter system or hardware clocks and undermine logs, certificates, and scheduled work.", directive: "ProtectClock=yes", flagged: func(u unit) bool { return disabled(u.ProtectClock) }},
-	{id: "systemd.restrict-suid-sgid", title: "A service can create setuid or setgid files", sev: model.SeverityMedium, desc: "RestrictSUIDSGID is off, leaving a path for a compromised service to create files that grant privileges when executed later.", directive: "RestrictSUIDSGID=yes", flagged: func(u unit) bool { return disabled(u.RestrictSUIDSGID) }},
-	{id: "systemd.restrict-namespaces", title: "A service can create every namespace type", sev: model.SeverityMedium, desc: "RestrictNamespaces is off, exposing namespace-related kernel attack surface that most ordinary services do not need.", directive: "RestrictNamespaces=yes", flagged: func(u unit) bool { return off(u.RestrictNamespaces) }},
-	{id: "systemd.lock-personality", title: "A service can change its execution personality", sev: model.SeverityLow, desc: "LockPersonality is off, allowing a compromised process to switch execution domains and reach compatibility code it normally would not use.", directive: "LockPersonality=yes", flagged: func(u unit) bool { return disabled(u.LockPersonality) }},
-	{id: "systemd.memory-deny-write-execute", title: "A service can create writable executable memory", sev: model.SeverityMedium, desc: "MemoryDenyWriteExecute is off, so injected code can more easily create or modify executable memory. Some JIT runtimes legitimately require it.", directive: "MemoryDenyWriteExecute=yes", flagged: func(u unit) bool { return disabled(u.MemoryDenyWriteExecute) }},
+	{id: "systemd.private-devices", title: "A service can access host devices", sev: model.SeverityMedium, desc: "PrivateDevices " +
+		"is off, so an attacker who takes over this service may reach disks and other devices under " +
+		"/dev.", directive: "PrivateDevices=yes", flagged: func(u unit) bool { return disabled(u.PrivateDevices) }},
+	{id: "systemd.protect-kernel-tunables", title: "A service can change kernel settings", sev: model.SeverityMedium, desc: "ProtectKernelTunables " +
+		"is off, so if this service runs as root, it can change kernel settings under /proc/sys and " +
+		"/sys.", directive: "ProtectKernelTunables=yes", flagged: func(u unit) bool { return disabled(u.ProtectKernelTunables) }},
+	{id: "systemd.protect-kernel-modules", title: "A service can load kernel modules", sev: model.SeverityMedium, desc: "ProtectKernelModules " +
+		"is off, so an attacker who takes over this service while it runs as root can load code into " +
+		"the kernel.", directive: "ProtectKernelModules=yes", flagged: func(u unit) bool { return disabled(u.ProtectKernelModules) }},
+	{id: "systemd.protect-control-groups", title: "A service can change control groups", sev: model.SeverityMedium, desc: "ProtectControlGroups " +
+		"is off, so if this service runs as root, it can change control groups. The kernel uses them " +
+		"to limit the memory and CPU of other services.", directive: "ProtectControlGroups=yes", flagged: func(u unit) bool { return disabled(u.ProtectControlGroups) }},
+	{id: "systemd.protect-kernel-logs", title: "A service can read the kernel log", sev: model.SeverityLow, desc: "ProtectKernelLogs " +
+		"is off, so an attacker who takes over this service may read the kernel log, which can help " +
+		"with further attacks, or clear it.", directive: "ProtectKernelLogs=yes", flagged: func(u unit) bool { return disabled(u.ProtectKernelLogs) }},
+	{id: "systemd.protect-clock", title: "A service can change the system clock", sev: model.SeverityLow, desc: "ProtectClock " +
+		"is off, so if this service runs as root, it can change the clock. A wrong clock makes logs " +
+		"misleading and breaks certificates and scheduled jobs.", directive: "ProtectClock=yes", flagged: func(u unit) bool { return disabled(u.ProtectClock) }},
+	{id: "systemd.restrict-suid-sgid", title: "A service can create setuid or setgid files", sev: model.SeverityMedium, desc: "RestrictSUIDSGID " +
+		"is off, so an attacker who takes over this service can leave a file behind that gives its " +
+		"owner's rights to whoever runs it.", directive: "RestrictSUIDSGID=yes", flagged: func(u unit) bool { return disabled(u.RestrictSUIDSGID) }},
+	{id: "systemd.restrict-namespaces", title: "A service can create any type of namespace", sev: model.SeverityMedium, desc: "RestrictNamespaces " +
+		"is off. Namespaces are the kernel feature that containers are built on. Most services do " +
+		"not need them, and kernel bugs in this area have let attackers become root.", directive: "RestrictNamespaces=yes", flagged: func(u unit) bool { return off(u.RestrictNamespaces) }},
+	{id: "systemd.lock-personality", title: "A service can change its execution mode", sev: model.SeverityLow, desc: "LockPersonality " +
+		"is off, so a program in this service can switch the kernel to an old compatibility mode, " +
+		"which can turn off protections such as random memory addresses.", directive: "LockPersonality=yes", flagged: func(u unit) bool { return disabled(u.LockPersonality) }},
+	{id: "systemd.memory-deny-write-execute", title: "A service can create memory that is writable " +
+		"and executable", sev: model.SeverityMedium, desc: "MemoryDenyWriteExecute " +
+		"is off, so an attacker who injects code into this service can run it more easily. Some " +
+		"programs need this kind of memory, such as Node.js and Java.", directive: "MemoryDenyWriteExecute=yes", flagged: func(u unit) bool { return disabled(u.MemoryDenyWriteExecute) }},
 }
 
 func (r rule) severityFor(u unit) model.Severity {
@@ -126,17 +152,18 @@ func howToFix(u unit, r rule) string {
 	dropIn := dropInPath(u.ID, u.DropInPaths)
 	if dropIn == "" {
 		return fmt.Sprintf(
-			"A drop-in that systemd loads after anything Hostveil could write is already in "+
-				"place for this unit (%s), and drop-ins are applied in filename order whichever "+
-				"directory they are in, so a new file under /etc/systemd/system/%s.d/ would be "+
-				"overridden. Set `%s` in the file that sorts last, or rename it, then run "+
-				"`systemctl daemon-reload` and `systemctl restart %s`.",
+			"Another drop-in (an extra settings file) for this service loads after any file Hostveil "+
+				"could write: %s. systemd applies drop-ins in the order of their filenames, so a new "+
+				"file under /etc/systemd/system/%s.d/ would be overridden. Set `%s` in the file that "+
+				"sorts last, or rename that file. Then run `systemctl daemon-reload` and `systemctl "+
+				"restart %s`.",
 			u.DropInPaths, u.ID, r.directive, u.ID)
 	}
 	return fmt.Sprintf(
-		"Create %s containing:\n\n    [Service]\n    %s\n\nThen run `systemctl daemon-reload` and `systemctl restart %s`. "+
-			"Restart it while you are watching: these protections change what the service can reach, and a service that needs what one of them hides fails at start, where you will see it. "+
-			"Remove the file to undo it.",
+		"Create %s containing:\n\n    [Service]\n    %s\n\nThen run `systemctl daemon-reload` and "+
+			"`systemctl restart %s`. Watch the service as it restarts, because it may fail if it "+
+			"needs what this setting blocks. To undo it, remove the file and run the same two "+
+			"commands.",
 		dropIn, r.directive, u.ID)
 }
 

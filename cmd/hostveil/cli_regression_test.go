@@ -21,7 +21,7 @@ func TestExplainAcceptsFindingIDAfterFlags(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\n%s", code, out)
 	}
-	if !strings.Contains(out, "compose.ds018") && !strings.Contains(out, "Datastore") {
+	if !strings.Contains(out, "compose.ds018") && !strings.Contains(out, "Database is open") {
 		t.Errorf("expected explanation for compose.ds018, got:\n%s", out)
 	}
 }

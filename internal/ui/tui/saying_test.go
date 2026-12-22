@@ -108,14 +108,14 @@ func TestThePreviewPromisesNoBackupForACommand(t *testing.T) {
 	m.preview = model.FixPreview{
 		FindingID: "cve.outdated-image", Label: "Update the image", Kind: model.RemediationReview,
 		Actions: []model.ActionPreview{{Index: 0, Label: "Pull and recreate", Type: "exec",
-			Warning:  "There is no rollback checkpoint; exec fixes are not file-backed.",
+			Warning:  "Hostveil cannot roll this back.",
 			Commands: [][]string{{"docker", "compose", "pull", "nextcloud"}}}},
 	}
 	got := plain(m.View().Content)
 	if strings.Contains(got, "Backed up first") {
 		t.Errorf("the preview promises a backup for a command that writes no file:\n%s", got)
 	}
-	if !strings.Contains(got, "no rollback checkpoint") {
+	if !strings.Contains(got, "cannot roll this back") {
 		t.Errorf("the preview does not say the command cannot be undone:\n%s", got)
 	}
 }

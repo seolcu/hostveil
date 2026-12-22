@@ -65,7 +65,7 @@ func TestPreviewReportsTheSameKindTheFindingCarries(t *testing.T) {
 	e := New(Config{Fixes: registryOf("updates.disabled", execAction()), Store: history.NewStore(t.TempDir())})
 
 	findings := []model.Finding{model.NewFinding(
-		"updates.disabled", "Automatic security updates are not enabled",
+		"updates.disabled", "Automatic security updates are off",
 		model.SeverityMedium, model.SourceUpdates, model.RemediationAuto)}
 	e.classify(findings)
 

@@ -486,7 +486,7 @@ func TestModuleFindingsDemotedInContainerAndEarlierOriginWording(t *testing.T) {
 	}
 	for _, f := range fs2 {
 		if f.ID == "sysctl.ptrace-scope" {
-			if strings.Contains(f.HowToFix, "read after anything in /etc/sysctl.d") {
+			if strings.Contains(f.HowToFix, "read after everything in /etc/sysctl.d") {
 				t.Errorf("10-early.conf does not outrank 60-hostveil-*: %s", f.HowToFix)
 			}
 		}

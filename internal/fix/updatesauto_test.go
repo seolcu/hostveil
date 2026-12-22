@@ -11,7 +11,7 @@ import (
 // Without it an edit would configure a package that is not there and enable
 // nothing.
 func TestAutoUpdatesIsAnEditWhenTheMechanismIsAlreadyInstalled(t *testing.T) {
-	installed := model.NewFinding("updates.disabled", "Automatic security updates are not enabled",
+	installed := model.NewFinding("updates.disabled", "Automatic security updates are off",
 		model.SeverityMedium, model.SourceUpdates, model.RemediationAuto,
 		model.WithEvidence("mechanism", "unattended-upgrades"),
 		model.WithEvidence("installed", "true"),
@@ -55,7 +55,7 @@ func TestAutoUpdatesIsAnEditWhenTheMechanismIsAlreadyInstalled(t *testing.T) {
 }
 
 func TestAutoUpdatesStillInstallsWhenTheMechanismIsMissing(t *testing.T) {
-	missing := model.NewFinding("updates.disabled", "Automatic security updates are not enabled",
+	missing := model.NewFinding("updates.disabled", "Automatic security updates are off",
 		model.SeverityMedium, model.SourceUpdates, model.RemediationAuto,
 		model.WithEvidence("mechanism", "unattended-upgrades"))
 
@@ -77,7 +77,7 @@ func dnfAutomaticFinding(evidence map[string]string) model.Finding {
 	for k, v := range evidence {
 		opts = append(opts, model.WithEvidence(k, v))
 	}
-	return model.NewFinding("updates.disabled", "Automatic security updates are not enabled",
+	return model.NewFinding("updates.disabled", "Automatic security updates are off",
 		model.SeverityMedium, model.SourceUpdates, model.RemediationReview, opts...)
 }
 

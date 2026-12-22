@@ -18,7 +18,7 @@ func commandLines(fx Fix) []string {
 
 // The SSH allow goes into the permanent configuration before the daemon starts.
 func TestEnablingFirewalldAllowsSSHFirst(t *testing.T) {
-	f := model.NewFinding("firewall.inactive", "No active host firewall", model.SeverityHigh,
+	f := model.NewFinding("firewall.inactive", "No firewall is on", model.SeverityHigh,
 		model.SourceFirewall, model.RemediationReview,
 		model.WithEvidence("available", "firewall-cmd, nft, iptables"), model.WithEvidence("ssh_port", "22,2222"))
 	fx, err := buildEnableFirewall(f)

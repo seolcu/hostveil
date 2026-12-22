@@ -54,7 +54,7 @@ func composeFiles(f model.Finding) ([]string, error) {
 	if path := f.Metadata["file"]; path != "" {
 		return []string{path}, nil
 	}
-	return nil, fmt.Errorf("finding %s has no compose file path", f.ID)
+	return nil, fmt.Errorf("finding %s does not name a Compose file; scan again before fixing", f.ID)
 }
 
 // composeArgv is `docker compose -f <each file> <args>`.
@@ -95,7 +95,8 @@ func composeScalarTarget(f model.Finding) (string, error) {
 			return files[i], nil
 		}
 	}
-	return "", fmt.Errorf("finding %s: none of the %d files this project is composed from defines %s, so there is no file to edit",
+	return "", fmt.Errorf("finding %s: none of the %d Compose files of this project defines %s, so "+
+		"there is no file to edit",
 		f.ID, len(files), svc)
 }
 
@@ -123,10 +124,12 @@ func composePortTarget(f model.Finding, port string) (string, error) {
 	case 1:
 		return publishes[0], nil
 	case 0:
-		return "", fmt.Errorf("finding %s: port %s is published by the merge of %d files and by none of them alone, so Hostveil cannot tell which one decides it",
+		return "", fmt.Errorf("finding %s: port %s comes from a combination of %d Compose files, so "+
+			"Hostveil cannot tell which one to edit",
 			f.ID, port, len(files))
 	default:
-		return "", fmt.Errorf("finding %s: port %s is published on every interface by %s, and compose appends port mappings across files; rewriting one would leave the others binding 0.0.0.0",
+		return "", fmt.Errorf("finding %s: port %s is published on every interface by %s; changing "+
+			"one file would leave the port open through the others",
 			f.ID, port, strings.Join(publishes, " and "))
 	}
 }
@@ -157,8 +160,7 @@ func buildAddNoNewPrivileges(f model.Finding) (Fix, error) {
 		Label: "Add no-new-privileges to " + svc,
 		Kind:  model.RemediationAuto,
 		Actions: []Action{composeEdit(path, "Add security_opt no-new-privileges:true",
-			"A process that breaks into this container can no longer gain more privilege than it started "+
-				"with via a setuid binary; one of the more common container-escape stepping stones, closed.",
+			"A program in this container can no longer gain root through a setuid file.",
 			recreateNote(svc), svc,
 			func(d *compose.Doc) error { return d.AddSecurityOpt(svc, "no-new-privileges:true") })},
 	}, nil
@@ -171,11 +173,10 @@ func buildAddRestart(f model.Finding) (Fix, error) {
 	}
 	svc := f.Service
 	return Fix{
-		Label: "Set restart policy for " + svc,
+		Label: "Set a restart policy for " + svc,
 		Kind:  model.RemediationAuto,
 		Actions: []Action{composeEdit(path, "Set restart: unless-stopped",
-			"The service comes back on its own after a crash, an OOM kill, or a host reboot instead of "+
-				"silently staying down until someone notices.",
+			"The service starts again on its own after a crash or a reboot.",
 			recreateNote(svc), svc,
 			func(d *compose.Doc) error { return d.SetScalar(svc, "restart", "unless-stopped") })},
 	}, nil
@@ -186,9 +187,9 @@ func buildAddRestart(f model.Finding) (Fix, error) {
 // `fix --all --review` applies it unasked, and 512m gets a JVM or a media
 // transcoder OOM-killed.
 var memLimits = []struct{ value, kind string }{
-	{"1g", "typical application container"},
-	{"512m", "small service (proxy, exporter, static site)"},
-	{"2g", "database or JVM service"},
+	{"1g", "most applications"},
+	{"512m", "a small service (proxy, exporter, static site)"},
+	{"2g", "a database or a Java service"},
 }
 
 func buildSetMemLimit(f model.Finding) (Fix, error) {
@@ -197,14 +198,14 @@ func buildSetMemLimit(f model.Finding) (Fix, error) {
 		return Fix{}, err
 	}
 	svc := f.Service
-	benefit := "Gives the container a memory ceiling, so a leak or a runaway process inside it gets " +
-		"OOM-killed and restarted instead of exhausting the host's memory and taking every other " +
-		"service down with it."
-	warning := "Too low a limit gets the container OOM-killed under load. Start generous, watch `docker stats`, and tighten later. This is a file edit, so it is fully reversible. " + recreateNote(svc)
+	benefit := "If the container uses more memory than this, it is stopped before other services run " +
+		"out."
+	warning := "If the limit is too low, the container is killed when it is busy. Start high, watch " +
+		"`docker stats`, and lower it later. " + canRollBack + " " + recreateNote(svc)
 	actions := make([]Action, 0, len(memLimits))
 	for _, m := range memLimits {
 		actions = append(actions, composeEdit(path,
-			fmt.Sprintf("Limit %s to %s; %s", svc, m.value, m.kind), benefit, warning, svc,
+			fmt.Sprintf("Limit %s to %s, for %s", svc, m.value, m.kind), benefit, warning, svc,
 			func(d *compose.Doc) error { return d.SetScalar(svc, "mem_limit", m.value) }))
 	}
 	return Fix{
@@ -230,13 +231,13 @@ func buildRepullImage(f model.Finding) (Fix, error) {
 	// compose project, and `docker compose` wants the name in the file.
 	svc := f.Metadata["service"]
 	if svc == "" {
-		return Fix{}, fmt.Errorf("finding %s has no service to update", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not name a service to update; scan again before "+
+			"fixing", f.ID)
 	}
 	if f.Evidence["reference"] == "digest" {
-		return Fix{}, fmt.Errorf("finding %s pins its image by digest; pulling cannot change it", f.ID)
+		return Fix{}, fmt.Errorf("finding %s pins its image by digest, so pulling cannot change it", f.ID)
 	}
 
-	noRollback := "There is no rollback checkpoint: exec fixes are not file-backed, so Hostveil cannot undo this."
 	pull := composeArgv(files, "pull", svc)
 	up := composeArgv(files, "up", "-d", svc)
 	fileFlags := strings.Join(files, " -f ")
@@ -247,24 +248,24 @@ func buildRepullImage(f model.Finding) (Fix, error) {
 		Actions: []Action{
 			{
 				Label: "Pull the new image and recreate " + svc + " now",
-				Benefit: "Re-resolves the tag to whatever it currently points at, which is how the vendor " +
-					"ships fixes for a floating-tag image; it may include a patch for the CVE that " +
-					"triggered this finding, though Hostveil cannot guarantee it does, since the same tag " +
-					"can also move for unrelated reasons. On a host where staying current matters more than " +
-					"staying unchanged, this is the fastest way to find out.",
-				Warning: "This recreates the container: the service goes down briefly and comes back on a different image. " + noRollback + " Note the current image ID (`docker compose -f " + fileFlags + " images`) before applying, so you can pin it back if the new one misbehaves. The new image may also carry unrelated upstream changes since you last pulled. On a host you are not trying to disturb, that is a real cost to weigh against a fix that is not guaranteed to land anyway.",
-				Kind:    ActionExec,
+				Benefit: "Gets the version the image tag points to now. It may contain the fix for " +
+					"this vulnerability, but Hostveil cannot tell in advance.",
+				Warning: "The service goes down for a short time and comes back on the new image, " +
+					"which can also contain other changes. " + noRollback + " Before you apply it, " +
+					"note the current image ID (`docker compose -f " + fileFlags + " images`), so " +
+					"you can go back to it.",
+				Kind: ActionExec,
 				Commands: [][]string{
 					pull,
 					up,
 				},
 			},
 			{
-				Label: "Download the new image only; recreate " + svc + " on your own schedule",
-				Benefit: "Downloads the new image without touching the running container, so there is a " +
-					"chance to inspect it (its digest, its changed packages, its release notes) before " +
-					"deciding whether pulling it in is worth the risk to a service that is stable today.",
-				Warning:  "This changes nothing that is running: the image is downloaded but the container keeps using the old one until you recreate it, and the finding will still be reported until then. " + noRollback,
+				Label: "Download the new image only, and recreate " + svc + " later yourself",
+				Benefit: "Downloads the image without touching the running container, so you can " +
+					"read the release notes first.",
+				Warning: "The container keeps using the old image, and this finding stays, until " +
+					"you recreate it. " + noRollback,
 				Kind:     ActionExec,
 				Commands: [][]string{pull},
 			},
@@ -275,7 +276,7 @@ func buildRepullImage(f model.Finding) (Fix, error) {
 func buildBindLoopback(f model.Finding) (Fix, error) {
 	hostPort := f.Evidence["port"]
 	if hostPort == "" {
-		return Fix{}, fmt.Errorf("finding %s has no host port to rebind", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not name a host port; scan again before fixing", f.ID)
 	}
 	path, err := composePortTarget(f, hostPort)
 	if err != nil {
@@ -283,14 +284,13 @@ func buildBindLoopback(f model.Finding) (Fix, error) {
 	}
 	svc := f.Service
 	// "Once recreated": the port stays open until then.
-	warning := "Once " + svc + " is recreated, it is reachable only from this host. If you access it from another machine, use an SSH tunnel, VPN, or reverse proxy. " + recreateNote(svc)
+	warning := "Only this host can reach " + svc + " after this. To use it from another machine, set " +
+		"up an SSH tunnel, a VPN or a reverse proxy. " + recreateNote(svc)
 	return Fix{
-		Label: fmt.Sprintf("Bind %s port %s to localhost", svc, hostPort),
+		Label: fmt.Sprintf("Publish %s port %s on this host only", svc, hostPort),
 		Kind:  model.RemediationAuto,
-		Actions: []Action{composeEdit(path, "Bind published port to 127.0.0.1",
-			"Once recreated, the service stops being reachable from the network at all; only processes "+
-				"on this host can reach it, closing off whatever guessing or scanning the open port "+
-				"currently invites.",
+		Actions: []Action{composeEdit(path, "Publish the port on 127.0.0.1",
+			"Nobody on the network can connect to this port any more.",
 			warning, svc,
 			func(d *compose.Doc) error { return d.BindPortLoopback(svc, hostPort) })},
 	}, nil
@@ -299,5 +299,5 @@ func buildBindLoopback(f model.Finding) (Fix, error) {
 // recreateNote is the sentence every compose edit carries, because none of them
 // changes anything that is running.
 func recreateNote(svc string) string {
-	return "This edits the file. The running container changes only after `docker compose up -d " + svc + "`."
+	return "The running container does not change until you run `docker compose up -d " + svc + "`."
 }

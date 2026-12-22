@@ -42,16 +42,23 @@ var declineReasons = map[string]string{
 	"backup.none-configured": "Choosing a backup tool, off-host storage destination, and encryption passphrase is an operator decision Hostveil cannot invent.",
 
 	// compose
-	"compose.dr005": "Moving the value into an env_file is a two-file change one action cannot make, and a secret already in backups and git history needs rotating instead.",
-	"compose.ds012": "The right healthcheck depends on what the service exposes, and a guessed probe marks a working container unhealthy and stalls whatever waits on it.",
+	"compose.dr005": "Two files have to change, the Compose file and the env_file, and a fix can " +
+		"only change one. If the secret is already in a backup or in git, change the secret itself " +
+		"as well.",
+	"compose.ds012": "The right test depends on the service. A wrong one marks a working container " +
+		"as unhealthy and holds up services that wait for it.",
 
 	// cve
-	"cve.unpatched-host":  "No package update carries a patch the distribution has not published, and replacing a distribution package by hand is not a change Hostveil can make or roll back.",
-	"cve.unpatched-image": "Re-pulling the tag is the only action Hostveil has here, and no rebuild of the image carries a patch upstream has not published.",
+	"cve.unpatched-host": "Your distribution has not released a fix yet, and Hostveil cannot " +
+		"replace its package with another one safely.",
+	"cve.unpatched-image": "The project behind the image has not released a fix yet, so downloading " +
+		"the image again does not help.",
 
 	// ports
-	"ports.exposed":        "The remediation is enabling a firewall, which can lock you out of a host reached over SSH; fixing the firewall clears this finding as a side effect.",
-	"ports.tunnel-exposed": "Enabling Cloudflare Access requires a Zero Trust team name and application AUD tag from your Cloudflare account, which Hostveil cannot generate.",
+	"ports.exposed": "The fix is to turn on a firewall, which can lock you out of SSH. Fix " +
+		"the firewall finding, and this one goes away as well.",
+	"ports.tunnel-exposed": "Cloudflare Access needs a team name and an application AUD tag from " +
+		"your Cloudflare account, which Hostveil does not have.",
 
 	// proxy
 	"proxy.crowdsec-no-bouncer": "Choosing between a firewall bouncer and a reverse-proxy bouncer depends on which firewall backend and proxy this host runs, and installing packages is an operator decision.",
@@ -61,6 +68,8 @@ var declineReasons = map[string]string{
 	"proxmox.root-no-tfa":        "A second factor is a device a person holds, and Hostveil must never enrol a credential on anyone's behalf.",
 	"proxmox.lxc-privileged":     "Converting a privileged LXC container to unprivileged requires backing up and restoring it with UID remapping, which cannot be done as a single file edit.",
 	"proxmox.lxc-weak-isolation": "Removing LXC nesting, mount, or AppArmor overrides can break workloads running inside the guest until migrated to an unprivileged container or VM.",
-	"accounts.sudo-nopasswd":     "The grant comes from sudo -l, so nothing says which file, line, or group rule to edit; there is nowhere for an edit to point.",
-	"accounts.duplicate-uid":     "Changing a UID requires migrating every file it owns across filesystems, which cannot be represented or rolled back as one action.",
+	"accounts.sudo-nopasswd": "`sudo -l` shows that the rule exists but not which file, line or " +
+		"group it comes from, so Hostveil does not know what to edit.",
+	"accounts.duplicate-uid": "Changing a UID also means changing the owner of every file the " +
+		"account has on every disk, and Hostveil cannot do or roll that back as one step.",
 }

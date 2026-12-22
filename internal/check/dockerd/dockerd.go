@@ -58,7 +58,7 @@ func (*Checker) Source() model.Source { return model.SourceDockerd }
 // enough.
 func (*Checker) Available(ctx context.Context, env platform.Env) (bool, string) {
 	if ok, reason := platform.DockerReachable(ctx, env.Runner); !ok {
-		return false, reason + "; the daemon's configuration cannot be read"
+		return false, reason + "; Docker's configuration was not checked"
 	}
 	return true, ""
 }
@@ -200,26 +200,36 @@ func (f *facts) apiFindings() []model.Finding {
 	if f.cfg.tls {
 		return []model.Finding{model.NewFinding(
 			"dockerd.api-tls-unverified",
-			"Docker API is encrypted but does not verify clients",
+			"Docker API does not check who connects",
 			model.SeverityHigh, model.SourceDockerd, model.RemediationReview,
 			append(ev,
-				model.WithDescription("The daemon serves its API over TLS but does not require a client certificate, so the traffic is confidential and the authorization is nonexistent. TLS without client verification authenticates the server to the client and nothing in the other direction: anyone who can reach the port still gets full control of the daemon, and full control of the daemon is root on this host."),
-				model.WithHowToFix("Set `\"tlsverify\": true` alongside a `\"tlscacert\"` naming the CA that signed your client certificates, then restart the daemon. Docker treats `tlsverify` as the switch that turns encryption into authentication; without it the `tls` setting is only encryption."),
+				model.WithDescription("The Docker API is open to the network with TLS, but Docker "+
+					"does not ask clients for a certificate. The traffic is encrypted, but anyone "+
+					"who can reach the port controls Docker, which is the same as root on this host."),
+				model.WithHowToFix("Set `\"tlsverify\": true`, and set `\"tlscacert\"` to the CA that "+
+					"signed your client certificates. Then restart Docker."),
 			)...,
 		)}
 	}
 
-	desc := "The Docker daemon accepts API requests over TCP with no TLS client verification. The API has no authentication of its own, so anyone who can reach this port is root on this host: a single request can create a container with the host filesystem mounted inside it. This is not an escalation path that needs a vulnerability: it is the daemon working as documented, exposed to the network."
+	desc := "The Docker API is open to the network and asks for no password or certificate. Anyone " +
+		"who can reach this port can start a container with this host's disk mounted, which is the " +
+		"same as root on this host."
 	if f.rootless() {
-		desc = "The rootless Docker daemon accepts API requests over TCP with no TLS client verification. The API has no authentication of its own, so anyone who can reach this port gets full control of this user's containers and any file the user can read. Rootless keeps it from being immediate root on the host, which bounds the damage without making the port any harder to reach."
+		desc = "The API of this rootless Docker is open to the network and asks for no password or " +
+			"certificate. Anyone who can reach this port controls the user's containers and can read " +
+			"every file the user can read. They do not become root on this host directly."
 	}
 	return []model.Finding{model.NewFinding(
 		"dockerd.api-unauthenticated",
-		"Docker API is exposed over TCP without authentication",
+		"Docker API is open to the network without a login",
 		model.SeverityHigh, model.SourceDockerd, model.RemediationReview,
 		append(ev,
 			model.WithDescription(desc),
-			model.WithHowToFix("Remove the `tcp://` endpoint and administer the daemon over SSH instead (`DOCKER_HOST=ssh://user@host`), which is the supported remote path and needs no new listening port. If the socket must stay, put it behind mutual TLS: `\"tlsverify\": true` with `\"tlscacert\"`, `\"tlscert\"`, and `\"tlskey\"`, and restrict the port at the firewall as well."),
+			model.WithHowToFix("Remove the `tcp://` address and manage Docker over SSH "+
+				"(`DOCKER_HOST=ssh://user@host`), which needs no open port. If you need the port, "+
+				"require client certificates (`\"tlsverify\": true` with `\"tlscacert\"`, `\"tlscert\"` "+
+				"and `\"tlskey\"`) and limit it in the firewall as well."),
 		)...,
 	)}
 }
@@ -250,10 +260,14 @@ func (f *facts) socketFindings() []model.Finding {
 	}
 	return []model.Finding{model.NewFinding(
 		"dockerd.socket-world-writable",
-		"Docker socket is writable by every account on this host",
+		"Every account on this host can use the Docker socket",
 		model.SeverityHigh, model.SourceDockerd, model.RemediationReview,
-		model.WithDescription("Every local account can connect to the Docker socket, and the Docker API grants whoever reaches it the ability to start a container with the host filesystem mounted inside. Any unprivileged user, and any process running as one (a web application, a compromised service account) can therefore become root on this host without a password and without an exploit."),
-		model.WithHowToFix("Restore the socket to group-only access. The mode is set by systemd, so a `chmod` is undone at the next restart: put `[Socket]` / `SocketMode=0660` in a drop-in under /etc/systemd/system/docker.socket.d/, then `systemctl daemon-reload && systemctl restart docker.socket`. Grant access by adding accounts to the socket's group, and keep the mode at 0660."),
+		model.WithDescription("Any account or service on this host can use Docker to start a "+
+			"container with the host's disk mounted. That makes it root without a password."),
+		model.WithHowToFix("Set `SocketMode=0660` under `[Socket]` in a file in "+
+			"/etc/systemd/system/docker.socket.d/, then run `systemctl daemon-reload && systemctl "+
+			"restart docker.socket`. A `chmod` alone is undone at the next restart. Add accounts "+
+			"that need Docker to the socket's group."),
 		model.WithEvidence("path", f.sock.path),
 		model.WithEvidence("mode", fmt.Sprintf("%04o", f.sock.perm)),
 	)}
@@ -280,17 +294,21 @@ func (f *facts) groupFindings() []model.Finding {
 	sev, extra := model.SeverityMedium, ""
 	if len(service) > 0 {
 		sev = model.SeverityHigh
-		extra = fmt.Sprintf(" Among them %s %s no interactive login, so %s a credential that can become root and that no one monitors.",
-			plural(len(service), "is", "are"), joinNames(service),
-			plural(len(service), "it is", "they are"))
+		extra = fmt.Sprintf(" %s %s for a service. An attacker who takes over that service can become root through the account.",
+			joinNames(service), plural(len(service), "is an account", "are accounts"))
 	}
 
 	return []model.Finding{model.NewFinding(
 		"dockerd.group-members",
-		fmt.Sprintf("%s can control the Docker daemon", plural(len(names), "One account", fmt.Sprintf("%d accounts", len(names)))),
+		fmt.Sprintf("%s can control Docker", plural(len(names), "One account", fmt.Sprintf("%d accounts", len(names)))),
 		sev, model.SourceDockerd, model.RemediationReview,
-		model.WithDescription(fmt.Sprintf("Membership in the %q group is root on this host. Anyone in it can start a container that mounts / and read or write any file, with no password prompt, no sudoers entry, and no entry in the sudo log. It is a privilege grant that looks like a convenience setting.%s", f.sock.group, extra)),
-		model.WithHowToFix(fmt.Sprintf("Remove any account that does not need to administer containers: `gpasswd -d <user> %s`. For accounts that do, consider rootless Docker, which gives them a daemon of their own with no path to host root. Do not remove the account you are currently administering this host with until you have confirmed another route in.", f.sock.group)),
+		model.WithDescription(fmt.Sprintf("Anyone in the %q group can become root on this host. They "+
+			"can start a container that mounts the whole disk, without a password and without a "+
+			"trace in the sudo log.%s", f.sock.group, extra)),
+		model.WithHowToFix(fmt.Sprintf("Remove each account that does not need to manage containers: "+
+			"`gpasswd -d <user> %s`. For the others, consider rootless Docker, which does not give "+
+			"root on the host. Do not remove the account you are using now until you have another "+
+			"way in.", f.sock.group)),
 		model.WithEvidence("group", f.sock.group),
 		model.WithEvidence("members", strings.Join(names, model.EvidenceSeparator)),
 	)}
@@ -307,10 +325,14 @@ func (f *facts) defaultsFindings() []model.Finding {
 	if !f.info.noNewPrivileges {
 		out = append(out, model.NewFinding(
 			"dockerd.no-new-privileges",
-			"Containers can gain privileges through setuid binaries",
+			"Containers do not get no-new-privileges by default",
 			model.SeverityMedium, model.SourceDockerd, model.RemediationReview,
-			model.WithDescription("The daemon does not apply no-new-privileges by default, so a process inside a container can still gain privileges by executing a setuid binary. That is the step that turns a foothold in an application container into root inside that container, and root inside a container is the starting point for every escape technique that follows."),
-			model.WithHowToFix("Add `\"no-new-privileges\": true` to /etc/docker/daemon.json and restart the daemon. It becomes the default for every container; a service that needs setuid escalation can still opt out with `security_opt: [\"no-new-privileges:false\"]`."),
+			model.WithDescription("A program in a container can gain root inside it through a setuid "+
+				"file, which runs with its owner's rights. As root, an attacker has more ways to "+
+				"break out of the container."),
+			model.WithHowToFix("Add `\"no-new-privileges\": true` to /etc/docker/daemon.json and "+
+				"restart Docker. If a service needs setuid files, turn the setting off for it with "+
+				"`security_opt: [\"no-new-privileges:false\"]`."),
 			model.WithEvidence("security options", f.info.securityOptions()),
 			model.WithMetadata("daemon_json", f.cfg.path),
 		))
@@ -319,10 +341,15 @@ func (f *facts) defaultsFindings() []model.Finding {
 	if !f.info.usernsRemap && !f.info.rootless {
 		out = append(out, model.NewFinding(
 			"dockerd.userns-remap",
-			"Container root is host root",
+			"Root in a container is root on the host",
 			model.SeverityLow, model.SourceDockerd, model.RemediationReview,
-			model.WithDescription("User-namespace remapping is not enabled, so uid 0 inside a container is uid 0 on the host. Any container escape, any bind mount the operator did not think through, and any misconfigured volume therefore lands with real root privileges. Remapping would map it to an unprivileged subordinate uid."),
-			model.WithHowToFix("Set `\"userns-remap\": \"default\"` in /etc/docker/daemon.json and restart the daemon. Weigh it first: remapping changes the ownership of every bind mount, and containers using `--privileged`, host networking, or host PID cannot use it, which is why this is a Low and not an instruction."),
+			model.WithDescription("User-namespace remapping is off, so root in a container has the "+
+				"same user ID as root on the host. An attacker who breaks out of a container is root "+
+				"here, and a container can change mounted host files as root."),
+			model.WithHowToFix("Set `\"userns-remap\": \"default\"` in /etc/docker/daemon.json and "+
+				"restart Docker. Check first what it affects. Containers can no longer write to "+
+				"mounted files that belong to root, and containers with `--privileged`, host "+
+				"networking or the host's PID namespace do not run unless they opt out."),
 			model.WithEvidence("security options", f.info.securityOptions()),
 			model.WithMetadata("daemon_json", f.cfg.path),
 		))
@@ -332,10 +359,14 @@ func (f *facts) defaultsFindings() []model.Finding {
 	if !f.info.liveRestore && !f.info.swarmActive {
 		out = append(out, model.NewFinding(
 			"dockerd.live-restore",
-			"Restarting the daemon stops every container",
+			"Restarting Docker stops every container",
 			model.SeverityLow, model.SourceDockerd, model.RemediationAuto,
-			model.WithDescription("Without live-restore, containers do not survive a daemon restart. The security cost is indirect and worth stating as such: it makes upgrading Docker an outage, so daemon updates get deferred, and a deferred daemon update is an unpatched daemon holding root on this host."),
-			model.WithHowToFix("Add `\"live-restore\": true` to /etc/docker/daemon.json. Unlike the other daemon defaults this one is picked up by `systemctl reload docker`, so enabling it does not itself require an outage. It is unsupported in swarm mode."),
+			model.WithDescription("live-restore is off, so your containers stop whenever Docker "+
+				"restarts, for example during an update. That makes it tempting to put off Docker's "+
+				"security updates."),
+			model.WithHowToFix("Add `\"live-restore\": true` to /etc/docker/daemon.json and run "+
+				"`systemctl reload docker`, which stops no container. It is not supported in swarm "+
+				"mode."),
 			model.WithEvidence("live restore", "disabled"),
 			model.WithMetadata("daemon_json", f.cfg.path),
 		))
