@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/check/checktest"
@@ -47,4 +48,23 @@ func TestResticInstalledClearsNoneConfiguredAndChecksPerms(t *testing.T) {
 	if fs[0].Severity != model.SeverityHigh || fs[0].Remediation != model.RemediationAuto {
 		t.Errorf("unexpected finding shape: %+v", fs[0])
 	}
+}
+
+func TestAHomeThatCannotBeReadIsNotAMissingBackup(t *testing.T) {
+	root := t.TempDir()
+	checktest.Unreadable(t, filepath.Join(root, "root"))
+	checktest.Unreadable(t, filepath.Join(root, "home", "bob"))
+
+	fs, err := (&Checker{Root: root}).Check(context.Background(), checktest.New().Without(backupBinaries...).Env())
+	if len(fs) != 0 {
+		t.Errorf("a backup may be configured in the unread homes, got %v", fs)
+	}
+	checktest.WantGap(t, err, filepath.Join(root, "root"), filepath.Join(root, "home", "bob"))
+	if n := strings.Count(err.Error(), "home/bob"); n != 1 {
+		t.Errorf("bob's home is named %d times in %q", n, err)
+	}
+
+	// Credentials in those homes went unseen with a backup tool installed too.
+	_, err = (&Checker{Root: root}).Check(context.Background(), checktest.New().Only("restic").Env())
+	checktest.WantGap(t, err, "bob")
 }

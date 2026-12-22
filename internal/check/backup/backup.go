@@ -8,8 +8,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 
+	"github.com/seolcu/hostveil/internal/check"
 	"github.com/seolcu/hostveil/internal/model"
 	"github.com/seolcu/hostveil/internal/platform"
 )
@@ -50,6 +51,8 @@ var backupConfigIndicators = []string{
 	"/etc/proxmox-backup",
 	"/root/.config/kopia",
 	"/root/.config/backrest",
+	"/home/*/.config/kopia",
+	"/home/*/.config/backrest",
 }
 
 var credentialGlobs = []string{
@@ -71,7 +74,9 @@ func (c *Checker) path(p string) string {
 	return filepath.Join(c.Root, p)
 }
 
-// Check verifies backup presence and credential file permissions.
+// Check verifies backup presence and credential file permissions. Other users' home
+// directories are closed to a scan without root, and a backup configured in one
+// must not be reported as missing.
 func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, error) {
 	var out []model.Finding
 
@@ -82,24 +87,14 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 			break
 		}
 	}
-	if !configured {
-		for _, p := range backupConfigIndicators {
-			if _, err := os.Stat(c.path(p)); err == nil {
-				configured = true
-				break
-			}
-		}
-	}
-	if !configured {
-		if matches, _ := filepath.Glob(c.path("/home/*/.config/kopia")); len(matches) > 0 {
-			configured = true
-		}
-		if matches, _ := filepath.Glob(c.path("/home/*/.config/backrest")); len(matches) > 0 {
-			configured = true
-		}
+	var blind []string
+	for _, p := range backupConfigIndicators {
+		matches, unread := check.Glob(c.path(p))
+		configured = configured || len(matches) > 0
+		blind = append(blind, unread...)
 	}
 
-	if !configured {
+	if !configured && len(blind) == 0 {
 		out = append(out, model.NewFinding(
 			"backup.none-configured",
 			"No backup tool or schedule detected",
@@ -111,26 +106,28 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 		))
 	}
 
-	out = append(out, c.auditCredentialPerms()...)
-	return out, nil
+	var cov check.Coverage
+	cov.Covered(1)
+	creds, unread := c.auditCredentialPerms()
+	out = append(out, creds...)
+	if blind = append(blind, unread...); len(blind) > 0 {
+		slices.Sort(blind)
+		cov.Missed(1, "cannot read "+check.ListPaths(slices.Compact(blind))+
+			"; a backup configured there was not audited; re-run with sudo")
+	}
+	return out, cov.Err()
 }
 
-func (c *Checker) auditCredentialPerms() []model.Finding {
-	seen := map[string]bool{}
-	var paths []string
+// auditCredentialPerms also returns the directories it could not look in.
+func (c *Checker) auditCredentialPerms() ([]model.Finding, []string) {
+	var paths, blind []string
 	for _, pattern := range credentialGlobs {
-		matches, err := filepath.Glob(c.path(pattern))
-		if err != nil {
-			continue
-		}
-		for _, m := range matches {
-			if !seen[m] {
-				seen[m] = true
-				paths = append(paths, m)
-			}
-		}
+		matches, unread := check.Glob(c.path(pattern))
+		paths = append(paths, matches...)
+		blind = append(blind, unread...)
 	}
-	sort.Strings(paths)
+	slices.Sort(paths)
+	paths = slices.Compact(paths)
 
 	var out []model.Finding
 	for _, p := range paths {
@@ -158,5 +155,5 @@ func (c *Checker) auditCredentialPerms() []model.Finding {
 			model.WithEvidence("expected", "0600"),
 		))
 	}
-	return out
+	return out, blind
 }
