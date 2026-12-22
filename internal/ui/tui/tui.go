@@ -1,7 +1,6 @@
-// Package tui is Hostveil's thin terminal UI. It renders the engine's
-// report and forwards user intent (scan, preview, apply) to the engine:
-// it contains NO detection, fix, scoring, or rollback logic of its own.
-// It imports only core and model, never fix/history/check directly.
+// Package tui is Hostveil's thin terminal UI. It renders the engine's report
+// and forwards user intent (scan, preview, apply) to the engine. It imports
+// core and model, never fix, history or check.
 package tui
 
 import (
@@ -28,50 +27,37 @@ const (
 	modeList
 	modeDetail
 	modePreview
-	// modeApplying is shown between confirming a fix (single or batch) and
-	// the engine's answer. See applyLabel/applyStartedAt/applyElapsed below.
+	// modeApplying is shown between confirming a fix or batch and the engine's
+	// answer.
 	modeApplying
 	modeMessage
 	modeHistory
 	modeRollbackConfirm
-	// modeForceConfirm is shown when a rollback was declined because the
-	// file changed after the fix wrote it. It is its own mode because the answer is destructive and one-way.
+	// modeForceConfirm is shown when a rollback was declined because the file
+	// changed after the fix wrote it. The answer discards those edits for good.
 	modeForceConfirm
 	modeTheme
-	// modeExport is the export-format picker, and modeExportPath is the
-	// free-text destination path typed after a format is chosen.
+	// modeExportPath is the destination field shown after a format is chosen
+	// in modeExport.
 	modeExport
 	modeExportPath
-	// modeAdvice is the whole-scan AI advisory screen, and modeAIContext is
-	// the free-text editor for the saved host description it (and every AI
-	// explanation) reads.
+	// modeAdvice is the whole-scan AI advisory, and modeAIContext is the
+	// editor for the host description every AI request reads.
 	modeAdvice
 	modeAIContext
 
-	// modeCount bounds the enum so a test can walk every mode instead of
-	// listing them.
-	//
-	// The list was written out by hand and fell two behind: the frame test
-	// called itself "the regression net for the whole composer" while
-	// covering eight of ten, and modeForceConfirm (the screen shown when a
-	// rollback is declined because the file changed) was never rendered at
-	// any terminal size by any test. Keep this last.
+	// modeCount lets the tests walk every mode. Keep it last.
 	modeCount
 )
 
 type appModel struct {
-	// ctx is cancelled when the process is interrupted. It rides on the model
-	// because bubbletea commands are closures with no parameters of their
-	// own, and it has to reach Engine.Scan: the TUI puts the terminal in raw
-	// mode and reads Ctrl-C as a key, so without a cancellable context a scan
-	// started here could not be stopped by any means at all.
-	//
-	// Read it through runCtx, never directly; a model built as a bare struct
-	// literal has none, which is how several tests construct one.
+	// ctx is cancelled when the process is interrupted. It has to reach
+	// Engine.Scan because raw mode delivers Ctrl-C as a key, which leaves the
+	// context as the only way to stop a scan. Read it through runCtx.
 	ctx    context.Context
 	engine *core.Engine
-	// aiOK is whether an advisory AI provider answered at startup. Without
-	// one, "explain with AI" can only fail, so it is not offered.
+	// aiOK is whether an AI provider answered at startup. "Explain with AI"
+	// is offered only then.
 	aiOK bool
 	// confirmBatch holds the findings `a` would apply while the message on
 	// screen asks to confirm them.
@@ -96,54 +82,31 @@ type appModel struct {
 	previewAction int
 	status        string
 
-	// scanDone counts the domains that have reported a terminal state this
+	// scanDone counts the domains that have reached a terminal state this
 	// scan, and scanRunning names the ones still working.
-	//
-	// The engine has emitted these events since the progress display was
-	// built for the CLI; the TUI passed nil and threw them away, so a scan
-	// that takes minutes on a host with many images showed a static
-	// "Scanning…" and nothing else. A screen that cannot distinguish "still
-	// working" from "hung" is the one place a spinner is not decoration.
 	scanDone    int
 	scanRunning map[model.Source]bool
-	// scanCh is the live scan's event channel, held so Update can re-arm
-	// the waiter after each event.
+	// scanCh is held so Update can wait for the next event after each one.
 	scanCh chan model.ScanEvent
 
-	// scanPlan is the domains this scan will run, asked of the engine before
-	// it starts, and scanState is where each of them has got to. Together
-	// they are the denominator and the rows: the events say what has
-	// happened and never what is left, so a screen built from events alone
-	// can count upwards and cannot draw a bar.
-	//
-	// scanPlan is empty when there is no engine to ask (every model built
-	// as a bare struct literal in the tests) and the screen then falls back
-	// to the domains it has heard about, which is what it drew before.
+	// scanPlan is the domains this scan will run, asked of the engine before it
+	// starts: events alone never say what is left. It is empty when there is no
+	// engine, and the screen then lists the domains it has heard from.
 	scanPlan  []model.Source
 	scanState map[model.Source]model.ScanState
-	// scanStartedAt is when this scan began and scanElapsed is how long ago
-	// that was, refreshed by the ticker. The elapsed figure is stored rather
-	// than read at render time: View must be a pure function of
-	// the model, and a clock read inside it would make two renders of one
-	// state differ.
+	// scanElapsed is stored by the ticker so that View reads no clock and two
+	// renders of one state are identical.
 	scanStartedAt time.Time
 	scanElapsed   time.Duration
 
-	// applyLabel names what is being applied (the finding's title for a
-	// single fix, a count for a batch) and applyStartedAt/applyElapsed are
-	// scanStartedAt/scanElapsed's counterpart for modeApplying, advanced by
-	// the same ticker. There is no per-item count the way scanning has a
-	// domain plan: ApplyFix and ApplyBatch each return one result with
-	// nothing emitted while they run, so the elapsed clock is the only
-	// signal modeApplying has that the wait is not hung; see applyingRows.
+	// applyLabel names what is being applied. ApplyFix and ApplyBatch emit
+	// nothing while they run, so the elapsed time is the only progress shown.
 	applyLabel     string
 	applyStartedAt time.Time
 	applyElapsed   time.Duration
 
-	// Advisory AI explanation state for the detail view. Cleared whenever
-	// the inspected finding changes, so a slow answer cannot land under the
-	// wrong finding: explainedMsg also carries the finding's key and is
-	// dropped if the user has moved on.
+	// AI explanation of the finding in the detail view, cleared whenever that
+	// finding changes.
 	aiBusy bool
 	aiText string
 	aiErr  string
@@ -152,8 +115,8 @@ type appModel struct {
 	trend       []model.ScorePoint // score of every retained scan, oldest first
 	cpCursor    int
 	cpOffset    int
-	// historyWarning names checkpoints that could not be read, shown above
-	// the list, which is still shown.
+	// historyWarning names checkpoints that could not be read. It is shown
+	// above the ones that could.
 	historyWarning string
 
 	th          theme.Theme // active color theme; the zero value renders as the default
@@ -162,11 +125,8 @@ type appModel struct {
 	themePrev   theme.Theme        // restored when the picker is cancelled
 	saveTheme   func(string) error // nil when there is nowhere to persist to
 
-	// Export picker + free-text path input. exportCursor indexes
-	// core.ExportFormats(); exportFormat is fixed once the picker's Enter
-	// carries the model into modeExportPath. exportPath is a rune buffer
-	// because every keystroke inserts or deletes at
-	// exportPathCursor, and Go strings are not mutated in place.
+	// exportCursor indexes core.ExportFormats(). exportPath is a rune buffer
+	// because it is edited at exportPathCursor.
 	exportCursor     int
 	exportFormat     string
 	exportPath       []rune
@@ -174,59 +134,39 @@ type appModel struct {
 	exportPrev       mode // modeList or modeDetail, restored on cancel
 	saveExport       func(format, path string, data []byte) error
 
-	// Whole-scan AI advisory screen and its context editor. advice holds
-	// the last answer; adviceBusy is set while waiting on it, the same
-	// shape aiBusy already uses for the single-finding case. aiContextText
-	// is a rune buffer for the same reason exportPath is (every keystroke
-	// mutates it in place) prefilled from Engine.AIContext() when the
-	// editor opens and written back with Engine.SetAIContext on Enter,
-	// straight through the engine: unlike
-	// theme/layout, internal/core is not layering-restricted, so it can
-	// already reach the state directory itself.
+	// advice holds the last whole-scan answer, and aiContextText is the edit
+	// buffer for the host description that Engine.SetAIContext saves.
 	advice          model.Advice
 	adviceBusy      bool
 	aiContext       string // cached Engine.AIContext(), so View stays a pure render
 	aiContextText   []rune
 	aiContextCursor int
 
-	// gl is which symbol set the screen draws from. The zero value is
-	// glyph.Plain, so a model built as a bare struct literal (which is how
-	// every layout and frame test builds one) renders what Hostveil has
-	// always rendered.
+	// gl is the symbol set the screen draws from. The zero value is
+	// glyph.Plain.
 	gl glyph.Set
 }
 
-// ThemeOpts carries the color theme into the TUI.
-//
-// Save records a theme chosen in the picker so the next run starts in it. It
-// is a callback because the TUI must not know where
-// Hostveil keeps its state: that lives in internal/history, which the
-// layering test forbids this package from importing. cmd/hostveil, which may
-// import it, wires the two together.
+// ThemeOpts carries the color theme into the TUI. Save records a theme chosen
+// in the picker. It is a callback because the state directory belongs to
+// internal/history, which this package may not import.
 type ThemeOpts struct {
 	Initial theme.Theme
 	Save    func(id string) error
 }
 
-// ExportOpts carries the export write path into the TUI, on the same
-// pattern as ThemeOpts and LayoutOpts and for the same reason: writing the
-// rendered report to disk needs platform.WriteFileAtomic's atomic-write and
-// elevation-aware ownership handling, which lives in cmd/hostveil, and the
-// layering test forbids this package from doing that itself.
+// ExportOpts carries the export write path into the TUI. Save is a callback
+// because the atomic, ownership-keeping write lives in cmd/hostveil.
 type ExportOpts struct {
 	Save func(format, path string, data []byte) error
 }
 
-// Opts is everything the TUI is told before it starts. It is one struct
-// because the third would have been the one
-// that tipped the signature into being read wrong at a call site.
+// Opts is everything the TUI is told before it starts.
 type Opts struct {
 	Theme  ThemeOpts
 	Export ExportOpts
-	// Glyphs is which symbol set to draw from. It has no Save callback
-	// because there is no picker for it: what a terminal's font can draw is
-	// a fact about the terminal, set once with --glyphs or HOSTVEIL_GLYPHS
-	// and remembered by whoever resolved it.
+	// Glyphs is which symbol set to draw from, set with --glyphs or
+	// HOSTVEIL_GLYPHS. There is no picker for it, so it has no Save.
 	Glyphs glyph.Set
 }
 
@@ -246,13 +186,8 @@ func New(ctx context.Context, engine *core.Engine, opts Opts) tea.Model {
 	return m
 }
 
-// runCtx is the context every engine call from the TUI runs under.
-//
-// It exists because appModel is also built as a bare struct literal (the
-// layout and frame tests do it for every mode) and such a model has no
-// context. Before this, a batch fix issued from one of those panicked on a
-// nil dereference inside the engine. Falling back to Background keeps the
-// zero value renderable and drivable; production always goes through New.
+// runCtx is the context every engine call from the TUI runs under. It falls
+// back to Background for a model built as a struct literal, as the tests do.
 func (m *appModel) runCtx() context.Context {
 	if m.ctx == nil {
 		return context.Background()
@@ -260,26 +195,15 @@ func (m *appModel) runCtx() context.Context {
 	return m.ctx
 }
 
-// clearAI drops any AI explanation state; called whenever the inspected
-// finding is about to change.
+// clearAI drops the AI explanation. Call it when the inspected finding changes.
 func (m *appModel) clearAI() {
 	m.aiBusy = false
 	m.aiText, m.aiErr = "", ""
 }
 
-// rebuildActive re-derives the visible list from the current report and
-// filter, keeping the cursor in range. The single place both scan and fix
-// refresh the list through.
-// refreshFromEngine re-reads the engine's authoritative report.
-//
-// Every message that changes the host has to end here: the engine has already
-// marked the finding fixed (or un-marked it, after a rollback) and rescored,
-// and the list is drawn from m.report. A handler that forgets leaves the
-// screen showing a finding the engine knows is gone: no error, no log, just
-// a list that is silently one round out of date.
-//
-// It was written out three times, which is three chances for a fourth
-// message to be added without it.
+// refreshFromEngine re-reads the engine's report. Every message that changes
+// the host has to end here, or the list keeps showing findings the engine has
+// already marked fixed.
 func (m *appModel) refreshFromEngine() {
 	if cur, ok := m.engine.Current(); ok {
 		m.report = cur
@@ -313,19 +237,14 @@ type appliedMsg struct {
 	err     error
 }
 
-// scanProgressMsg carries one checker's terminal state as it lands.
 type scanProgressMsg struct{ event model.ScanEvent }
 
-// scanEventBuffer is deep enough that a checker never blocks handing over
-// its result. Ten domains report once each, and the reader is a bubbletea
-// command that may be a frame behind; a buffer this size means the send
-// never has to wait for it.
+// scanEventBuffer is deep enough that a checker never blocks handing over its
+// result to a reader that may be a frame behind.
 const scanEventBuffer = 32
 
-// scanCmd runs a scan and reports it, feeding progress events into ch.
-//
-// The channel is closed here, by the only goroutine that writes to it, so
-// waitForScanEvent's receive ends cleanly when the scan does.
+// scanCmd runs a scan and feeds progress events into ch. It closes ch, as the
+// only writer, which ends waitForScanEvent's chain.
 func scanCmd(ctx context.Context, e *core.Engine, ch chan model.ScanEvent) tea.Cmd {
 	return func() tea.Msg {
 		report := e.Scan(ctx, ch)
@@ -334,10 +253,8 @@ func scanCmd(ctx context.Context, e *core.Engine, ch chan model.ScanEvent) tea.C
 	}
 }
 
-// waitForScanEvent blocks on one event and re-arms itself, which is how a
-// stream reaches a bubbletea model: a Cmd yields exactly one message, so
-// continuous progress is a command that returns the next one and asks for
-// another. A closed channel yields nil, ending the chain.
+// waitForScanEvent delivers one event. A bubbletea Cmd yields exactly one
+// message, so Update issues this again after each. A closed channel yields nil.
 func waitForScanEvent(ch chan model.ScanEvent) tea.Cmd {
 	return func() tea.Msg {
 		ev, ok := <-ch
@@ -348,39 +265,23 @@ func waitForScanEvent(ch chan model.ScanEvent) tea.Cmd {
 	}
 }
 
-// elapsedTickMsg advances the elapsed clock on whichever screen is showing
-// one: scanning or applying. One message and one ticker for both, because
-// it is the same clock answering the same question ("is it hung?") in each:
-// duplicating it per mode would be the same code twice.
+// elapsedTickMsg advances the elapsed clock on the scanning and applying screens.
 type elapsedTickMsg struct{}
 
-// elapsedTick is how often the elapsed figure is refreshed. A second,
-// because that is the resolution the figure is shown at: a faster tick
-// would redraw the screen without changing a character on it.
+// elapsedTick is a second, the resolution the figure is shown at.
 const elapsedTick = time.Second
 
 func tickElapsed() tea.Cmd {
 	return tea.Tick(elapsedTick, func(time.Time) tea.Msg { return elapsedTickMsg{} })
 }
 
-// startScan wires the halves together: the scan itself, the event waiter, and
-// the clock.
-//
-// The plan is asked of the engine before anything runs. Nothing else can
-// supply it: a checker announces itself when it starts, so a screen built
-// from the events alone knows the domains that have begun and not the ones
-// still queued, and a list that grows as the scan proceeds is a worse answer
-// to "is this hung" than no list at all.
+// startScan starts the scan, the event waiter and the clock.
 func (m *appModel) startScan() tea.Cmd {
 	m.scanDone, m.scanRunning = 0, map[model.Source]bool{}
 	m.scanPlan, m.scanState = nil, map[model.Source]model.ScanState{}
 	if m.engine != nil {
-		// The plan is the list of rows; the state map is only what has been
-		// heard since. Seeding the map with ScanPending would be seeding it
-		// with the zero value, which is what a missing key already reads as,
-		// and it would also make the screen draw a full list from a stale map
-		// if the plan were ever lost, hiding exactly the failure the plan
-		// exists to prevent.
+		// scanState stays empty until events arrive. Seeding it with the plan
+		// would let the screen draw a full list if the plan were lost.
 		m.scanPlan = m.engine.PlannedDomains(core.ScanOptions{})
 	}
 	m.scanStartedAt, m.scanElapsed = time.Now(), 0
@@ -388,12 +289,9 @@ func (m *appModel) startScan() tea.Cmd {
 	return tea.Batch(scanCmd(m.runCtx(), m.engine, m.scanCh), waitForScanEvent(m.scanCh), tickElapsed())
 }
 
-// noteScanEvent folds one event into the progress state.
-//
-// Same reading as the CLI renderer: ScanRunning means a checker started,
-// and any other state is that checker finishing; Skipped and Degraded are
-// outcomes. Counting terminal events keeps this correct when a scan runs fewer than every
-// domain.
+// noteScanEvent folds one event into the progress state. ScanRunning means a
+// checker started; any other state, Skipped and Degraded included, means it
+// finished.
 func (m *appModel) noteScanEvent(ev model.ScanEvent) {
 	if m.scanRunning == nil {
 		m.scanRunning = map[model.Source]bool{}
@@ -407,19 +305,14 @@ func (m *appModel) noteScanEvent(ev model.ScanEvent) {
 		delete(m.scanRunning, ev.Source)
 		m.scanDone++
 	}
-	// The state is recorded for every event including the ones that arrive
-	// for a domain the plan does not name: the plan is empty when there is
-	// no engine to ask, and the screen falls back to what it has heard.
+	// Recorded even for a domain the plan does not name: without an engine
+	// the plan is empty and the screen draws from this map.
 	m.scanState[ev.Source] = ev.State
 	m.status = m.scanStatus()
 }
 
-// scanDomains is what the scanning screen draws a row for: the plan when
-// there is one, and otherwise the domains that have announced themselves.
-//
-// The fallback keeps registry order out of it; a scan whose plan is unknown
-// is one the tests built by hand, and sorting by label is the only stable
-// order available.
+// scanDomains is what the scanning screen draws a row for: the plan when there
+// is one, and otherwise the domains that have announced themselves, by label.
 func (m *appModel) scanDomains() []model.Source {
 	if len(m.scanPlan) > 0 {
 		return m.scanPlan
@@ -432,13 +325,9 @@ func (m *appModel) scanDomains() []model.Source {
 	return out
 }
 
-// scanStatus is the line the scanning screen shows.
-//
-// It names the domains still working,
-// because the question the screen has to answer is "is this hung, and on
-// what", and on a real host the answer is almost always the CVE scan,
-// which can take minutes. Sorted, because map order would make the line
-// jitter on every redraw.
+// scanStatus names the domains still working, which is how a user tells a slow
+// CVE scan from a hung one. Sorted, because map order would change the line on
+// every redraw.
 func (m *appModel) scanStatus() string {
 	verb := "Scanning"
 	if m.scanDone > 0 || len(m.scanRunning) > 0 {
@@ -474,8 +363,7 @@ type exportedMsg struct {
 	err  error
 }
 
-// exportCmd renders the current report in format and hands the bytes to
-// save: the injected, elevation-aware write path (see ExportOpts).
+// exportCmd renders the report in format and hands the bytes to save.
 func exportCmd(e *core.Engine, r model.Report, format, path string, save func(string, string, []byte) error) tea.Cmd {
 	return func() tea.Msg {
 		data, _, _, err := e.Export(r, format)
@@ -510,9 +398,8 @@ type explainedMsg struct {
 	exp model.Explanation
 }
 
-// explainCmd asks the engine for an explanation with the advisory AI
-// enabled. The engine degrades on its own: no reachable provider comes
-// back as AIError, never as a failure.
+// explainCmd asks the engine for an explanation with AI enabled. An unreachable
+// provider comes back as AIError, never as a failure.
 func explainCmd(ctx context.Context, e *core.Engine, f model.Finding) tea.Cmd {
 	return func() tea.Msg {
 		return explainedMsg{key: f.Key(), exp: e.Explain(ctx, f, true)}
@@ -521,9 +408,8 @@ func explainCmd(ctx context.Context, e *core.Engine, f model.Finding) tea.Cmd {
 
 type advisedMsg struct{ adv model.Advice }
 
-// adviseCmd asks the engine to judge every fixable finding in findings at
-// once, same "degrades to an AIError" contract
-// explainCmd has.
+// adviseCmd asks the engine to judge every fixable finding at once. It reports an
+// unreachable provider the way explainCmd does.
 func adviseCmd(ctx context.Context, e *core.Engine, findings []model.Finding) tea.Cmd {
 	return func() tea.Msg {
 		return advisedMsg{adv: e.Advise(ctx, findings, true)}
@@ -532,13 +418,10 @@ func adviseCmd(ctx context.Context, e *core.Engine, findings []model.Finding) te
 
 type historyMsg struct {
 	checkpoints []model.Checkpoint
-	// trend is the score of every retained scan, oldest first. It rides on
-	// the history message because it answers the same question from the
-	// other side: the checkpoint list says what was changed, the trend says
-	// whether it helped.
+	// trend is the score of every retained scan, oldest first.
 	trend []model.ScorePoint
-	// warning is set when some checkpoints could not be read. The list is
-	// still shown; err is for a history that could not be listed at all.
+	// warning is set when some checkpoints could not be read; err is for a
+	// history that could not be listed at all.
 	warning string
 	err     error
 }
@@ -550,11 +433,8 @@ type rolledBackMsg struct {
 func historyCmd(e *core.Engine) tea.Cmd {
 	return func() tea.Msg {
 		cps, err := e.ListCheckpoints()
-		// Unreadable checkpoints leave a usable list behind, so the view still
-		// opens and carries the warning. What is missing cannot be rolled back at all, which
-		// is not something to discover only on trying.
-		// A trend that cannot be read costs the trend line only. The checkpoints are what the operator opened
-		// this for, and they are still there.
+		// Unreadable checkpoints leave a usable list, so the view opens and carries
+		// the warning. An unreadable trend costs the trend line only.
 		trend, _ := e.ScoreHistory()
 		if core.IsIncompleteHistory(err) {
 			return historyMsg{checkpoints: cps, trend: trend, warning: err.Error()}
@@ -570,13 +450,9 @@ func rollbackCmd(e *core.Engine, id string) tea.Cmd {
 	}
 }
 
-// forceRollbackCmd restores over the operator's own later edits.
-//
-// It is separate from rollbackCmd, and reached only from the declined
-// screen, because that is the whole safety property: the engine refuses by
-// default, and forcing is a second, informed answer to a question the user
-// has now been asked. Rollback writes no checkpoint of its own, so this is
-// one-way.
+// forceRollbackCmd restores over the operator's own later edits. Rollback
+// writes no checkpoint of its own, so this cannot be undone. It is reached
+// only from modeForceConfirm.
 func forceRollbackCmd(e *core.Engine, id string) tea.Cmd {
 	return func() tea.Msg {
 		o, err := e.RollbackForce(id)
@@ -595,9 +471,8 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case scanProgressMsg:
-		// Progress arriving after the report is stale by definition; the
-		// scan is over and the list is already drawn. Drop it so the
-		// screen the user is now reading stays put.
+		// Progress arriving after the report would replace the screen the user
+		// is now reading.
 		if m.mode != modeScanning {
 			return m, nil
 		}
@@ -605,12 +480,8 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, waitForScanEvent(m.scanCh)
 
 	case elapsedTickMsg:
-		// The clock stops with the screen. Re-arming only while the mode it
-		// belongs to is showing is what keeps a finished run from redrawing
-		// the findings list once a second forever, and it is also why the
-		// elapsed figure is stored: View reads it, never the clock, so two
-		// renders of one state are identical whatever the wall time between
-		// them.
+		// Re-armed only while a screen that shows the clock is up, so a
+		// finished run is not redrawn every second.
 		switch m.mode {
 		case modeScanning:
 			m.scanElapsed = time.Since(m.scanStartedAt)
@@ -634,7 +505,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case explainedMsg:
 		m.aiBusy = false
-		// A slow answer for a finding the user has already left is dropped.
+		// Drop an answer for a finding the user has already left.
 		if m.mode == modeDetail && len(m.active) > 0 && m.active[m.cursor].Key() == msg.key {
 			m.aiText, m.aiErr = msg.exp.AI, msg.exp.AIError
 		}
@@ -642,8 +513,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case advisedMsg:
 		m.adviceBusy = false
-		// A slow answer landing after the user has already left the
-		// advice screen (esc, or a fresh scan) is dropped.
+		// Drop an answer that lands after the user has left the screen.
 		if m.mode == modeAdvice {
 			m.advice = msg.adv
 		}
@@ -710,7 +580,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		// The recreated containers close ports other domains reported (see
-		// core.linkConsequences); a rescan is what shows it.
+		// core.linkConsequences), and only a rescan shows it.
 		m.mode = modeScanning
 		m.status = fmt.Sprintf("%s %d fixes are in force. Rescanning…", m.gl.Of(glyph.OK), msg.outcome.InForce)
 		return m, m.startScan()
@@ -735,12 +605,8 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case rolledBackMsg:
 		if msg.err != nil {
-			// A declined rollback is a question. The file
-			// changed after Hostveil wrote it, so restoring the backup
-			// would discard whatever was done in between, and rollback
-			// keeps no checkpoint of its own, so there is no way back from
-			// that. The CLI has said so and offered --force since 3.4;
-			// here the answer was "Rollback failed" and a dead end.
+			// The file changed after Hostveil wrote it. Restoring the backup
+			// would discard those edits with no way back, so ask.
 			if core.IsExternalEdit(msg.err) {
 				m.status = msg.err.Error()
 				m.scroll = 0
@@ -810,11 +676,11 @@ func (m *appModel) handleKey(msg tea.KeyPressMsg) (tea.Model, tea.Cmd) {
 	case modeExport:
 		return m.keyExport(key)
 	case modeExportPath:
-		return m.keyExportPathText(key, printableKeyText(msg))
+		return m.keyExportPath(key, printableKeyText(msg))
 	case modeAdvice:
 		return m.keyAdvice(key)
 	case modeAIContext:
-		return m.keyAIContextText(key, printableKeyText(msg))
+		return m.keyAIContext(key, printableKeyText(msg))
 	case modeMessage:
 		if sel := m.confirmBatch; sel != nil {
 			m.confirmBatch = nil
@@ -895,18 +761,15 @@ func (m *appModel) keyList(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// openExportPicker starts the export flow: choose a format, then type a
-// destination path. Reachable even on a clean report: an operator with
-// nothing to fix may still want to hand a colleague proof of that.
+// openExportPicker starts the export flow. It works on a clean report too,
+// which an operator may want to hand on.
 func (m *appModel) openExportPicker() {
 	m.exportCursor = 0
 	m.exportPrev = m.mode
 	m.mode = modeExport
 }
 
-// keyExport drives the format picker. Enter carries the choice into
-// modeExportPath and exports nothing yet: a format with no
-// destination is not yet a complete request.
+// keyExport drives the format picker. Enter goes on to modeExportPath.
 func (m *appModel) keyExport(key string) (tea.Model, tea.Cmd) {
 	formats := core.ExportFormats()
 	switch key {
@@ -929,13 +792,9 @@ func (m *appModel) keyExport(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// keyExportPath drives the free-text destination field: a single-line path
-// buffer with cursor editing, backed by a rune slice so edits stay rune-safe.
-func (m *appModel) keyExportPath(key string) (tea.Model, tea.Cmd) {
-	return m.keyExportPathText(key, "")
-}
-
-func (m *appModel) keyExportPathText(key, text string) (tea.Model, tea.Cmd) {
+// keyExportPath drives the free-text destination field. text is the printable text
+// the key carries, or "" for a control key.
+func (m *appModel) keyExportPath(key, text string) (tea.Model, tea.Cmd) {
 	if text != "" {
 		insertText(&m.exportPath, &m.exportPathCursor, text)
 		return m, nil
@@ -958,17 +817,14 @@ func (m *appModel) keyExportPathText(key, text string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// defaultExportPath is the path the field starts pre-filled with: the
-// current directory, which is where an interactive user is already
-// sitting, and every character of it stays editable.
+// defaultExportPath is the editable path the field starts with, in the current
+// directory.
 func defaultExportPath(f core.FormatInfo) string {
 	return "hostveil-report-" + time.Now().Format("2006-01-02") + "." + f.Ext
 }
 
-// openAdvicePicker starts the whole-scan advisory: every fixable finding
-// in the current report, judged against the saved host description if one
-// is set. Reachable even on a clean report: Advise's own deterministic
-// Plain listing just comes back saying there is nothing to judge.
+// openAdvicePicker starts the whole-scan advisory. It works on a clean report
+// too: Advise answers that there is nothing to judge.
 func (m *appModel) openAdvicePicker() tea.Cmd {
 	m.mode = modeAdvice
 	m.scroll = 0
@@ -978,9 +834,7 @@ func (m *appModel) openAdvicePicker() tea.Cmd {
 	return adviseCmd(m.runCtx(), m.engine, m.report.Findings)
 }
 
-// keyAdvice drives the advisory screen. c opens the context editor as its own
-// screen, the same split modeExport/modeExportPath uses: a free-text field and
-// a read-only summary are different shapes of screen.
+// keyAdvice drives the advisory screen. c opens the context editor.
 func (m *appModel) keyAdvice(key string) (tea.Model, tea.Cmd) {
 	if m.handleScrollKey(key) {
 		return m, nil
@@ -994,22 +848,16 @@ func (m *appModel) keyAdvice(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// openAIContextEditor prefills the buffer from whatever is already saved,
-// so editing starts from the saved text.
+// openAIContextEditor prefills the buffer from the saved description.
 func (m *appModel) openAIContextEditor() {
 	m.aiContextText = []rune(m.aiContext)
 	m.aiContextCursor = len(m.aiContextText)
 	m.mode = modeAIContext
 }
 
-// keyAIContext shares modeExportPath's editing logic for the host-description
-// field. Enter saves and returns to modeAdvice, re-firing adviseCmd so the
-// screen reflects the new context; esc discards and returns unchanged.
-func (m *appModel) keyAIContext(key string) (tea.Model, tea.Cmd) {
-	return m.keyAIContextText(key, "")
-}
-
-func (m *appModel) keyAIContextText(key, text string) (tea.Model, tea.Cmd) {
+// keyAIContext drives the host-description field, as keyExportPath does its own.
+// Enter saves and asks for the advice again; esc discards.
+func (m *appModel) keyAIContext(key, text string) (tea.Model, tea.Cmd) {
 	if text != "" {
 		insertText(&m.aiContextText, &m.aiContextCursor, text)
 		return m, nil
@@ -1030,9 +878,9 @@ func (m *appModel) keyAIContextText(key, text string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// printableKeyText returns the printable text carried by msg, excluding
-// modified chords and special/control keys so multi-rune input (such as IME
-// commits matching words like "home" or "end") inserts as text.
+// printableKeyText returns the printable text carried by msg, or "" for
+// modified and control keys. An input method can commit a word such as "home"
+// or "end", which has to insert as text.
 func printableKeyText(msg tea.KeyPressMsg) string {
 	k := msg.Key()
 	if k.Text == "" || k.Mod&(tea.ModCtrl|tea.ModAlt|tea.ModSuper|tea.ModMeta) != 0 {
@@ -1044,10 +892,8 @@ func printableKeyText(msg tea.KeyPressMsg) string {
 	return ""
 }
 
-// editLineKey applies single-line cursor editing keys and printable input to
-// buf at cur. Bubble Tea v2 reports Space as the named key "space", so both
-// "space" and single printable runes are admitted while named control keys
-// stay excluded.
+// editLineKey applies a cursor-editing key or a printable rune to buf at cur.
+// Bubble Tea v2 reports Space as the named key "space".
 func editLineKey(buf *[]rune, cur *int, key string) {
 	*cur = clamp(*cur, 0, len(*buf))
 	switch key {
@@ -1077,7 +923,7 @@ func editLineKey(buf *[]rune, cur *int, key string) {
 	}
 }
 
-// insertText inserts printable runes from s into buf at cur and advances cur.
+// insertText inserts the printable runes of s into buf at cur and advances cur.
 func insertText(buf *[]rune, cur *int, s string) {
 	var ins []rune
 	for _, r := range s {
@@ -1098,8 +944,8 @@ func (m *appModel) pageStep() int {
 	return max(1, m.height/2)
 }
 
-// handleScrollKey adjusts the full-screen body scroll offset for vertical
-// navigation keys and reports whether the key was consumed.
+// handleScrollKey adjusts the full-screen body's scroll offset and reports
+// whether the key was consumed.
 func (m *appModel) handleScrollKey(key string) bool {
 	switch key {
 	case "down", "j":
@@ -1122,11 +968,9 @@ func (m *appModel) handleScrollKey(key string) bool {
 	}
 }
 
-// openThemePicker remembers the current theme so cancelling can restore it,
-// and starts the cursor on the theme in use.
+// openThemePicker remembers the current theme so cancelling can restore it.
 func (m *appModel) openThemePicker() {
-	// Resolve the zero value first, so "what was active" is a real theme and
-	// cancelling restores it and never blanks the palette.
+	// Resolve the zero value first, so that cancelling restores a real theme.
 	m.setTheme(m.th)
 	m.themePrev = m.th
 	m.themeCursor = 0
@@ -1138,8 +982,8 @@ func (m *appModel) openThemePicker() {
 	m.mode = modeTheme
 }
 
-// keyTheme drives the picker. Moving the cursor applies the theme
-// immediately: the preview *is* the rest of the interface.
+// keyTheme drives the picker. Moving the cursor applies the theme at once, so
+// the whole interface is the preview.
 func (m *appModel) keyTheme(key string) (tea.Model, tea.Cmd) {
 	all := theme.All()
 	switch key {
@@ -1151,9 +995,8 @@ func (m *appModel) keyTheme(key string) (tea.Model, tea.Cmd) {
 		m.setTheme(all[m.themeCursor])
 	case "enter", "y":
 		if m.saveTheme != nil {
-			// A theme that cannot be written down still applies for the rest
-			// of the session. Interrupting the user with a modal error over a
-			// cosmetic preference would cost them more than the lost setting.
+			// A theme that cannot be saved still applies for this session. A lost
+			// cosmetic setting is not worth a modal error.
 			_ = m.saveTheme(m.th.ID)
 		}
 		m.mode = modeList
@@ -1201,10 +1044,8 @@ func (m *appModel) keyHistory(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// keyForceConfirm answers the declined rollback. Anything other than vertical
-// scrolling or an explicit yes cancels, matching keyRollbackConfirm: for a
-// one-way overwrite of the operator's own edits, a stray keypress must never
-// be consent.
+// keyForceConfirm answers the declined rollback. Anything but scrolling or an
+// explicit yes cancels, so a stray key never overwrites the operator's edits.
 func (m *appModel) keyForceConfirm(key string) (tea.Model, tea.Cmd) {
 	if m.handleScrollKey(key) {
 		return m, nil
@@ -1245,8 +1086,8 @@ func (m *appModel) keyRollbackConfirm(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// toggleSelect marks/unmarks the current finding for a batch fix. Only
-// auto-fixable findings can be batched, so others are left alone.
+// toggleSelect marks or unmarks the current finding for a batch fix. Only
+// auto-fixable findings can be batched.
 func (m *appModel) toggleSelect() {
 	if len(m.active) == 0 {
 		return
@@ -1263,8 +1104,8 @@ func (m *appModel) toggleSelect() {
 	}
 }
 
-// startBatch applies the marked findings, or every active auto-fix when
-// nothing is marked (the TUI's "fix all safe").
+// startBatch asks to apply the marked findings, or every active Auto fix when
+// nothing is marked.
 func (m *appModel) startBatch() tea.Cmd {
 	var sel []model.Finding
 	if len(m.selected) > 0 {
@@ -1281,8 +1122,6 @@ func (m *appModel) startBatch() tea.Cmd {
 		m.mode = modeMessage
 		return nil
 	}
-	// Asked first, the way the CLI and the dashboard ask: one key was
-	// applying fifty fixes with nothing on screen to say so beforehand.
 	m.confirmBatch = sel
 	m.status = fmt.Sprintf("Apply %d safe fixes?\n\nEach is backed up first and can be rolled back from history (h).", len(sel))
 	if after, ok := m.report.Score.Headroom(); ok && len(m.selected) == 0 && m.filter == (model.Filter{}) {
@@ -1292,7 +1131,6 @@ func (m *appModel) startBatch() tea.Cmd {
 	return nil
 }
 
-// runBatch applies sel and shows the progress screen.
 func (m *appModel) runBatch(sel []model.Finding) tea.Cmd {
 	m.mode = modeApplying
 	m.applyLabel = fmt.Sprintf("%d finding(s)", len(sel))
@@ -1300,8 +1138,7 @@ func (m *appModel) runBatch(sel []model.Finding) tea.Cmd {
 	return tea.Batch(batchCmd(m.runCtx(), m.engine, sel), tickElapsed())
 }
 
-// presentSources lists the distinct sources among active findings, sorted,
-// so the domain filter only cycles through domains that appear.
+// presentSources lists the distinct sources among active findings, sorted.
 func (m *appModel) presentSources() []model.Source {
 	seen := map[model.Source]bool{}
 	var out []model.Source
@@ -1316,12 +1153,8 @@ func (m *appModel) presentSources() []model.Source {
 	return out
 }
 
-// cycleSeverity advances the minimum-severity filter: off → the most severe
-// level → each one below it → off.
-//
-// It walks model.AllSeverities. It used to name the levels. A hand-written chain has to be edited every time the scale
-// changes, and the failure of forgetting is a level the filter simply skips:
-// invisible, because the key still appears to work.
+// cycleSeverity advances the minimum-severity filter: off, the most severe
+// level, each one below it, off.
 func cycleSeverity(cur *model.Severity) *model.Severity {
 	levels := model.AllSeverities()
 	if len(levels) == 0 {
@@ -1338,8 +1171,8 @@ func cycleSeverity(cur *model.Severity) *model.Severity {
 	return nil
 }
 
-// cycleSource advances the domain filter through the present sources and
-// back to "all" (SourceUnset).
+// cycleSource advances the domain filter through the present sources and back
+// to "all" (SourceUnset).
 func cycleSource(cur model.Source, present []model.Source) model.Source {
 	if cur == model.SourceUnset {
 		if len(present) > 0 {
@@ -1387,7 +1220,6 @@ func (m *appModel) keyPreview(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// startPreview issues a preview command for the selected fixable finding.
 func (m *appModel) startPreview() tea.Cmd {
 	if len(m.active) == 0 {
 		return nil
@@ -1414,26 +1246,14 @@ func clamp(v, lo, hi int) int {
 	return v
 }
 
-// The three summaries below are methods so they
-// can reach the glyph set. As functions they could not, so each wrote a
-// literal "✓", and with --glyphs nerd every other tick on the screen was a
-// patched glyph while these three were not, which is the drift internal/glyph
-// exists to make impossible.
-//
-// Each returns lines. They used to concatenate
-// clauses into a paragraph, which the message screen then word-wrapped: the
-// result broke wherever the column happened to fall ("You may need to /
-// restart 'redis'."), and four separate facts (what happened, what it cost,
-// how to undo it, what to restart) read as one run-on remark. They are
-// separate facts, so they are separate lines.
+// The three summaries below return one fact per line: what happened, what it
+// cost, how to undo it, what to restart. Joined into a paragraph they would be
+// word-wrapped wherever the column fell.
 
 func (m *appModel) applySummary(o model.FixOutcome) string {
 	lines := []string{m.gl.Of(glyph.OK) + " Fix applied.", ""}
 	lines = append(lines, fmt.Sprintf("New score: %d/100", o.NewScore.Overall))
 	if o.CheckpointID != "" {
-		// The checkpoint ID used to be printed here, which was a dead end:
-		// acting on it meant quitting to the CLI. Point at the history
-		// screen instead, where it can be rolled back in place.
 		lines = append(lines, "Press h to undo it.")
 	}
 	if o.RestartHint != "" {
@@ -1462,11 +1282,8 @@ func (m *appModel) rollbackSummary(o model.RollbackOutcome) string {
 }
 
 func (m *appModel) batchSummary(o model.BatchOutcome) string {
-	// The claim comes from the engine; this adds only the tick and the one
-	// thing that is local, which key reaches the history view.
-	// The fixes that did land are already on the host with checkpoints
-	// waiting there, and an operator who thinks the batch completed has no
-	// reason to go looking.
+	// The wording is the engine's. An interrupted batch leaves fixes on the
+	// host, so it points at the history that lists them.
 	lines := []string{m.gl.Of(glyph.OK) + " " + o.Message}
 	if o.Interrupted {
 		lines = append(lines, "", "Press h to see what was applied.")

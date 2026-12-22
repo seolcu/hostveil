@@ -17,22 +17,13 @@ func emptyList(t *testing.T, r model.Report) string {
 	return m.(*appModel).View().Content
 }
 
-// "Clean" is a claim about the whole host, and finding nothing is not the
-// same as being unable to look. The two score identically and mean opposite
-// things, which is the rule the whole scanner is built on: a skipped domain
-// is N/A, a degraded one is scored with a flag.
-//
-// This view broke the rule at the last step. It said "No problems found.
-// Clean." whenever the list was empty, so a host where the Docker socket was
-// unreachable and every checker had failed was reported spotless. Only the
-// CLI refused, because the predicate lived in the CLI's renderer.
+// "Clean" is a claim about the whole host, so an empty list may only say it when
+// every domain completed. A host whose Docker socket was unreachable is not clean.
 func TestListDoesNotClaimCleanWhenDomainsDidNotRun(t *testing.T) {
 	for name, state := range map[string]model.ScanState{
 		"skipped": model.ScanSkipped,
 		"errored": model.ScanError,
-		// Degraded is the interesting one: it ran, and it is scored, so
-		// the flag most likely to be read as "fine" is the one that most
-		// needs to not be.
+		// Degraded ran and is scored, so it is the easiest to mistake for done.
 		"degraded": model.ScanDegraded,
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -64,9 +55,8 @@ func TestListClaimsCleanWhenEveryDomainRan(t *testing.T) {
 	}
 }
 
-// A report with no domains at all is not a failed scan: it is a bare
-// finding set, which is what every zero-value model in these tests is. The
-// guard must not turn those into a warning.
+// A report with no domains at all is a bare finding set and not a failed scan, so
+// it gets no warning.
 func TestListWithNoDomainsStillReadsClean(t *testing.T) {
 	view := emptyList(t, model.Report{})
 	if !strings.Contains(view, "No problems found. Clean.") {
@@ -74,8 +64,7 @@ func TestListWithNoDomainsStillReadsClean(t *testing.T) {
 	}
 }
 
-// The filter message wins over both: an empty list behind a narrow filter
-// says nothing about the host either way.
+// An empty list behind a narrow filter says nothing about the host.
 func TestFilteredEmptyListStillNamesTheFilter(t *testing.T) {
 	m := tea.Model(&appModel{mode: modeList})
 	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 40})
@@ -99,12 +88,8 @@ func TestFilteredEmptyListStillNamesTheFilter(t *testing.T) {
 	}
 }
 
-// The incomplete-scan message is five times longer than the "Clean." it
-// replaces, and listRows does no wrapping of its own. Unwrapped at 40
-// columns it was clipped to "No problems found in the domains that": the
-// warning gone, and what survived reading as the clean result the whole
-// guard exists to withhold. The preview pane learned the same lesson about
-// its rollback warning; this is that lesson applied here.
+// The incomplete-scan message is longer than a narrow terminal. Clipped, it would
+// read "No problems found in the domains that", which sounds like a clean result.
 func TestEmptyListMessagesSurviveNarrowTerminals(t *testing.T) {
 	reports := map[string]model.Report{
 		"clean":      {Domains: []model.DomainResult{{Source: model.SourceCVE, State: model.ScanDone}}},
@@ -122,8 +107,7 @@ func TestEmptyListMessagesSurviveNarrowTerminals(t *testing.T) {
 					t.Errorf("width %d, %s: line %d is %d columns:\n%q", w, name, i, got, line)
 				}
 			}
-			// Clipping shows up as a missing tail, so assert the last word.
-			// A prefix would survive being cut.
+			// Clipping loses the tail, so assert the last word.
 			want := "complete."
 			if name == "clean" {
 				want = "Clean."

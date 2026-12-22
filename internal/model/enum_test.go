@@ -2,21 +2,10 @@ package model
 
 import "testing"
 
-// Each enum in this package is described by one table, and each table is
-// reachable only through the constants declared beside it. That makes one
-// failure mode invisible to every other test: a constant added to the block
-// with no row in the table simply never appears in the All* projection, so
-// every test that iterates All* passes without ever seeing it; vacuously,
-// and in the direction that reports the missing thing as fine.
-//
-// These tests are the ones that walk the *const range* instead, from the
-// first constant to the sentinel. They are the only guard that a new
-// constant was described.
+// These tests walk each const range up to its sentinel. A constant with no
+// table row never appears in the All* functions, so a test that iterates those
+// passes without seeing it.
 
-// The domain enum, which has the most tables behind it and the worst
-// failure when one of them is missed: a Source with no description scores
-// nothing, filters as nothing, and renders as a bare integer, while every
-// test that enters through AllSources reports the host as fine.
 func TestEverySourceConstHasATableRow(t *testing.T) {
 	inAll := map[Source]bool{}
 	for _, s := range AllSources() {
@@ -48,7 +37,6 @@ func TestEverySourceConstHasATableRow(t *testing.T) {
 	if got := len(AllSources()); got != int(sourceCount)-1 {
 		t.Errorf("AllSources has %d entries, %d domain constants declared", got, int(sourceCount)-1)
 	}
-	// The sentinel is not a domain and must never pass for one.
 	if sourceCount.Valid() || sourceCount.Label() != "" {
 		t.Error("sourceCount is a sentinel and must not be a domain")
 	}
@@ -113,8 +101,6 @@ func TestEveryScanStateConstHasATableRow(t *testing.T) {
 		if s != ScanPending && s.String() == "pending" {
 			t.Errorf("scan state %d falls through String() to the miss path", int(s))
 		}
-		// Complete without Ran would mean a checker that covered all of
-		// its ground yet contributed nothing to the score.
 		if s.Complete() && !s.Ran() {
 			t.Errorf("scan state %q is complete but did not run", s)
 		}
@@ -124,8 +110,8 @@ func TestEveryScanStateConstHasATableRow(t *testing.T) {
 	}
 }
 
-// Names key the tables the dashboard is served, so a duplicate silently
-// collapses two constants into one on the way to the browser.
+// Names key the tables the dashboard is served, so a duplicate would collapse
+// two constants into one.
 func TestEnumNamesAreDistinct(t *testing.T) {
 	t.Run("severity", func(t *testing.T) {
 		assertDistinct(t, AllSeverities(), Severity.String)
@@ -152,9 +138,7 @@ func assertDistinct[T comparable](t *testing.T, vals []T, name func(T) string) {
 	}
 }
 
-// The miss paths are not decoration. Every one of these values can arrive
-// from a corrupt snapshot or a caller's bad cast, and each method has to
-// answer without reaching into a zero-value row.
+// These values can arrive from a corrupt snapshot.
 func TestEnumMissPaths(t *testing.T) {
 	for _, s := range []Severity{-1, severityCount, 99} {
 		if s.String() != "unknown" {
@@ -163,8 +147,7 @@ func TestEnumMissPaths(t *testing.T) {
 		if s.Abbr() != "?" {
 			t.Errorf("Severity(%d).Abbr() = %q, want ?", int(s), s.Abbr())
 		}
-		// The one that matters: a zero-value row would price this at 0,
-		// making an unrecognised finding free.
+		// 0 would make an unrecognised finding free.
 		if s.Penalty() != 2 {
 			t.Errorf("Severity(%d).Penalty() = %d, want 2 (Medium's)", int(s), s.Penalty())
 		}
@@ -181,8 +164,6 @@ func TestEnumMissPaths(t *testing.T) {
 		if s.String() != "pending" {
 			t.Errorf("ScanState(%d).String() = %q, want pending", int(s), s.String())
 		}
-		// An unrecognised state has established nothing, so it must not
-		// be scored and must not vouch for a clean host.
 		if s.Ran() || s.Complete() {
 			t.Errorf("ScanState(%d): Ran=%v Complete=%v, want both false", int(s), s.Ran(), s.Complete())
 		}

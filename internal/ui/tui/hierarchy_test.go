@@ -7,21 +7,13 @@ import (
 	"charm.land/lipgloss/v2"
 )
 
-// The rail is domains in pairs, and the pairs have to read as pairs.
-//
-// Twelve domains of two rows each with nothing between any two: an indent
-// alone did not do it, because the second row looked like another domain whose
-// name happened to be a list of counts, or the word "clean". The branch says
-// which row belongs to which name.
-//
-// Both kinds of second row carry it: the severity mix and the reason a domain
-// did not run. They had different indents, two columns and four, so the rail
-// drew two depths of hierarchy at once, which is no hierarchy at all.
+// Both kinds of second row, the severity mix and the reason a domain did not run,
+// are branched under the domain they belong to.
 func TestEverySecondRailRowIsBranchedUnderItsDomain(t *testing.T) {
 	m := layoutModel(100, 44)
 	rows := m.railRows(railWidth, 44)
 
-	var pairs, branched int
+	var pairs int
 	for i, row := range rows {
 		txt := plain(row)
 		if strings.TrimSpace(txt) == "" {
@@ -36,9 +28,7 @@ func TestEverySecondRailRowIsBranchedUnderItsDomain(t *testing.T) {
 			continue
 		}
 		pairs++
-		if strings.HasPrefix(txt, railBranch) {
-			branched++
-		} else {
+		if !strings.HasPrefix(txt, railBranch) {
 			t.Errorf("the row under %q is not branched under it: %q",
 				strings.TrimSpace(plain(rows[i-1])), txt)
 		}
@@ -46,19 +36,14 @@ func TestEverySecondRailRowIsBranchedUnderItsDomain(t *testing.T) {
 	if pairs < 4 {
 		t.Fatalf("only %d second rows in the rail; the fixture has stopped producing them", pairs)
 	}
-	// And the branch is something the eye can see. Replacing it with spaces
-	// would satisfy a prefix check against the constant while restoring
-	// exactly the flat column this exists to fix.
+	// A branch of spaces would pass the prefix check above and show nothing.
 	if strings.TrimSpace(railBranch) == "" {
 		t.Error("the branch is whitespace, so the rail is a flat list again")
 	}
-	if branched != pairs {
-		t.Errorf("%d of %d second rows are branched", branched, pairs)
-	}
 }
 
-// isRailHead reports whether a rail row is a domain's own line: it ends in a
-// score or N/A. Mix and reason rows end otherwise.
+// isRailHead reports whether a rail row is a domain's own line, which ends in a
+// score or N/A.
 func isRailHead(txt string) bool {
 	fields := strings.Fields(txt)
 	if len(fields) == 0 {
@@ -77,21 +62,13 @@ func isRailHead(txt string) bool {
 	return last != ""
 }
 
-// The branch is measured in columns.
-//
-// "└" is East Asian Ambiguous, so under RUNEWIDTH_EASTASIAN it is two columns
-// and the prefix is five. Three budgets are keyed to it (the one that decides
-// the mix's spelling for the whole rail, the one that sizes each domain's mix,
-// and the gate on the headroom note) and they have to move together, or
-// mixIsCompact chooses against a width the render does not have.
+// "└" can be two columns wide, and every budget for a second row has to count it
+// that way.
 func TestTheRailBranchIsBudgetedInColumns(t *testing.T) {
 	if got := railBranchW; got != lipgloss.Width(railBranch) {
 		t.Errorf("railBranchW = %d, want %d columns", got, lipgloss.Width(railBranch))
 	}
-	// The branched rows only. A domain's own row carries a meter, and the
-	// meter is built from block elements by rune count, so under this variable every one of them is over-wide for a
-	// reason that predates the branch and belongs to its own fix. See the skip
-	// in TestTheHeaderComposesRowsThatFitBeforeTheFrameClipsThem.
+	// The branched rows only: a domain's own row carries a meter.
 	m := layoutModel(100, 44)
 	var branched int
 	for i, row := range m.railRows(railWidth, 44) {
@@ -108,8 +85,7 @@ func TestTheRailBranchIsBudgetedInColumns(t *testing.T) {
 	}
 }
 
-// And the full-screen detail keeps its header, because there is no row above
-// it there. The two share detailFactsRows and nothing else.
+// The full-screen detail names the finding, because no list row is above it.
 func TestTheFullDetailKeepsItsHeader(t *testing.T) {
 	m := layoutModel(120, 34)
 	m.mode = modeDetail
@@ -124,10 +100,8 @@ func TestTheFullDetailKeepsItsHeader(t *testing.T) {
 	}
 }
 
-// The facts stay in one copy across both renderings. A second copy is a
-// second place for the AI box, the how-to, or the why-no-fix note to be
-// forgotten, which is what detailBodyRows' own note has said since the pane
-// was added.
+// Both detail renderings share one copy of the facts, so neither can lose the
+// how-to or the why-no-fix note.
 func TestTheDetailRenderingsShareTheirFacts(t *testing.T) {
 	m := layoutModel(120, 34)
 	m.cursor = 0

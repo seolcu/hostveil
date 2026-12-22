@@ -6,10 +6,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// layoutFixture is a host with every severity present, some findings
-// Hostveil can fix on its own, a skipped domain and a degraded one. The rail
-// and the verdict are both summaries, and a fixture missing any of those
-// would let a summary pass by having nothing to summarise.
+// layoutFixture is a host with every severity present, some Auto findings, a
+// skipped domain and a degraded one, so every summary has something to show.
 func layoutFixture() model.Report {
 	var fs []model.Finding
 	add := func(n int, id string, sev model.Severity, rem model.RemediationKind, src model.Source) {
@@ -25,12 +23,8 @@ func layoutFixture() model.Report {
 	add(7, "ssh.rootlogin", model.SeverityMedium, model.RemediationAuto, model.SourceSSH)
 	add(11, "ports.exposed", model.SeverityLow, model.RemediationManual, model.SourcePorts)
 
-	// Firewall is degraded and carries no findings, so it scores 100 and its
-	// value text is "100~": the widest an axis value can be, and one column
-	// more than every renderer used to budget for it. The fixture had a
-	// degraded domain already, but a degraded domain *with* findings scores
-	// below 100 and fits, which is why every width sweep in this package
-	// passed over the overflow for as long as it existed.
+	// Firewall is degraded with no findings, so its value is "100~", the widest
+	// an axis value can be.
 	states := map[model.Source]model.ScanState{
 		model.SourceCompose:  model.ScanDone,
 		model.SourceSSH:      model.ScanDone,

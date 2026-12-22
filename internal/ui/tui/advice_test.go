@@ -5,24 +5,10 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
-
-	"github.com/seolcu/hostveil/internal/core"
-	"github.com/seolcu/hostveil/internal/history"
 )
 
-func adviceModel(t *testing.T, w, h int) *appModel {
-	t.Helper()
-	r := sampleReport()
-	m := &appModel{
-		mode: modeList, width: w, height: h, report: r, selected: map[string]bool{},
-		engine: core.New(core.Config{Version: "v-test", Store: history.NewStore(t.TempDir())}),
-	}
-	m.active = m.report.Select(m.filter)
-	return m
-}
-
 func TestAdvicePickerOpensBusyAndListsTheFixableFinding(t *testing.T) {
-	m := adviceModel(t, 120, 34)
+	m := engineModel(t, 120, 34)
 	cmd := m.openAdvicePicker()
 	if m.mode != modeAdvice || !m.adviceBusy {
 		t.Fatalf("picker opened in mode %v busy=%v, want modeAdvice busy=true", m.mode, m.adviceBusy)
@@ -47,7 +33,7 @@ func TestAdvicePickerOpensBusyAndListsTheFixableFinding(t *testing.T) {
 }
 
 func TestAdvicePickerEscReturnsToTheList(t *testing.T) {
-	m := adviceModel(t, 120, 34)
+	m := engineModel(t, 120, 34)
 	m.openAdvicePicker()
 	m.keyAdvice("esc")
 	if m.mode != modeList {
@@ -56,7 +42,7 @@ func TestAdvicePickerEscReturnsToTheList(t *testing.T) {
 }
 
 func TestAIContextEditorPrefillsFromTheSavedDescription(t *testing.T) {
-	m := adviceModel(t, 120, 34)
+	m := engineModel(t, 120, 34)
 	if err := m.engine.SetAIContext("a personal media server"); err != nil {
 		t.Fatal(err)
 	}
@@ -74,11 +60,11 @@ func TestAIContextEditorPrefillsFromTheSavedDescription(t *testing.T) {
 }
 
 func TestAIContextEditorEscDiscardsAndReturnsToAdvice(t *testing.T) {
-	m := adviceModel(t, 120, 34)
+	m := engineModel(t, 120, 34)
 	m.openAdvicePicker()
 	m.keyAdvice("c")
-	m.keyAIContext("x")
-	m.keyAIContext("esc")
+	m.keyAIContext("x", "")
+	m.keyAIContext("esc", "")
 	if m.mode != modeAdvice {
 		t.Errorf("esc left mode %v, want modeAdvice", m.mode)
 	}
@@ -88,13 +74,13 @@ func TestAIContextEditorEscDiscardsAndReturnsToAdvice(t *testing.T) {
 }
 
 func TestAIContextEditorEnterSavesAndRestartsAdvise(t *testing.T) {
-	m := adviceModel(t, 120, 34)
+	m := engineModel(t, 120, 34)
 	m.openAdvicePicker()
 	m.keyAdvice("c")
 	for _, r := range "a stable production box" {
-		m.keyAIContext(string(r))
+		m.keyAIContext(string(r), "")
 	}
-	_, cmd := m.keyAIContext("enter")
+	_, cmd := m.keyAIContext("enter", "")
 
 	if m.mode != modeAdvice {
 		t.Fatalf("mode = %v, want modeAdvice", m.mode)
@@ -117,7 +103,7 @@ func TestTheFooterNamesTheAdviseKey(t *testing.T) {
 }
 
 func TestAIContextAcceptsSpaceMultiRuneAndWrapsPrompt(t *testing.T) {
-	m := adviceModel(t, 60, 24)
+	m := engineModel(t, 60, 24)
 	m.openAdvicePicker()
 	m.keyAdvice("c")
 

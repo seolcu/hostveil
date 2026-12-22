@@ -2,8 +2,6 @@ package model
 
 import "testing"
 
-// The boundaries are the whole content of the type, and they were the one
-// thing no test touched while four renderers each wrote them out by hand.
 func TestBandBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		score uint8
@@ -24,8 +22,6 @@ func TestBandBoundaries(t *testing.T) {
 	}
 }
 
-// BandFor must answer for every score a ScoreBreakdown can hold, and the
-// answer must never improve as the score falls.
 func TestBandIsTotalAndMonotonic(t *testing.T) {
 	prev := BandFor(0)
 	for v := 0; v <= 100; v++ {
@@ -41,8 +37,6 @@ func TestBandIsTotalAndMonotonic(t *testing.T) {
 	}
 }
 
-// Every band must be reachable, or a renderer builds an appearance for a
-// class no host can ever be in.
 func TestEveryBandIsReachable(t *testing.T) {
 	seen := map[Band]bool{}
 	for v := 0; v <= 100; v++ {
@@ -61,8 +55,7 @@ func TestEveryBandIsReachable(t *testing.T) {
 	}
 }
 
-// Names are how the dashboard keys its band table, so two bands sharing one
-// would silently collapse a range.
+// The dashboard keys its band table by name.
 func TestBandNamesAreDistinct(t *testing.T) {
 	seen := map[string]Band{}
 	for _, b := range Bands() {

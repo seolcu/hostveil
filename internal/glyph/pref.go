@@ -1,12 +1,8 @@
 package glyph
 
 // Resolve picks the set to draw with: an explicit flag wins, then the
-// environment, then Plain.
-//
-// Only the flag can fail, for the reason theme.Resolve gives: a user who
-// typed --glyphs deserves to be told they typed it wrong, while a stale
-// environment variable falls back silently because it was not typed just
-// now and is not worth refusing to start over.
+// environment, then Plain. Only a bad flag is an error, because a stale
+// environment variable is not a reason to refuse to start.
 func Resolve(flag, env string) (Set, error) {
 	if flag != "" {
 		s, ok := Lookup(flag)

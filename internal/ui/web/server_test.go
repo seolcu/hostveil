@@ -44,10 +44,8 @@ func testServer(t *testing.T) (*Server, string) {
 	return New(engine, "127.0.0.1:0", Opts{Theme: "nord"}), path
 }
 
-// authedClient returns a client carrying the dashboard's access token in its
-// cookie jar, which is the state a browser is in after following the URL
-// Hostveil prints. Requests without it are rejected before routing, so every
-// test that exercises a route needs this client.
+// authedClient returns a client holding the session cookie, as a browser does
+// after following the printed URL.
 func authedClient(t *testing.T, s *Server, srv *httptest.Server) *http.Client {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
@@ -62,74 +60,62 @@ func authedClient(t *testing.T, s *Server, srv *httptest.Server) *http.Client {
 	return &http.Client{Jar: jar}
 }
 
-// authed adds the access token to a request built with httptest.NewRequest,
-// which does not go through a cookie jar.
 func authed(s *Server, r *http.Request) *http.Request {
 	r.AddCookie(&http.Cookie{Name: sessionCookie, Value: s.token})
 	return r
 }
 
-func TestResultEndpoint(t *testing.T) {
-	s, _ := testServer(t)
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
+// localRequest builds a request that passes the Host allowlist.
+func localRequest(method, path string, body io.Reader) *http.Request {
+	r := httptest.NewRequest(method, path, body)
+	r.Host = "127.0.0.1:8787"
+	return r
+}
 
-	resp, err := authedClient(t, s, srv).Get(srv.URL + "/api/result")
+func serve(s *Server, r *http.Request) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	s.Handler().ServeHTTP(rec, r)
+	return rec
+}
+
+// post sends a mutating request the way the page does.
+func post(s *Server, path, body string) *httptest.ResponseRecorder {
+	r := authed(s, localRequest(http.MethodPost, path, strings.NewReader(body)))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Origin", "http://"+r.Host)
+	return serve(s, r)
+}
+
+func readAsset(t *testing.T, name string) string {
+	t.Helper()
+	b, err := assets.ReadFile("assets/" + name)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resp.Body.Close()
-	var report model.Report
-	if err := json.NewDecoder(resp.Body).Decode(&report); err != nil {
-		t.Fatal(err)
-	}
-	if len(report.Findings) == 0 {
-		t.Error("expected findings in result")
-	}
+	return string(b)
 }
 
 func TestDNSRebindGuard(t *testing.T) {
 	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/result", nil)
-	req.Host = "evil.example.com"
-	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("evil host should be forbidden, got %d", rec.Code)
-	}
-}
-
-func TestCSRFGuard(t *testing.T) {
-	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodPost, "/api/rescan", nil))
-	req.Host = "127.0.0.1:8787"
-	req.Header.Set("Origin", "http://evil.example.com")
-	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("cross-origin POST should be forbidden, got %d", rec.Code)
+	for _, host := range []string{"evil.example.com", "127.0.0.1:8787.evil.example.com"} {
+		for _, path := range []string{"/api/result", "/themes.css", "/theme.js", "/model.js"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			req.Host = host
+			if rec := serve(s, req); rec.Code != http.StatusForbidden {
+				t.Errorf("%s from host %q returned %d, want %d", path, host, rec.Code, http.StatusForbidden)
+			}
+		}
 	}
 }
 
 func TestFixThroughAPI(t *testing.T) {
 	s, path := testServer(t)
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-
-	body := strings.NewReader(`{"id":"compose.ds018","service":"cache","action":0}`)
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/fix", body)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", srv.URL)
-	resp, err := authedClient(t, s, srv).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("fix returned %d", resp.StatusCode)
+	rec := post(s, "/api/fix", `{"id":"compose.ds018","service":"cache","action":0}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("fix returned %d", rec.Code)
 	}
 	var outcome model.FixOutcome
-	_ = json.NewDecoder(resp.Body).Decode(&outcome)
+	_ = json.NewDecoder(rec.Body).Decode(&outcome)
 	if !outcome.Success {
 		t.Errorf("fix not successful: %+v", outcome)
 	}
@@ -139,23 +125,16 @@ func TestFixThroughAPI(t *testing.T) {
 	}
 }
 
-// TestFixOneThroughAPI pins /api/fix/one: the batch loop's own per-item
-// step, exposed so the dashboard's progress modal can drive a real loop over
-// several findings without routing through /api/fix's verify step (see
-// Engine.ApplyOne's doc comment). Skip/eligibility is pinned at the engine
-// level (internal/core/applyone_test.go); this is the wire shape: an
-// eligible finding applies and is not reported skipped, and an unknown
-// finding 404s the same way /api/fix does.
+// Eligibility is covered in internal/core/applyone_test.go; this is the wire
+// shape.
 func TestFixOneThroughAPI(t *testing.T) {
 	s, path := testServer(t)
 
 	fixOne := func(body string) (int, fixOneResponse) {
 		t.Helper()
-		rec := httptest.NewRecorder()
-		req := authed(s, httptest.NewRequest(http.MethodPost, "/api/fix/one", strings.NewReader(body)))
-		req.Host = "127.0.0.1:8787"
+		req := authed(s, localRequest(http.MethodPost, "/api/fix/one", strings.NewReader(body)))
 		req.Header.Set("Content-Type", "application/json")
-		s.Handler().ServeHTTP(rec, req)
+		rec := serve(s, req)
 		var out fixOneResponse
 		_ = json.NewDecoder(rec.Body).Decode(&out)
 		return rec.Code, out
@@ -180,23 +159,12 @@ func TestFixOneThroughAPI(t *testing.T) {
 
 func TestFixBatchThroughAPI(t *testing.T) {
 	s, path := testServer(t)
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-
-	body := strings.NewReader(`{"findings":[{"id":"compose.ds018","service":"cache"}]}`)
-	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/fix/batch", body)
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", srv.URL)
-	resp, err := authedClient(t, s, srv).Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("batch fix returned %d", resp.StatusCode)
+	rec := post(s, "/api/fix/batch", `{"findings":[{"id":"compose.ds018","service":"cache"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("batch fix returned %d", rec.Code)
 	}
 	var outcome model.BatchOutcome
-	_ = json.NewDecoder(resp.Body).Decode(&outcome)
+	_ = json.NewDecoder(rec.Body).Decode(&outcome)
 	if len(outcome.Applied) != 1 || outcome.Applied[0] != "compose.ds018" {
 		t.Errorf("expected ds018 applied, got %+v", outcome)
 	}
@@ -206,10 +174,8 @@ func TestFixBatchThroughAPI(t *testing.T) {
 	}
 }
 
-// TestHistoryAndRollbackThroughAPI is the web half of "reversible
-// anywhere": a fix applied through the dashboard must be undoable through
-// the dashboard, restoring the original bytes and bringing the finding
-// back into the active list.
+// A fix applied through the dashboard can be undone there, which restores the
+// original bytes and brings the finding back.
 func TestHistoryAndRollbackThroughAPI(t *testing.T) {
 	s, path := testServer(t)
 	srv := httptest.NewServer(s.Handler())
@@ -244,8 +210,8 @@ func TestHistoryAndRollbackThroughAPI(t *testing.T) {
 		t.Fatalf("fix not applied: %+v", applied)
 	}
 
-	// The history endpoint feeds the browser directly: it must carry a
-	// materialized reversible flag and must not leak how backups are stored.
+	// The page needs the reversible flag and must not learn how backups are
+	// stored.
 	histResp, err := client.Get(srv.URL + "/api/history")
 	if err != nil {
 		t.Fatal(err)
@@ -285,8 +251,6 @@ func TestHistoryAndRollbackThroughAPI(t *testing.T) {
 		t.Errorf("rollback did not restore original bytes:\nwant:\n%s\ngot:\n%s", orig, data)
 	}
 
-	// The finding must be back in the active list, or the dashboard would
-	// show a clean host whose fix had just been undone.
 	resResp, err := client.Get(srv.URL + "/api/result")
 	if err != nil {
 		t.Fatal(err)
@@ -308,16 +272,9 @@ func TestHistoryAndRollbackThroughAPI(t *testing.T) {
 	}
 }
 
-// TestRollbackRejectsUnknownCheckpoint keeps a bad ID from 500ing.
 func TestRollbackRejectsUnknownCheckpoint(t *testing.T) {
 	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodPost, "/api/rollback",
-		strings.NewReader(`{"checkpoint_id":"nope"}`)))
-	req.Host = "127.0.0.1:8787"
-	req.Header.Set("Origin", "http://127.0.0.1:8787")
-	req.Header.Set("Content-Type", "application/json")
-	s.Handler().ServeHTTP(rec, req)
+	rec := post(s, "/api/rollback", `{"checkpoint_id":"nope"}`)
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("unknown checkpoint should be a 400, got %d", rec.Code)
 	}
@@ -325,57 +282,33 @@ func TestRollbackRejectsUnknownCheckpoint(t *testing.T) {
 
 func TestDashboardServed(t *testing.T) {
 	s, _ := testServer(t)
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-	resp, err := authedClient(t, s, srv).Get(srv.URL + "/")
-	if err != nil {
-		t.Fatal(err)
+	rec := serve(s, authed(s, localRequest(http.MethodGet, "/", nil)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("dashboard returned %d", rec.Code)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("dashboard returned %d", resp.StatusCode)
-	}
-	if ct := resp.Header.Get("Content-Type"); !strings.Contains(ct, "html") {
+	if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "html") {
 		t.Errorf("dashboard content-type = %q", ct)
-	}
-	if resp.Header.Get("Content-Security-Policy") == "" {
-		t.Error("missing CSP header")
 	}
 }
 
-// TestResultCarriesDelta: the dashboard has to be able to answer "did my
-// last round of fixes help?", which means the engine's delta must survive
-// the trip through the API. It used to be dropped.
 func TestResultCarriesDelta(t *testing.T) {
 	s, _ := testServer(t)
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-
 	var payload struct {
 		Findings []model.Finding `json:"findings"`
 		Delta    *model.Delta    `json:"delta"`
 	}
-	resp, err := authedClient(t, s, srv).Get(srv.URL + "/api/result")
-	if err != nil {
-		t.Fatal(err)
-	}
-	err = json.NewDecoder(resp.Body).Decode(&payload)
-	resp.Body.Close()
-	if err != nil {
+	rec := serve(s, authed(s, localRequest(http.MethodGet, "/api/result", nil)))
+	if err := json.NewDecoder(rec.Body).Decode(&payload); err != nil {
 		t.Fatal(err)
 	}
 	if payload.Delta == nil {
 		t.Error("response carries no delta field")
 	}
-	// Embedding must not have disturbed the existing flat shape.
 	if len(payload.Findings) == 0 {
 		t.Error("findings disappeared from the payload")
 	}
 }
 
-// A rescan takes minutes on a real host, so the route answers 202 and the
-// scan runs in the background; the client follows it on the status route
-// and fetches the result when the running flag drops.
 func TestRescanIsAsynchronous(t *testing.T) {
 	s, _ := testServer(t)
 	srv := httptest.NewServer(s.Handler())
@@ -410,8 +343,6 @@ func TestRescanIsAsynchronous(t *testing.T) {
 			t.Fatal(err)
 		}
 		if !st.Running {
-			// The finished scan's domains must be visible in the snapshot,
-			// with their final states.
 			if len(st.Domains) == 0 {
 				t.Error("status carries no domain states after a completed scan")
 			}
@@ -423,7 +354,6 @@ func TestRescanIsAsynchronous(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 
-	// The report the scan produced serves as usual.
 	res, err := client.Get(srv.URL + "/api/result")
 	if err != nil {
 		t.Fatal(err)
@@ -438,9 +368,8 @@ func TestRescanIsAsynchronous(t *testing.T) {
 	}
 }
 
-// A second rescan while one is running queues nothing and answers 409:
-// the engine serialises scans behind one mutex, so accepting the request
-// would only hold a connection open behind the first.
+// The engine runs one scan at a time, so accepting a second request would only
+// hold a connection open.
 func TestConcurrentRescanIsRefused(t *testing.T) {
 	s, _ := testServer(t)
 	if !s.progress.begin() {
@@ -448,19 +377,14 @@ func TestConcurrentRescanIsRefused(t *testing.T) {
 	}
 	defer s.progress.finish()
 
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodPost, "/api/rescan", nil))
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, authed(s, localRequest(http.MethodPost, "/api/rescan", nil)))
 	if rec.Code != http.StatusConflict {
 		t.Errorf("concurrent rescan returned %d, want 409", rec.Code)
 	}
 }
 
-// The explain route must always answer with the deterministic explanation,
-// and with no AI provider wired in (the test engine has none) it says so in
-// ai_error: AI is advisory everywhere or it is a
-// dependency, and it must not be a dependency.
+// AI is optional: with no provider the deterministic explanation is still there
+// and ai_error says why the other is not.
 func TestExplainDegradesWithoutAI(t *testing.T) {
 	s, _ := testServer(t)
 	srv := httptest.NewServer(s.Handler())
@@ -496,58 +420,31 @@ func TestExplainDegradesWithoutAI(t *testing.T) {
 	}
 }
 
-// The status route reads scan state gathered as root, so it is gated by
-// the token like everything else.
-func TestRescanStatusRequiresTheToken(t *testing.T) {
-	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/rescan/status", nil)
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("unauthenticated status read returned %d, want 401", rec.Code)
-	}
-}
-
-// The dashboard's palette is generated from internal/ui/theme, so that it and the TUI cannot drift. That only holds if
-// the two generated routes serve.
 func TestThemeAssets(t *testing.T) {
 	s, _ := testServer(t)
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-
 	for _, tc := range []struct{ path, ctype string }{
 		{"/themes.css", "text/css"},
 		{"/theme.js", "text/javascript"},
 	} {
-		resp, err := authedClient(t, s, srv).Get(srv.URL + tc.path)
-		if err != nil {
-			t.Fatal(err)
+		rec := serve(s, authed(s, localRequest(http.MethodGet, tc.path, nil)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s returned %d", tc.path, rec.Code)
 		}
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			t.Fatalf("%s returned %d", tc.path, resp.StatusCode)
-		}
-		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, tc.ctype) {
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, tc.ctype) {
 			t.Errorf("%s Content-Type = %q, want %s", tc.path, ct, tc.ctype)
 		}
 		for _, th := range theme.All() {
-			if !strings.Contains(string(body), th.ID) {
+			if !strings.Contains(rec.Body.String(), th.ID) {
 				t.Errorf("%s does not mention theme %q", tc.path, th.ID)
 			}
 		}
 	}
 }
 
-// The page paints in the theme Hostveil was started with, before any script
-// runs: otherwise every load flashes the default palette first.
+// Otherwise every load flashes the default palette first.
 func TestServedThemeIsTheStartingPalette(t *testing.T) {
 	s, _ := testServer(t) // built with "nord"
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodGet, "/themes.css", nil))
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, authed(s, localRequest(http.MethodGet, "/themes.css", nil)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("/themes.css returned %d", rec.Code)
 	}
@@ -566,31 +463,9 @@ func TestServedThemeIsTheStartingPalette(t *testing.T) {
 	}
 }
 
-// Generated routes are inside the same guard as everything else; a page that
-// could be styled cross-origin is a page that can be framed convincingly.
-func TestThemeAssetsAreGuarded(t *testing.T) {
-	s, _ := testServer(t)
-	for _, path := range []string{"/themes.css", "/theme.js", "/model.js"} {
-		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req.Host = "evil.example.com"
-		s.Handler().ServeHTTP(rec, req)
-		if rec.Code != http.StatusForbidden {
-			t.Errorf("%s from a forbidden host returned %d", path, rec.Code)
-		}
-	}
-}
-
-// The Host allowlist is one string comparison away from crediting the wrong
-// host, and net.SplitHostPort will not stop it: that function splits at the
-// last colon and never asks whether what follows is a number, so an authority
-// whose "port" is the attacker's domain parses as the loopback host. The
-// Origin check was moved onto net/url for this exact authority and this one
-// was left behind, so both halves are pinned here.
-//
-// The refusals matter more than the acceptances, but the acceptances are what
-// keep a tightened check from silently locking the operator out of their own
-// dashboard: http://[::1]/ sends a bracketed authority with no port at all.
+// net.SplitHostPort does not check that a port is a number, so a hostile domain
+// can stand in the port's place. The accepted forms are pinned too, because
+// refusing one would lock the operator out.
 func TestHostAllowlistJudgesTheWholeAuthority(t *testing.T) {
 	for _, tc := range []struct {
 		host string
@@ -603,6 +478,7 @@ func TestHostAllowlistJudgesTheWholeAuthority(t *testing.T) {
 		{"[::1]", true, "IPv6 loopback with no port, as http://[::1]/ sends it"},
 		{"127.0.0.1", true, "bare loopback, no port"},
 		{"localhost", true, "bare name, no port"},
+		{"LOCALHOST:8787", true, "host names are case-insensitive"},
 		{"127.0.0.1:", true, "empty port addresses the default port"},
 
 		{"evil.example.com", false, "a plain hostile name"},
@@ -620,57 +496,30 @@ func TestHostAllowlistJudgesTheWholeAuthority(t *testing.T) {
 	}
 }
 
-// And the same authority, refused through the middleware, because a guard that is correct but unwired protects nothing.
-func TestAGuestPortSmugglingAHostnameIsRefused(t *testing.T) {
-	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/result", nil)
-	req.Host = "127.0.0.1:8787.evil.example.com"
-	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("a hostile domain smuggled in as the port returned %d, want %d",
-			rec.Code, http.StatusForbidden)
-	}
-}
-
-// Moving the palette out of app.css and into a generated stylesheet means the
-// two files now have to agree: every var(--x) the layout reads must be one the
-// theme package declares. A typo, or a variable added to app.css and never to
-// a palette, resolves to nothing, and an unset custom property is not an
-// error in CSS, it is an invisible element.
+// An undeclared custom property is not an error in CSS; the element just
+// disappears.
 func TestEveryCSSVariableIsDeclared(t *testing.T) {
-	appCSS, err := assets.ReadFile("assets/app.css")
-	if err != nil {
-		t.Fatal(err)
-	}
+	appCSS := readAsset(t, "app.css")
 	declared := map[string]bool{}
-	for _, m := range regexp.MustCompile(`(--[a-z0-9-]+):`).FindAllStringSubmatch(theme.CSS("")+string(appCSS), -1) {
+	for _, m := range regexp.MustCompile(`(--[a-z0-9-]+):`).FindAllStringSubmatch(theme.CSS("")+appCSS, -1) {
 		declared[m[1]] = true
 	}
-	for _, m := range regexp.MustCompile(`var\((--[a-z0-9-]+)`).FindAllStringSubmatch(string(appCSS), -1) {
+	for _, m := range regexp.MustCompile(`var\((--[a-z0-9-]+)`).FindAllStringSubmatch(appCSS, -1) {
 		if !declared[m[1]] {
 			t.Errorf("app.css reads %s, which no palette declares", m[1])
 		}
 	}
 }
 
-// The page has to load the generated files. app.css no
-// longer carries a palette, so an index.html that drops either link renders
-// the dashboard with no colors at all.
+// app.css carries no palette, so without these the page has no colors.
 func TestIndexLoadsTheGeneratedThemeAssets(t *testing.T) {
-	index, err := assets.ReadFile("assets/index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	html := string(index)
+	html := readAsset(t, "index.html")
 	for _, want := range []string{`href="/themes.css"`, `src="/theme.js"`} {
 		if !strings.Contains(html, want) {
 			t.Errorf("index.html does not load %s", want)
 		}
 	}
-	// theme.js restores the saved theme and must run before the first paint;
-	// below the stylesheet links it would apply a palette the page has
-	// already been drawn without.
+	// theme.js restores the saved theme and must run before the first paint.
 	if strings.Index(html, `href="/themes.css"`) > strings.Index(html, `src="/theme.js"`) {
 		t.Error("theme.js is loaded before themes.css, so the page can paint unstyled first")
 	}
@@ -679,15 +528,8 @@ func TestIndexLoadsTheGeneratedThemeAssets(t *testing.T) {
 	}
 }
 
-// TestMutatingRoutesRejectGET is the regression guard for a live CSRF hole.
-//
-// The guard checked the origin of POSTs only, and the handlers ignored the
-// request method entirely. A GET therefore skipped the origin check and still
-// reached the handler, so `<img src="http://127.0.0.1:8787/api/fix/all">` on
-// any page in the world made the dashboard apply every Auto fix on the host;
-// verified applying three real fixes to a compose file before this landed. An
-// <img> cannot carry the access token either, but the method restriction is
-// what makes the route unreachable.
+// A GET skips the origin check, so an <img> on any web page could apply fixes
+// if one of these answered it.
 func TestMutatingRoutesRejectGET(t *testing.T) {
 	s, path := testServer(t)
 	before, err := os.ReadFile(path)
@@ -696,11 +538,9 @@ func TestMutatingRoutesRejectGET(t *testing.T) {
 	}
 
 	for _, route := range []string{"/api/fix", "/api/fix/one", "/api/fix/all", "/api/fix/batch", "/api/rescan", "/api/rollback"} {
-		rec := httptest.NewRecorder()
-		req := authed(s, httptest.NewRequest(http.MethodGet, route, nil))
-		req.Host = "127.0.0.1:8787"
+		req := authed(s, localRequest(http.MethodGet, route, nil))
 		req.Header.Set("Origin", "http://evil.example.com")
-		s.Handler().ServeHTTP(rec, req)
+		rec := serve(s, req)
 
 		if rec.Code == http.StatusOK {
 			t.Errorf("GET %s succeeded (%d): a cross-origin <img> can reach it", route, rec.Code)
@@ -712,49 +552,35 @@ func TestMutatingRoutesRejectGET(t *testing.T) {
 	}
 }
 
-// The token is the boundary between the operator and every other account on
-// the machine. Hostveil auto-elevates for `serve`, so an unauthenticated
-// route is root applying fixes on behalf of whoever asked.
+// The dashboard runs as root, so an open route would let any local account
+// apply fixes.
 func TestRoutesRequireTheAccessToken(t *testing.T) {
 	s, _ := testServer(t)
-	for _, route := range []string{"/", "/api/result", "/api/history", "/themes.css", "/api/fix/all"} {
-		rec := httptest.NewRecorder()
+	for _, route := range []string{"/", "/api/result", "/api/history", "/themes.css", "/api/fix/all",
+		"/api/rescan/status", "/api/export?format=json", "/api/advise"} {
 		method := http.MethodGet
 		if route == "/api/fix/all" {
 			method = http.MethodPost
 		}
-		req := httptest.NewRequest(method, route, nil) // no token
-		req.Host = "127.0.0.1:8787"
-		s.Handler().ServeHTTP(rec, req)
-
+		rec := serve(s, localRequest(method, route, nil)) // no token
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s %s without a token returned %d, want 401", method, route, rec.Code)
 		}
 	}
 }
 
-// A wrong token must not be accepted, and must not be distinguishable from
-// any other wrong token.
 func TestWrongTokenIsRejected(t *testing.T) {
 	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/result?t="+strings.Repeat("a", 64), nil)
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, localRequest(http.MethodGet, "/api/result?t="+strings.Repeat("a", 64), nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("a wrong token returned %d, want 401", rec.Code)
 	}
 }
 
-// The token travels in the URL once and is exchanged for a session cookie,
-// so the dashboard's own fetches (which carry no query string) stay
-// authorized without the token reappearing in every request.
+// The page's own fetches carry no query string, so they need the cookie.
 func TestTokenInURLSetsTheSessionCookie(t *testing.T) {
 	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/result?t="+s.token, nil)
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, localRequest(http.MethodGet, "/api/result?t="+s.token, nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("a valid token in the URL returned %d", rec.Code)
@@ -776,54 +602,37 @@ func TestTokenInURLSetsTheSessionCookie(t *testing.T) {
 	}
 }
 
-// The token travels in the URL because a terminal has no other way to hand a
-// credential to a browser, and once the cookie exists the copy in the address
-// bar is residue: it stays in the history entry, in a bookmark made without
-// thinking, and in every screenshot of the dashboard pasted into an issue.
-// So app.js drops it. What makes that safe is that nothing else needs it:
-// every dashboard fetch authenticates with the cookie alone.
+// app.js drops ?t= from the address bar, because it would stay in the history,
+// in bookmarks and in screenshots. The cookie alone has to be enough.
 func TestTheStrippedURLStillWorksOnTheCookieAlone(t *testing.T) {
 	s, _ := testServer(t)
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/?t="+s.token, nil)
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, localRequest(http.MethodGet, "/?t="+s.token, nil))
 	cookies := rec.Result().Cookies()
 	if rec.Code != http.StatusOK {
 		t.Fatalf("the printed URL returned %d", rec.Code)
 	}
 
-	// The same URL app.js leaves in the address bar: no query string at all.
-	rec2 := httptest.NewRecorder()
-	req2 := httptest.NewRequest(http.MethodGet, "/api/result", nil)
-	req2.Host = "127.0.0.1:8787"
+	req2 := localRequest(http.MethodGet, "/api/result", nil)
 	for _, c := range cookies {
 		req2.AddCookie(c)
 	}
-	s.Handler().ServeHTTP(rec2, req2)
+	rec2 := serve(s, req2)
 	if rec2.Code != http.StatusOK {
 		t.Fatalf("after stripping ?t= the page could no longer reach its own API: %d %s",
 			rec2.Code, rec2.Body.String())
 	}
 }
 
-// And the stripping itself, which is a line of JavaScript no Go test can
-// execute. Guarded the way the deleted model tables are: by asserting the
-// shape is still in the file that ships.
 func TestAppJSStripsTheTokenFromTheURL(t *testing.T) {
-	app, err := assets.ReadFile("assets/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
+	app := readAsset(t, "app.js")
 	for _, want := range []string{"history.replaceState", `q.delete("t")`} {
-		if !strings.Contains(string(app), want) {
+		if !strings.Contains(app, want) {
 			t.Errorf("app.js no longer strips the access token from the URL: %q is gone", want)
 		}
 	}
 }
 
-// The printed URL has to be the one that works.
 func TestURLCarriesTheToken(t *testing.T) {
 	s, _ := testServer(t)
 	if !strings.Contains(s.URL(), "t="+s.token) {
@@ -831,22 +640,18 @@ func TestURLCarriesTheToken(t *testing.T) {
 	}
 }
 
-// Origin comparison decides whether a request may mutate the host, so it
-// parses the URL. The old hand-rolled
-// version credited the host of anything that merely started with the right
-// characters.
+// This comparison decides whether a request may change the host.
 func TestOriginMatchingIsNotPrefixBased(t *testing.T) {
 	s, _ := testServer(t)
 	for _, origin := range []string{
+		"http://evil.example.com",
 		"http://127.0.0.1:8787.evil.example.com",
 		"http://evil.example.com/127.0.0.1:8787",
 		"http://user@evil.example.com",
 	} {
-		rec := httptest.NewRecorder()
-		req := authed(s, httptest.NewRequest(http.MethodPost, "/api/rescan", nil))
-		req.Host = "127.0.0.1:8787"
+		req := authed(s, localRequest(http.MethodPost, "/api/rescan", nil))
 		req.Header.Set("Origin", origin)
-		s.Handler().ServeHTTP(rec, req)
+		rec := serve(s, req)
 
 		if rec.Code != http.StatusForbidden {
 			t.Errorf("Origin %q returned %d, want 403", origin, rec.Code)
@@ -854,26 +659,21 @@ func TestOriginMatchingIsNotPrefixBased(t *testing.T) {
 	}
 }
 
-// A browser labels every request it makes. When it says the request came
-// from another site, that settles it regardless of the other headers.
+// The browser's own label settles it, whatever the other headers say.
 func TestSecFetchSiteBlocksCrossSite(t *testing.T) {
 	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodPost, "/api/rescan", nil))
-	req.Host = "127.0.0.1:8787"
+	req := authed(s, localRequest(http.MethodPost, "/api/rescan", nil))
 	req.Header.Set("Origin", "http://127.0.0.1:8787") // spoof-friendly header agrees
 	req.Header.Set("Sec-Fetch-Site", "cross-site")    // the browser's own account does not
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, req)
 
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("a cross-site labelled request returned %d, want 403", rec.Code)
 	}
 }
 
-// A wildcard bind is an instruction to the listener, and no one can browse
-// to it, and the Host allowlist requires a loopback name whatever
-// the socket is bound to. The Vagrant demo binds 0.0.0.0 and reaches the
-// dashboard through a port-forward, so the URL it prints has to be usable.
+// The Host allowlist requires a loopback name, so the printed URL must use one
+// even when the socket is bound to every interface.
 func TestURLRendersAWildcardBindAsLoopback(t *testing.T) {
 	s, _ := testServer(t)
 	for _, tc := range []struct{ addr, want string }{
@@ -889,11 +689,7 @@ func TestURLRendersAWildcardBindAsLoopback(t *testing.T) {
 	}
 }
 
-// The dashboard runs as root and applies fixes, so it must stop when it is
-// told to. Before this it ignored cancellation entirely (cmdServe took a
-// context and never looked at it, and ListenAndServe blocked with no
-// Shutdown wired up) leaving a process that answered neither Ctrl-C nor
-// `systemctl stop` and died only when systemd escalated to SIGKILL.
+// The dashboard runs as root and must stop on Ctrl-C and `systemctl stop`.
 func TestServeStopsWhenTheContextIsCancelled(t *testing.T) {
 	s, _ := testServer(t)
 	s.addr = "127.0.0.1:0"
@@ -902,7 +698,6 @@ func TestServeStopsWhenTheContextIsCancelled(t *testing.T) {
 	done := make(chan error, 1)
 	go func() { done <- s.ListenAndServe(ctx) }()
 
-	// Give the listener a moment to come up, then ask it to stop.
 	time.Sleep(100 * time.Millisecond)
 	cancel()
 
@@ -916,8 +711,6 @@ func TestServeStopsWhenTheContextIsCancelled(t *testing.T) {
 	}
 }
 
-// Cancelled before ListenAndServe is even called is a clean stop: there is no reason to open a socket for a context
-// that is already dead.
 func TestServeInterruptedDuringTheStartupScanIsNotAnError(t *testing.T) {
 	s, _ := testServer(t)
 	s.addr = "127.0.0.1:0"
@@ -929,9 +722,7 @@ func TestServeInterruptedDuringTheStartupScanIsNotAnError(t *testing.T) {
 	}
 }
 
-// blockingChecker never returns from Check until the test says to, which is
-// what lets TestListenAndServeIsReachableBeforeTheInitialScanFinishes observe
-// the server mid-scan instead of racing a real one.
+// blockingChecker holds a scan open until the test releases it.
 type blockingChecker struct{ unblock <-chan struct{} }
 
 func (blockingChecker) Source() model.Source { return model.SourceFirewall }
@@ -946,13 +737,8 @@ func (c blockingChecker) Check(ctx context.Context, _ platform.Env) ([]model.Fin
 	return nil, nil
 }
 
-// ListenAndServe used to run the initial scan synchronously before ever
-// opening the listener, so the printed URL connected to nothing for the
-// whole first scan: minutes, on a host with many images. It now opens the
-// listener immediately and runs that scan the same tracked, backgrounded
-// way a rescan runs, and this pins the observable half of that: the server
-// answers, and says a scan is running, before the (blocked)
-// first scan ever finishes.
+// The first scan can take minutes, so the printed URL has to answer while it is
+// still running.
 func TestListenAndServeIsReachableBeforeTheInitialScanFinishes(t *testing.T) {
 	unblock := make(chan struct{})
 	engine := core.New(core.Config{
@@ -962,9 +748,7 @@ func TestListenAndServeIsReachableBeforeTheInitialScanFinishes(t *testing.T) {
 	})
 	s := New(engine, "127.0.0.1:0", Opts{Theme: "nord"})
 
-	// Claim a free port up front: ListenAndServe resolves ":0" internally
-	// and does not hand the chosen port back, so the test needs one it
-	// already knows before starting the server.
+	// ListenAndServe does not report the port it chose for ":0".
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -1045,10 +829,7 @@ func TestListenAndServeIsReachableBeforeTheInitialScanFinishes(t *testing.T) {
 	}
 }
 
-// A browser that goes away must not take a fix or a rescan with it. net/http
-// cancels the request context the moment the client disconnects, and a tab
-// closes for reasons that have nothing to do with intent, so the work runs
-// under a context carrying the request's values but not its cancellation.
+// net/http cancels the request when a tab closes, which must not stop a fix.
 func TestHostWorkOutlivesTheRequest(t *testing.T) {
 	reqCtx, cancel := context.WithCancel(context.Background())
 	r := httptest.NewRequest(http.MethodPost, "/api/rescan", nil).WithContext(reqCtx)
@@ -1061,15 +842,7 @@ func TestHostWorkOutlivesTheRequest(t *testing.T) {
 	}
 }
 
-// Both batch routes must carry the outcome sentence, because the dashboard
-// now shows nothing else about what happened.
-//
-// It shows nothing else because writing it in JavaScript produced two
-// summaries of one response that each dropped a different field: the batch
-// button never mentioned an interruption, so a batch cut short read exactly
-// like a completed one, and the fix-all button reported neither skipped nor
-// failed, so a fix that errored moved the score and said nothing. The
-// message is rendered once in the engine; these assert it arrives.
+// The page shows this message and nothing else about the outcome.
 func TestBatchRoutesCarryTheOutcomeMessage(t *testing.T) {
 	for _, tc := range []struct{ name, route, body string }{
 		{"batch", "/api/fix/batch", `{"findings":[{"id":"compose.ds018","service":"cache"}]}`},
@@ -1077,25 +850,13 @@ func TestBatchRoutesCarryTheOutcomeMessage(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _ := testServer(t)
-			srv := httptest.NewServer(s.Handler())
-			defer srv.Close()
-
-			req, _ := http.NewRequest(http.MethodPost, srv.URL+tc.route, strings.NewReader(tc.body))
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Origin", srv.URL)
-			resp, err := authedClient(t, s, srv).Do(req)
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer resp.Body.Close()
-			if resp.StatusCode != http.StatusOK {
-				t.Fatalf("%s returned %d", tc.route, resp.StatusCode)
+			rec := post(s, tc.route, tc.body)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s returned %d", tc.route, rec.Code)
 			}
 
-			// Decoded as a bare map as well, so this fails if the field is
-			// renamed or dropped from the wire.
 			var raw map[string]any
-			if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+			if err := json.NewDecoder(rec.Body).Decode(&raw); err != nil {
 				t.Fatal(err)
 			}
 			msg, _ := raw["message"].(string)
@@ -1114,10 +875,7 @@ func TestBatchRoutesCarryTheOutcomeMessage(t *testing.T) {
 func TestJSONResponsesSetCacheControlNoStore(t *testing.T) {
 	s, _ := testServer(t)
 	for _, path := range []string{"/api/result", "/api/history", "/api/trend"} {
-		rec := httptest.NewRecorder()
-		req := authed(s, httptest.NewRequest(http.MethodGet, path, nil))
-		req.Host = "127.0.0.1:8787"
-		s.Handler().ServeHTTP(rec, req)
+		rec := serve(s, authed(s, localRequest(http.MethodGet, path, nil)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s returned %d", path, rec.Code)
 		}
@@ -1140,11 +898,7 @@ func TestLookupRequiresExactServiceMatch(t *testing.T) {
 	}
 }
 
-func TestSameOriginAndHostAllowedHardening(t *testing.T) {
-	if !hostAllowed("LOCALHOST:8787") || !hostAllowed("Localhost") {
-		t.Error("hostAllowed should accept uppercase localhost")
-	}
-
+func TestSameOriginHardening(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/rescan", nil)
 	req.Host = ""
 	req.Header.Set("Origin", "null")
@@ -1175,10 +929,7 @@ func TestSameOriginAndHostAllowedHardening(t *testing.T) {
 
 func TestTightenedCSPHeader(t *testing.T) {
 	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodGet, "/", nil))
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, authed(s, localRequest(http.MethodGet, "/", nil)))
 
 	csp := rec.Header().Get("Content-Security-Policy")
 	for _, want := range []string{
@@ -1199,18 +950,12 @@ func TestTightenedCSPHeader(t *testing.T) {
 func TestQueryTokenRejectedOnPOST(t *testing.T) {
 	s, _ := testServer(t)
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/api/rescan?t="+s.token, nil)
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, localRequest(http.MethodPost, "/api/rescan?t="+s.token, nil))
 	if rec.Code != http.StatusUnauthorized {
 		t.Errorf("POST with ?t= returned %d, want 401", rec.Code)
 	}
 
-	headRec := httptest.NewRecorder()
-	headReq := httptest.NewRequest(http.MethodHead, "/?t="+s.token, nil)
-	headReq.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(headRec, headReq)
+	headRec := serve(s, localRequest(http.MethodHead, "/?t="+s.token, nil))
 	if headRec.Code != http.StatusOK {
 		t.Errorf("HEAD with ?t= returned %d, want 200", headRec.Code)
 	}
@@ -1220,30 +965,20 @@ func TestDirectoryListingsAreBlocked(t *testing.T) {
 	s, _ := testServer(t)
 
 	for _, path := range []string{"/i18n/", "/i18n"} {
-		rec := httptest.NewRecorder()
-		req := authed(s, httptest.NewRequest(http.MethodGet, path, nil))
-		req.Host = "127.0.0.1:8787"
-		s.Handler().ServeHTTP(rec, req)
+		rec := serve(s, authed(s, localRequest(http.MethodGet, path, nil)))
 		if rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s returned %d, want 404", path, rec.Code)
 		}
 	}
 
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodGet, "/i18n/ko.json", nil))
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, authed(s, localRequest(http.MethodGet, "/i18n/ko.json", nil)))
 	if rec.Code != http.StatusOK {
 		t.Errorf("GET /i18n/ko.json returned %d, want 200", rec.Code)
 	}
 }
 
 func TestDashboardAssetsHardeningAndA11yInvariants(t *testing.T) {
-	jsBytes, err := assets.ReadFile("assets/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	js := string(jsBytes)
+	js := readAsset(t, "app.js")
 	if strings.Contains(js, "innerHTML") {
 		t.Error("app.js must not use innerHTML")
 	}
@@ -1259,11 +994,7 @@ func TestDashboardAssetsHardeningAndA11yInvariants(t *testing.T) {
 		}
 	}
 
-	cssBytes, err := assets.ReadFile("assets/app.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	css := string(cssBytes)
+	css := readAsset(t, "app.css")
 	for _, want := range []string{
 		".axes:has(.scan-status)",
 		".modal-body .error",
@@ -1277,11 +1008,7 @@ func TestDashboardAssetsHardeningAndA11yInvariants(t *testing.T) {
 		}
 	}
 
-	htmlBytes, err := assets.ReadFile("assets/index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	html := string(htmlBytes)
+	html := readAsset(t, "index.html")
 	for _, want := range []string{
 		`aria-label="Domains"`,
 		`role="status"`,

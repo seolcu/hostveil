@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -12,9 +13,7 @@ import (
 
 func key(s string) tea.KeyPressMsg { return tea.KeyPressMsg(tea.Key{Text: s}) }
 
-// Every theme must render every mode. A palette with a role the styles
-// builder does not read, or reads under the wrong name, shows up here rather
-// than on a user's terminal.
+// Every theme must render every mode.
 func TestEveryThemeRendersEveryMode(t *testing.T) {
 	for _, th := range theme.All() {
 		for _, mode := range []mode{modeScanning, modeList, modeDetail, modeMessage, modeTheme} {
@@ -30,9 +29,7 @@ func TestEveryThemeRendersEveryMode(t *testing.T) {
 	}
 }
 
-// An appModel built as a bare literal (which is how every layout test and
-// several call sites build one) must still render in the default theme
-// and never in no colors at all.
+// An appModel built as a struct literal renders in the default theme.
 func TestZeroValueThemeIsTheDefault(t *testing.T) {
 	m := &appModel{mode: modeList, width: 80, height: 24}
 	if m.View().Content == "" {
@@ -43,8 +40,7 @@ func TestZeroValueThemeIsTheDefault(t *testing.T) {
 	}
 }
 
-// The picker previews live: moving the cursor must restyle the interface, and
-// cancelling must put back exactly what was there before.
+// Moving the cursor restyles the interface, and cancelling puts back what was there.
 func TestThemePickerPreviewAndCancel(t *testing.T) {
 	m := tea.Model(&appModel{mode: modeList, width: 100, height: 40, selected: map[string]bool{}})
 	m = send(m, scannedMsg{report: sampleReport()})
@@ -76,8 +72,7 @@ func TestThemePickerPreviewAndCancel(t *testing.T) {
 	}
 }
 
-// Keeping a theme persists it, so the next run starts in it. That is the
-// whole point of the picker over a flag.
+// Keeping a theme persists it, so the next run starts in it.
 func TestThemePickerKeepSaves(t *testing.T) {
 	var saved string
 	m := tea.Model(&appModel{
@@ -98,12 +93,11 @@ func TestThemePickerKeepSaves(t *testing.T) {
 	}
 }
 
-// A preference that cannot be written down is not worth interrupting anyone
-// over: the theme still applies for the rest of the session.
+// A theme that cannot be saved still applies for the session.
 func TestThemePickerSurvivesASaveFailure(t *testing.T) {
 	m := tea.Model(&appModel{
 		mode: modeList, width: 100, height: 40, selected: map[string]bool{},
-		saveTheme: func(string) error { return errWrite },
+		saveTheme: func(string) error { return errors.New("read-only state directory") },
 	})
 	m = send(m, scannedMsg{report: sampleReport()})
 	m = send(m, key("t"))
@@ -120,9 +114,8 @@ func TestThemePickerSurvivesASaveFailure(t *testing.T) {
 	}
 }
 
-// The picker opens on the theme already in use:
-// otherwise the first arrow key moves away from where the user thinks they
-// are.
+// The picker opens on the theme in use, or the first arrow key would jump away
+// from it.
 func TestThemePickerOpensOnTheActiveTheme(t *testing.T) {
 	all := theme.All()
 	want := all[len(all)-1]
@@ -133,8 +126,7 @@ func TestThemePickerOpensOnTheActiveTheme(t *testing.T) {
 	}
 }
 
-// New must carry the resolved theme through, or --theme and the remembered
-// preference would both be ignored the moment the TUI starts.
+// New must carry the resolved theme through, or --theme would be ignored.
 func TestNewAppliesTheGivenTheme(t *testing.T) {
 	want, _ := theme.Lookup("tokyonight")
 	m := New(context.Background(), nil, Opts{Theme: ThemeOpts{Initial: want}}).(*appModel)
@@ -142,9 +134,3 @@ func TestNewAppliesTheGivenTheme(t *testing.T) {
 		t.Errorf("New used theme %q, want %q", m.th.ID, want.ID)
 	}
 }
-
-var errWrite = errWriteType{}
-
-type errWriteType struct{}
-
-func (errWriteType) Error() string { return "read-only state directory" }

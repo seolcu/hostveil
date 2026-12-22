@@ -2,33 +2,18 @@ package web
 
 import (
 	"fmt"
-	"io"
-	"net/http/httptest"
+	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The dashboard turns a finding's numeric source into a filter chip and a
-// domain-status line. It used to do that from a table written out by hand
-// in app.js, and that table stopped at nine entries while model.Source grew
-// to ten. The consequences were both silent: the chip list was built by
-// looking each source up and discarding the misses, so the whole sysctl
-// domain became unfilterable, and a failed sysctl domain rendered as
-// "! 10 failed"; the integer, because there was nothing to name it with.
-//
-// Serving the table from model.AllSources is the fix; this is what keeps it
-// fixed. It asserts the generated file names every domain, by number and by
-// label, so a domain added without a Label() cannot reach the page as a
-// bare integer again.
+// A domain missing here would have no filter chip, and its failures would show
+// without a name.
 func TestGeneratedDomainsCoverEverySource(t *testing.T) {
 	js := modelJS()
 	for i, src := range model.AllSources() {
-		// The whole entry. A domain present but nameless is
-		// the failure mode that shipped: app.js falls back to String(s) and
-		// draws the integer, which reads as a rendering glitch and hides
-		// the missing table entry.
 		want := fmt.Sprintf("    %q: {id: %q, label: %q, rank: %d, presence: %t, optin: %t},", src.String(), src.String(), src.Label(), i, src.PresenceGated(), src.OptIn())
 		if src.Label() == "" {
 			t.Errorf("%q (%d) reaches the dashboard with no label", src.String(), int(src))
@@ -38,18 +23,12 @@ func TestGeneratedDomainsCoverEverySource(t *testing.T) {
 			t.Errorf("/model.js is missing %s", strings.TrimSpace(want))
 		}
 	}
-	// Nothing-extracted guard: an empty generator would satisfy nothing
-	// above if AllSources were also empty, and would pass silently.
+	// Guards against a generator that writes nothing.
 	if n := strings.Count(js, "{id: "); n != len(model.AllSources()) {
 		t.Fatalf("/model.js declares %d domain entries for %d domains", n, len(model.AllSources()))
 	}
 }
 
-// Everything else the page mirrors. The domain table was generated first
-// and alone, on the argument that the other enums were closed sets that
-// could not drift; the axis-label table then drifted anyway. These assert
-// the whole vocabulary reaches the browser, by value, so nothing has to be
-// kept in step by hand.
 func TestGeneratedModelCoversEveryEnum(t *testing.T) {
 	js := modelJS()
 
@@ -74,9 +53,7 @@ func TestGeneratedModelCoversEveryEnum(t *testing.T) {
 		}
 	}
 
-	// Bands are emitted as an ordered list, best-first, because the page
-	// resolves a score by taking the first floor it clears. Emitted in any
-	// other order the walk silently returns the wrong band.
+	// Best first, because the page takes the first floor the score clears.
 	var floors []int
 	for _, b := range model.Bands() {
 		want := fmt.Sprintf("    {name: %q, min: %d, cls: %q, verdict: %q},",
@@ -85,8 +62,6 @@ func TestGeneratedModelCoversEveryEnum(t *testing.T) {
 			t.Errorf("/model.js is missing band %s", strings.TrimSpace(want))
 		}
 		floors = append(floors, int(b.Min()))
-		// Every band needs a class and a phrase of its own, or two ranges
-		// render alike.
 		if bandClass(b) == "b-na" {
 			t.Errorf("band %v has no meter class", b)
 		}
@@ -103,7 +78,6 @@ func TestGeneratedModelCoversEveryEnum(t *testing.T) {
 	assertDistinctStrings(t, "band class", model.Bands(), bandClass)
 	assertDistinctStrings(t, "band verdict", model.Bands(), model.Band.Verdict)
 
-	// Nothing-extracted guards, one per table.
 	for _, tc := range []struct {
 		what string
 		want int
@@ -131,74 +105,42 @@ func assertDistinctStrings[T comparable](t *testing.T, what string, vals []T, na
 	}
 }
 
-// The table is only useful if the page can fetch it. It is a
-// blocking script in <head>, so a 404 here is a dashboard that renders its
-// domain chips as integers: the original bug, reintroduced through the
-// routing table instead of the data.
 func TestModelScriptIsServedAndReferenced(t *testing.T) {
 	s, _ := testServer(t)
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-
-	resp, err := authedClient(t, s, srv).Get(srv.URL + "/model.js")
-	if err != nil {
-		t.Fatal(err)
+	rec := serve(s, authed(s, localRequest(http.MethodGet, "/model.js", nil)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("/model.js returned %d", rec.Code)
 	}
-	body, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	if resp.StatusCode != 200 {
-		t.Fatalf("/model.js returned %d", resp.StatusCode)
-	}
-	// A script served as anything else is refused by the browser, and the
-	// page then runs app.js against an undefined table.
-	if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") {
+	// A script served as anything else is refused by the browser.
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/javascript") {
 		t.Errorf("/model.js Content-Type = %q, want text/javascript", ct)
 	}
-	if !strings.Contains(string(body), "window.HOSTVEIL_MODEL") {
-		t.Errorf("/model.js does not define window.HOSTVEIL_MODEL:\n%s", body)
+	if !strings.Contains(rec.Body.String(), "window.HOSTVEIL_MODEL") {
+		t.Errorf("/model.js does not define window.HOSTVEIL_MODEL:\n%s", rec.Body)
 	}
 
-	index, err := assets.ReadFile("assets/index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(index), `src="/model.js"`) {
+	index := readAsset(t, "index.html")
+	if !strings.Contains(index, `src="/model.js"`) {
 		t.Error("index.html does not load /model.js")
 	}
 }
 
-// Every table this replaced, spelled as it was spelled when it drifted.
-//
-// The domain table was generated and its copy in app.js deleted, and one
-// guard was added for that one literal. A *second* label table (the axis
-// short names) was sitting twenty lines away the whole time, and grew
-// stale by two domains without tripping anything. So the guard covers each
-// deleted table by its own shape: it is cheap, and the failure it catches
-// is one that compiles, renders, and looks fine.
+// Each entry is the shape a hand-written copy of a generated table would have.
+// Such a copy renders without error while it falls behind the model.
 func TestAppJSHasNoMirroredTables(t *testing.T) {
-	app, err := assets.ReadFile("assets/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	js := string(app)
+	js := readAsset(t, "app.js")
 
 	for _, tc := range []struct{ shape, what string }{
 		{`1: "Container"`, "a domain table"},
 		{`container: "Container"`, "an axis-label table"},
-		// Built from the model, because a literal
-		// here is a guard keyed to one generation of the scale: these three
-		// rows named the four-level names, so the table they had to catch
-		// after the merge (the current three, in order) went straight
-		// past them. A guard against a stale copy must not itself be one.
 		{severityArrayLiteral(model.Severity.String), "a severity name table"},
 		{severityArrayLiteral(model.Severity.Abbr), "a severity abbreviation table"},
 		{`"Unclassified", "Auto"`, "a remediation label table"},
 		{`>= 80 ?`, "the score band thresholds"},
 		{`SCAN_DONE = `, "the scan-state ordinals"},
 		{`REM_AUTO = `, "the remediation ordinals"},
-		// The enums cross the wire as names now, so subtracting two of them
-		// is not a sort: it is NaN, and Array.sort leaves the order it found.
-		// Silent, and it would put Low findings above High ones.
+		// Enums are names on the wire. Subtracting two gives NaN, and
+		// Array.sort then leaves the order it found.
 		{`a.severity - b.severity`, "an arithmetic severity sort"},
 		{`a.source - b.source`, "an arithmetic domain sort"},
 	} {
@@ -208,10 +150,7 @@ func TestAppJSHasNoMirroredTables(t *testing.T) {
 	}
 }
 
-// severityArrayLiteral renders the severities as the JavaScript array
-// literal a hand-written copy of the table would most likely be: the levels
-// in the model's own order, which is the order anyone re-adding the table
-// would type them in.
+// severityArrayLiteral renders the severities as a JavaScript array literal.
 func severityArrayLiteral(of func(model.Severity) string) string {
 	parts := make([]string, 0, len(model.AllSeverities()))
 	for _, s := range model.AllSeverities() {

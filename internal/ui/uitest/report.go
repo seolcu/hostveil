@@ -1,28 +1,13 @@
-// Package uitest holds the one host the website's screenshots are pictures of.
-//
-// Both published screenshots draw a scan result, and until this existed they
-// drew two different ones: the terminal frame came from a fixture in the TUI's
-// tests and the dashboard from whatever host somebody happened to point a
-// browser at. A reader looking at the two pictures on one page has no way to
-// know they are not the same machine, and there was no reason for them not to
-// be: only that nothing described the host in a place both could read.
-//
-// It is exported for the same reason internal/check/checktest and
-// internal/fix/fixtest are: the answer is needed outside the package that
-// knows it, and a copy in each caller is a copy that drifts.
+// Package uitest holds what both UIs' tests share: the host the website's
+// screenshots show, and the import check that keeps the UIs thin.
 package uitest
 
 import "github.com/seolcu/hostveil/internal/model"
 
-// PublishedReport is the scan the website's screenshots show.
-//
-// It is a mixed host. Every claim the
-// pages make beside these pictures has to be visible in them: three severity
-// levels, a domain that ran but covered only part of its ground, a domain that
-// did not run at all and reads N/A instead of a free 100, findings at every
-// remediation kind, and enough fixable ones that the headroom figure has
-// something to say. A host with eighty findings looks alarming and shows none
-// of that.
+// PublishedReport is the scan the website's screenshots show. The pages claim
+// certain things beside the pictures, so the host has every severity, every
+// remediation kind, a degraded domain, a skipped one, and enough fixable
+// findings for the headroom figure to appear.
 func PublishedReport() model.Report {
 	findings := []model.Finding{
 		model.NewFinding("compose.ds018", "Datastore exposed on all network interfaces", model.SeverityHigh, model.SourceCompose, model.RemediationAuto, model.WithService("cloud/redis"),
@@ -46,28 +31,13 @@ func PublishedReport() model.Report {
 		model.NewFinding("compose.ds010", "No memory limit set", model.SeverityLow, model.SourceCompose, model.RemediationReview, model.WithService("media/jellyfin")),
 		model.NewFinding("ssh.maxauthtries", "MaxAuthTries is higher than necessary", model.SeverityLow, model.SourceSSH, model.RemediationAuto),
 	}
-	// Built from AllSources, because a hand-written table
-	// keyed by Source is a copy waiting to go stale, and this one already
-	// had. SourceDockerd appeared in neither the states nor the domains, so
-	// the axis read as zero-value ScanPending: N/A with no DomainResult
-	// beside it and therefore no reason. "I could not look, and I will not
-	// say why" is the exact state the rail exists to prevent, and it was in
-	// both pictures published on the website.
-	//
-	// Only the exceptions are spelled out now. A thirteenth domain lands as
-	// ScanDone and shows up in the screenshots.
-	//
-	// The exceptions also have to describe a host that could exist. Dockerd
-	// was briefly marked unreachable here, which cannot be true of a host
-	// whose CVE domain scored image vulnerabilities: Trivy reaches those
-	// images through the daemon. A fixture that contradicts itself teaches a
-	// reader the wrong thing about which domain depends on what.
+	// Every domain not listed here is ScanDone. The exceptions have to describe a
+	// host that could exist: Dockerd cannot be unreachable while the CVE domain
+	// has image results, because Trivy reads images through the daemon.
 	exceptions := map[model.Source]model.DomainResult{
 		model.SourceAgent: {State: model.ScanSkipped, Reason: "no self-hosted agent runtime found"},
 		model.SourcePorts: {State: model.ScanDegraded, Reason: "ss reported no process names; run as root to attribute listeners"},
-		// A host whose containers run under Compose on the host itself is
-		// not a hypervisor; scoring it 100 on Proxmox would publish a
-		// picture of a check that never had anything to look at.
+		// A host with no /etc/pve is not a hypervisor and gets no Proxmox score.
 		model.SourceProxmox: {State: model.ScanSkipped, Reason: "not a Proxmox VE host; no /etc/pve"},
 		model.SourceKube:    {State: model.ScanSkipped, Reason: "no single-node Kubernetes found; no k3s or k0s"},
 	}

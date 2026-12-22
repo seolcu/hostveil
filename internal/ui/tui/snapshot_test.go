@@ -11,14 +11,8 @@ import (
 	"github.com/seolcu/hostveil/internal/ui/theme"
 )
 
-// The palette and arrangement the dump renders in. Both default to what a
-// first run shows, so the committed frames do not move; both are named because
-// a palette change and an arrangement change are exactly the two things a
-// screenshot is the only accurate review of, and neither is visible in the one
-// arrangement the dumper used to be hardwired to.
-//
-// An unknown ID is a hard failure: a typo would otherwise produce a full set of frames that look
-// right, are named after the theme asked for, and are drawn in another one.
+// The palette the dump renders in, a first run's by default. An unknown ID fails,
+// or a typo would produce frames named after one theme and drawn in another.
 const (
 	snapshotThemeEnv = "HOSTVEIL_SNAPSHOT_THEME"
 )
@@ -36,14 +30,9 @@ func snapshotTheme(t *testing.T) theme.Theme {
 	return th
 }
 
-// dumpEveryMode writes one .ans per screen into dir, in the order a user
-// meets them. Reached from TestSnapshotDump when HOSTVEIL_SNAPSHOT names a
-// directory; see that test for why there is only the one hook.
-//
-// The fixture is a plausible host: a
-// full nine domains, one of them degraded, findings at every severity, a
-// couple marked, and enough of them to scroll. A layout only misbehaves when
-// there is something in it.
+// dumpEveryMode writes one .ans per screen into dir, in the order a user meets
+// them. The fixture has a degraded domain, findings at every severity, marked rows
+// and enough of them to scroll.
 func dumpEveryMode(t *testing.T, dir string) {
 	t.Helper()
 	const W, H = 100, 34
@@ -95,12 +84,8 @@ func dumpEveryMode(t *testing.T, dir string) {
 		}
 	}
 
-	// A scan part way through, driven by the same events a real one emits
-	// in the same order. It used to be the bare model with status set, which
-	// is a state no run ever reaches: the screen draws the plan and the
-	// per-domain progress, and a model that has heard nothing draws neither.
-	// So the one frame claiming to show a scan showed the empty fallback, and
-	// the set that covers "every mode" did not cover what this mode renders.
+	// A scan part way through, driven by the events a real one emits. A model
+	// that has heard nothing draws only the status line.
 	scanning := newModel(modeScanning)
 	scanning.scanPlan = model.AllSources()
 	scanning.scanState = map[model.Source]model.ScanState{}
@@ -121,7 +106,6 @@ func dumpEveryMode(t *testing.T, dir string) {
 		{Source: model.SourcePorts, State: model.ScanDegraded},
 		{Source: model.SourceAgent, State: model.ScanRunning},
 		{Source: model.SourceAgent, State: model.ScanSkipped},
-		// Still working, which on a real host is where the wait is.
 		{Source: model.SourceCompose, State: model.ScanRunning},
 		{Source: model.SourceCVE, State: model.ScanRunning},
 	} {
@@ -178,10 +162,6 @@ func dumpEveryMode(t *testing.T, dir string) {
 	dump("06-preview-exec", pv2)
 
 	// Composed by the code that composes it in a real run.
-	// A hand-written string is a picture of what somebody thought the
-	// message said, which is how this frame went on showing a single wrapped
-	// paragraph after the summaries had been split into lines, and how the
-	// scanning frame showed a state no run reaches.
 	msg := newModel(modeMessage)
 	msg.status = msg.applySummary(model.FixOutcome{
 		Success:      true,
@@ -191,8 +171,7 @@ func dumpEveryMode(t *testing.T, dir string) {
 	})
 	dump("07-message", msg)
 
-	// A fixed date: the history rows show a timestamp, and time.Now() would
-	// make every dump differ from the last for no reason anyone cares about.
+	// A fixed date, or every dump would differ from the last.
 	base := time.Date(2026, 7, 26, 14, 3, 0, 0, time.Local)
 	cps := []model.Checkpoint{
 		{ID: "cp7", FindingID: "compose.ds018", Label: "Bind redis to loopback", CreatedAt: base, Reversible: true,
@@ -224,7 +203,6 @@ func dumpEveryMode(t *testing.T, dir string) {
 	clean.rebuildActive()
 	dump("11-clean", clean)
 
-	// The size every layout regression shows up at first.
 	narrow := newModel(modeList)
 	narrow.width, narrow.height = 80, 24
 	narrow.cursor = 2

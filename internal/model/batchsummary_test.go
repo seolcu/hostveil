@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// The sentence is the whole reason this type carries a Message: four
-// surfaces phrased it themselves and each dropped a different field.
 func TestBatchOutcomeSummary(t *testing.T) {
 	score := ScoreBreakdown{Overall: 64, Applicable: true}
 
@@ -27,9 +25,6 @@ func TestBatchOutcomeSummary(t *testing.T) {
 			},
 			want: []string{"Applied 1", "skipped 2", "failed 1"},
 		},
-		// The bug this replaced: the dashboard's batch path counted these
-		// three and never mentioned the interruption, so a batch cut short
-		// read exactly like one that completed.
 		"interrupted says how many were never reached": {
 			out: BatchOutcome{
 				Applied: []string{"a", "b"}, Skipped: []string{"c", "d", "e"},
@@ -37,13 +32,13 @@ func TestBatchOutcomeSummary(t *testing.T) {
 			},
 			want: []string{"Applied 2", "skipped 3", "Interrupted; 3 of 5 were never attempted."},
 		},
-		// The other half: a failure must never be silent, which is what the
-		// fix-all path did by reporting only the applied count.
-		"a failure is never silent": {
+		"the interrupted total counts all three buckets": {
 			out: BatchOutcome{
-				Applied: []string{"a"}, Failed: map[string]string{"b": "boom"}, NewScore: score,
+				Applied: []string{"a", "b"}, Skipped: []string{"c"},
+				Failed:      map[string]string{"d": "boom", "e": "boom"},
+				Interrupted: true,
 			},
-			want: []string{"failed 1"},
+			want: []string{"1 of 5 were never attempted"},
 		},
 		"nothing applied at all": {
 			out:  BatchOutcome{Skipped: []string{"a"}, NewScore: score},
@@ -71,22 +66,7 @@ func TestBatchOutcomeSummary(t *testing.T) {
 	}
 }
 
-// The total in "3 of 5" is derived, which only works
-// because every finding handed to a batch lands in exactly one bucket.
-func TestBatchSummaryTotalCoversEveryBucket(t *testing.T) {
-	out := BatchOutcome{
-		Applied:     []string{"a", "b"},
-		Skipped:     []string{"c"},
-		Failed:      map[string]string{"d": "boom", "e": "boom"},
-		Interrupted: true,
-	}
-	if got := out.Summary(); !strings.Contains(got, "1 of 5 were never attempted") {
-		t.Errorf("Summary() = %q; the total must count applied + skipped + failed", got)
-	}
-}
-
-// Summary states what happened and stops. "press h" and "hostveil history"
-// are directions to a place only one interface has.
+// "press h" and "hostveil history" each belong to one interface.
 func TestBatchSummaryCarriesNoInterfaceDirections(t *testing.T) {
 	out := BatchOutcome{Applied: []string{"a"}, Interrupted: true}
 	got := out.Summary()

@@ -19,9 +19,6 @@ func report(fs ...model.Finding) model.Report {
 	return model.Report{Findings: fs, Score: model.ScoreBreakdown{Overall: 42}}
 }
 
-// The report named a remediation kind per finding but never the command that
-// acts on one, so a first-time user got a score, a list of problems, and no
-// way in.
 func TestReportEndsWithActionableCommands(t *testing.T) {
 	out := Text(report(fnd("ssh.rootlogin", model.SeverityHigh, model.RemediationReview)), Options{})
 
@@ -32,8 +29,6 @@ func TestReportEndsWithActionableCommands(t *testing.T) {
 	}
 }
 
-// fix --all is only worth naming when something can use it, and the
-// count has to be the number of Auto findings.
 func TestFixAllOfferedOnlyWithAutoFindings(t *testing.T) {
 	withAuto := Text(report(
 		fnd("ssh.maxauthtries", model.SeverityLow, model.RemediationAuto),
@@ -56,15 +51,12 @@ func TestFixAllOfferedOnlyWithAutoFindings(t *testing.T) {
 	}
 }
 
-// A clean host has nothing to act on, so the guidance would be noise.
 func TestNoNextStepsOnACleanReport(t *testing.T) {
 	if out := Text(report(), Options{}); strings.Contains(out, "Next:") {
 		t.Errorf("clean report should not suggest next steps:\n%s", out)
 	}
 }
 
-// Suggesting -v to someone who already passed it is the kind of small thing
-// that makes a tool feel like it is not listening.
 func TestVerboseHintOnlyWhenNotAlreadyVerbose(t *testing.T) {
 	f := fnd("ssh.rootlogin", model.SeverityHigh, model.RemediationReview)
 	if !strings.Contains(Text(report(f), Options{}), "hostveil scan -v") {
@@ -75,11 +67,7 @@ func TestVerboseHintOnlyWhenNotAlreadyVerbose(t *testing.T) {
 	}
 }
 
-// --- gaps the audit found in this package's existing coverage ---
-
-// Every existing test rendered with Color:false, so nothing checked that the
-// color path terminates its escapes. An unclosed sequence leaves the user's
-// terminal stuck in whatever color the last finding used.
+// An unclosed sequence leaves the user's terminal in the last color used.
 func TestColoredOutputResetsEveryEscape(t *testing.T) {
 	out := Text(report(
 		fnd("ssh.rootlogin", model.SeverityHigh, model.RemediationReview),
@@ -89,10 +77,8 @@ func TestColoredOutputResetsEveryEscape(t *testing.T) {
 	if !strings.Contains(out, "\x1b[") {
 		t.Fatal("Color:true produced no escape sequences at all")
 	}
-	// Not one reset per set: \x1b[0m clears every attribute at once, so
-	// several sets followed by a single reset is correct and normal. What
-	// must hold is that the report does not *end* with an attribute still
-	// in force, which is what leaves the user's shell prompt colored.
+	// \x1b[0m clears every attribute, so several sets with one reset are fine.
+	// The report only has to end reset.
 	const reset = "\x1b[0m"
 	last := strings.LastIndex(out, "\x1b[")
 	if last < 0 || !strings.HasPrefix(out[last:], reset) {
@@ -100,8 +86,6 @@ func TestColoredOutputResetsEveryEscape(t *testing.T) {
 	}
 }
 
-// Color:false must emit no escapes at all, which is what keeps piped output
-// and CI logs clean.
 func TestUncoloredOutputHasNoEscapes(t *testing.T) {
 	out := Text(report(fnd("ssh.rootlogin", model.SeverityHigh, model.RemediationReview)), Options{Verbose: true})
 	if strings.Contains(out, "\x1b[") {
@@ -109,8 +93,6 @@ func TestUncoloredOutputHasNoEscapes(t *testing.T) {
 	}
 }
 
-// JSON is the machine-readable contract and nothing asserted it was even
-// valid JSON, let alone that it carried the fields a script would read.
 func TestJSONIsValidAndCarriesTheReport(t *testing.T) {
 	out, err := JSON(report(fnd("ssh.rootlogin", model.SeverityHigh, model.RemediationReview)))
 	if err != nil {

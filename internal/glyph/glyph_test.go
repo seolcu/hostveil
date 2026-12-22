@@ -6,43 +6,27 @@ import (
 	"github.com/seolcu/hostveil/internal/textwidth"
 )
 
-// The property the whole package rests on. The TUI's frame budgets columns
-// and pads rows to them; a symbol two cells wide pushes its row past the
-// edge of the terminal, and in alt-screen mode a wrapped row shoves every
-// row below it off the bottom of the frame. Both sets, every symbol.
-//
-// The Nerd variants live in the Private Use Area, which runewidth treats as
-// ambiguous and therefore one column under the narrow condition Hostveil
-// pins, so this measures what Hostveil will *lay out*. What the font then
-// *draws* is checked separately and by hand, against the four families
-// named in the package doc; the Font Awesome block was chosen partly
-// because it is one cell wide in every build, Mono or not.
+// The TUI budgets columns and pads rows to them, so a wider symbol wraps its
+// row. The Nerd variants are in the Private Use Area, which counts as one column
+// here; this checks the layout, not what a font draws.
 func TestEverySymbolIsOneColumn(t *testing.T) {
-	// Under RUNEWIDTH_EASTASIAN the operator has said their terminal draws the
-	// ambiguous class wide, and ▣, · and the whole Private Use Area block are
-	// in it. The property below is false there, and it is also not
-	// what keeps the layout right in that mode, because the renderers measure:
-	// internal/ui/tui's markColumns is the marker column that is measured, and the alignment sweep and
-	// TestNoRowOverrunsItsColumn both hold every row to its budget with
-	// lipgloss.Width. Those run in this mode; this assertion is about the
-	// condition Hostveil pins by default.
+	// ▣, · and the Private Use Area are ambiguous-width, so they are wide
+	// under RUNEWIDTH_EASTASIAN. The TUI measures its rows in that mode;
+	// TestNoRowOverrunsItsColumn covers it.
 	if textwidth.Of("·") > 1 {
 		t.Skip("the operator's terminal draws the ambiguous class wide; the renderers measure there")
 	}
-	for _, s := range Symbols() {
-		for set, got := range map[string]string{"plain": s.Plain, "nerd": s.Nerd} {
+	for _, s := range defs {
+		for set, got := range map[string]string{"plain": s.plain, "nerd": s.nerd} {
 			if n := textwidth.Of(got); n != 1 {
-				t.Errorf("%s/%s is %d columns (%q), want 1", set, s.Name, n, got)
+				t.Errorf("%s/%s is %d columns (%q), want 1", set, s.name, n, got)
 			}
 		}
 	}
 }
 
-// A symbol declared without a row answers "?" from every renderer that asks
-// for it, which is a question mark in the middle of the header and no
-// compile error. Walking the const range is the only way to see that:
-// iterating the table itself passes vacuously for exactly the symbol that
-// is missing from it.
+// A symbol with no row draws "?" and compiles. Iterating the table would not
+// see the missing one, so this walks the const range.
 func TestEverySymbolConstHasARow(t *testing.T) {
 	for sym := Brand; sym <= Cursor; sym++ {
 		if got := Plain.Of(sym); got == "?" {
@@ -54,35 +38,29 @@ func TestEverySymbolConstHasARow(t *testing.T) {
 	}
 }
 
-// Two symbols that render the same character are two names for one thing,
-// and a renderer picking between them is making a distinction the screen
-// cannot show. Held per set, because the sets are allowed to disagree about
-// how *many* distinct characters they have: they are not allowed to
-// collapse two roles into one silently.
+// Two symbols drawn with one character are a distinction the screen cannot show.
 func TestSymbolsAreDistinctWithinASet(t *testing.T) {
 	for _, set := range []struct {
 		name string
-		pick func(Entry) string
+		pick func(def) string
 	}{
-		{"plain", func(e Entry) string { return e.Plain }},
-		{"nerd", func(e Entry) string { return e.Nerd }},
+		{"plain", func(d def) string { return d.plain }},
+		{"nerd", func(d def) string { return d.nerd }},
 	} {
 		seen := map[string]string{}
-		for _, s := range Symbols() {
+		for _, s := range defs {
 			g := set.pick(s)
 			if prev, dup := seen[g]; dup {
-				t.Errorf("%s: %s and %s both draw %q", set.name, prev, s.Name, g)
+				t.Errorf("%s: %s and %s both draw %q", set.name, prev, s.name, g)
 			}
-			seen[g] = s.Name
+			seen[g] = s.name
 		}
 	}
 }
 
-// The plain set is the one that has to render on a stock terminal font, so
-// nothing in it may be a Private Use codepoint: a PUA character there is a
-// symbol that shows as tofu for everyone who did not opt in, which is the
-// default. The nerd set is the reverse: a Nerd Font glyph that is not in
-// the PUA is an ordinary character that gained nothing by opting in.
+// Plain has to render on a stock font, so nothing in it may be a Private Use
+// codepoint. Nerd has to stay in the Font Awesome block, which every patched
+// font has at one cell wide.
 func TestSetsDrawFromTheRangesTheyClaim(t *testing.T) {
 	inPUA := func(s string) bool {
 		for _, r := range s {
@@ -92,27 +70,13 @@ func TestSetsDrawFromTheRangesTheyClaim(t *testing.T) {
 		}
 		return false
 	}
-	for _, s := range Symbols() {
-		if inPUA(s.Plain) {
-			t.Errorf("plain/%s is a Private Use codepoint (%q); it must render without a patched font", s.Name, s.Plain)
+	for _, s := range defs {
+		if inPUA(s.plain) {
+			t.Errorf("plain/%s is a Private Use codepoint (%q); it must render without a patched font", s.name, s.plain)
 		}
-		if !inPUA(s.Nerd) {
-			t.Errorf("nerd/%s is %q, which is not a Nerd Font codepoint; opting in buys nothing", s.Name, s.Nerd)
-		}
-	}
-}
-
-// Nerd Fonts patch the Font Awesome block at U+F000–U+F2FF, and that range
-// is the oldest in the patch set, present in every build, and single-width
-// in all of them. Newer ranges are prettier, are missing from enough fonts
-// that opting in would produce a row of tofu, and include the ones that go
-// double-width in a non-Mono build, which would push every row that
-// carries one past the edge of the terminal.
-func TestNerdGlyphsComeFromTheFontAwesomeBlock(t *testing.T) {
-	for _, s := range Symbols() {
-		for _, r := range s.Nerd {
+		for _, r := range s.nerd {
 			if r < 0xF000 || r > 0xF2FF {
-				t.Errorf("nerd/%s is U+%04X, outside the Font Awesome block every Nerd Font carries", s.Name, r)
+				t.Errorf("nerd/%s is U+%04X, outside the Font Awesome block every Nerd Font carries", s.name, r)
 			}
 		}
 	}
@@ -131,16 +95,12 @@ func TestLookupAndString(t *testing.T) {
 	if _, ok := Lookup("nerdfont"); ok {
 		t.Error(`Lookup("nerdfont") resolved a set that does not exist`)
 	}
-	// The zero value has to be the safe one: a Set built without a choice is
-	// what every bare struct literal in the TUI's tests holds.
 	if (Set(0)) != Plain {
 		t.Error("the zero Set is not Plain, so an unset field would opt a terminal in")
 	}
 }
 
-// Precedence, and which layers are allowed to fail. Only the flag was typed
-// just now; a stale environment variable falls back, so a font never stops
-// the start.
+// Only the flag may fail; a stale environment variable falls back.
 func TestResolvePrecedence(t *testing.T) {
 	for _, tc := range []struct {
 		name, flag, env string

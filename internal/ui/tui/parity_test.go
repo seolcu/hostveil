@@ -1,23 +1,18 @@
 package tui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
-	// This test file imports internal/history to build the exact error the
-	// engine returns when it declines a rollback. The layering test scans
-	// production files only, and asserting against a stand-in would be
-	// asserting against something core.IsExternalEdit does not
-	// recognise, which is the bug this covers.
+	// internal/history builds the exact error the engine returns when it
+	// declines a rollback. The layering test scans production files only.
 	"github.com/seolcu/hostveil/internal/history"
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The engine has emitted per-domain progress since the CLI display was
-// built for it, and the TUI passed nil and threw every event away. On a
-// host with many images a scan takes minutes, and the screen said
-// "Scanning…" for all of it: a display that cannot distinguish "still
-// working" from "hung" is the one place this is not decoration.
+// The scan screen names the domains still working, which is how a user tells a slow
+// scan from a hung one.
 func TestScanProgressNamesTheDomainsStillWorking(t *testing.T) {
 	m := &appModel{mode: modeScanning, width: 100, height: 24, selected: map[string]bool{}}
 	m.scanRunning = map[model.Source]bool{}
@@ -29,8 +24,7 @@ func TestScanProgressNamesTheDomainsStillWorking(t *testing.T) {
 		t.Errorf("status does not name the running domains: %q", m.status)
 	}
 
-	// A finished checker leaves the line and joins the count. Skipped and
-	// Degraded are outcomes, so they finish too.
+	// Skipped and Degraded are outcomes too, so they finish a domain.
 	m.noteScanEvent(model.ScanEvent{Source: model.SourceSSH, State: model.ScanDone})
 	if strings.Contains(m.status, model.SourceSSH.Label()) {
 		t.Errorf("a finished domain is still listed as running: %q", m.status)
@@ -48,10 +42,7 @@ func TestScanProgressNamesTheDomainsStillWorking(t *testing.T) {
 	}
 }
 
-// The wiring as well as the fold: an event has to reach the model through
-// Update. The TUI's scan already emitted these into a nil channel, so a
-// version of this that only exercised noteScanEvent would pass against the
-// exact bug being fixed.
+// The wiring as well as the fold: an event has to reach the model through Update.
 func TestScanProgressReachesTheModelThroughUpdate(t *testing.T) {
 	m := &appModel{mode: modeScanning, width: 100, height: 24, selected: map[string]bool{}}
 	m.scanCh = make(chan model.ScanEvent, 1)
@@ -64,9 +55,7 @@ func TestScanProgressReachesTheModelThroughUpdate(t *testing.T) {
 		t.Errorf("the scanning screen does not show it:\n%s", m.View().Content)
 	}
 
-	// Progress that lands after the report is stale by definition: the scan
-	// is over and the list is drawn. It must not overwrite the screen the
-	// user is now reading.
+	// Progress that lands after the report must not overwrite the list.
 	m.mode = modeList
 	before := m.status
 	m.Update(scanProgressMsg{event: model.ScanEvent{Source: model.SourceSSH, State: model.ScanRunning}})
@@ -75,8 +64,7 @@ func TestScanProgressReachesTheModelThroughUpdate(t *testing.T) {
 	}
 }
 
-// Map iteration order would make the line jitter on every redraw, which
-// reads as the screen malfunctioning.
+// Map iteration order would change the line on every redraw.
 func TestScanProgressIsStablyOrdered(t *testing.T) {
 	build := func() string {
 		m := &appModel{mode: modeScanning, scanRunning: map[model.Source]bool{}}
@@ -93,10 +81,8 @@ func TestScanProgressIsStablyOrdered(t *testing.T) {
 	}
 }
 
-// A declined rollback is a question. The engine refuses when
-// the file changed after Hostveil wrote it, the CLI has offered --force
-// since 3.4, and the dashboard's server has accepted it since the token
-// landed, but in the TUI the answer was "Rollback failed" and a dead end.
+// The engine declines a rollback when the file changed after Hostveil wrote it. The
+// TUI has to offer the override, as the CLI does with --force.
 func TestDeclinedRollbackOffersToForce(t *testing.T) {
 	m := &appModel{mode: modeHistory, width: 100, height: 24, selected: map[string]bool{},
 		checkpoints: []model.Checkpoint{{ID: "cp1", Label: "Bind redis to loopback",
@@ -107,8 +93,8 @@ func TestDeclinedRollbackOffersToForce(t *testing.T) {
 		t.Fatalf("mode = %v, want modeForceConfirm; a decline must offer the override", m.mode)
 	}
 
-	// The screen has to say the two things the operator cannot recover
-	// from not knowing: the file changed, and forcing cannot be undone.
+	// The operator has to be told both that the file changed and that forcing
+	// cannot be undone.
 	body := m.View().Content
 	for _, want := range []string{"discarding those changes", "cannot be undone"} {
 		if !strings.Contains(body, want) {
@@ -121,8 +107,6 @@ func TestDeclinedRollbackOffersToForce(t *testing.T) {
 }
 
 // Forcing is destructive and one-way, so only an explicit yes may do it.
-// Anything else cancels: the same rule keyRollbackConfirm follows, and for
-// a stronger reason.
 func TestForceConfirmTakesOnlyAnExplicitYes(t *testing.T) {
 	for _, key := range []string{"n", "esc", "q", "enter", " "} {
 		m := &appModel{mode: modeForceConfirm, selected: map[string]bool{},
@@ -142,12 +126,11 @@ func TestForceConfirmTakesOnlyAnExplicitYes(t *testing.T) {
 	}
 }
 
-// An ordinary failure is still an ordinary failure. Only the engine's
-// declined-because-edited answer opens the override.
+// Only the engine's declined-because-edited answer opens the override.
 func TestOrdinaryRollbackFailureDoesNotOfferToForce(t *testing.T) {
 	m := &appModel{mode: modeHistory, width: 100, height: 24, selected: map[string]bool{},
 		checkpoints: []model.Checkpoint{{ID: "cp1", Reversible: true}}}
-	m.Update(rolledBackMsg{err: plainErr("checkpoint cp1 has no backed-up files to restore")})
+	m.Update(rolledBackMsg{err: errors.New("checkpoint cp1 has no backed-up files to restore")})
 	if m.mode == modeForceConfirm {
 		t.Error("a plain failure offered the destructive override")
 	}
@@ -156,14 +139,7 @@ func TestOrdinaryRollbackFailureDoesNotOfferToForce(t *testing.T) {
 	}
 }
 
-type plainErr string
-
-func (e plainErr) Error() string { return string(e) }
-
-// The score series was put on the engine in #603 so both interfaces could
-// draw it; neither did. This is the TUI half, and it lives on the history
-// screen because it answers the other side of the same question: the
-// checkpoint list says what was changed, the trend says whether it helped.
+// The history screen shows whether the listed fixes helped.
 func TestHistoryScreenShowsTheScoreTrend(t *testing.T) {
 	m := &appModel{mode: modeHistory, width: 100, height: 24, selected: map[string]bool{},
 		checkpoints: []model.Checkpoint{{ID: "cp1", Label: "Bind redis to loopback", Reversible: true}},
@@ -174,14 +150,11 @@ func TestHistoryScreenShowsTheScoreTrend(t *testing.T) {
 		}}
 
 	body := m.View().Content
-	// The glyphs come from model.Sparkline, the same call the dashboard's
-	// /api/trend makes. Two bucketing rules is the shape this repo has
-	// already been bitten by twice.
-	if want := model.Sparkline(m.trend); !strings.Contains(ansiSeq.ReplaceAllString(body, ""), want) {
+	// The dashboard's /api/trend makes the same call, so both draw one shape.
+	if want := model.Sparkline(m.trend); !strings.Contains(plain(body), want) {
 		t.Errorf("the history screen does not draw model.Sparkline(%q):\n%s", want, body)
 	}
-	// The endpoints are what turn a shape into a reading.
-	strip := ansiSeq.ReplaceAllString(body, "")
+	strip := plain(body)
 	for _, want := range []string{"42", "71"} {
 		if !strings.Contains(strip, want) {
 			t.Errorf("the trend line does not carry the score %s:\n%s", want, strip)
@@ -189,9 +162,7 @@ func TestHistoryScreenShowsTheScoreTrend(t *testing.T) {
 	}
 }
 
-// A sparkline of one point is a shape with no information in it, and a
-// first run should not be handed a chart implying a history it does not
-// have.
+// One point shows no trend.
 func TestNoTrendLineForASingleScan(t *testing.T) {
 	for _, trend := range [][]model.ScorePoint{nil, {{Overall: 42, Applicable: true}}} {
 		m := &appModel{mode: modeHistory, width: 100, height: 24, selected: map[string]bool{},
@@ -202,9 +173,8 @@ func TestNoTrendLineForASingleScan(t *testing.T) {
 	}
 }
 
-// The trend is the first thing shed when the terminal is too short: a
-// missing checkpoint cannot be rolled back at all, which is more urgent
-// than a shape. The frame must still be exactly as tall as the terminal.
+// The trend is shed first on a short terminal: a checkpoint that cannot be read is
+// more urgent. The frame stays exactly as tall as the terminal.
 func TestTrendIsSheddableOnAShortTerminal(t *testing.T) {
 	trend := []model.ScorePoint{{Overall: 42, Applicable: true}, {Overall: 71, Applicable: true}}
 	cps := make([]model.Checkpoint, 8)

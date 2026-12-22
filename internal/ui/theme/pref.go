@@ -7,21 +7,16 @@ import (
 	"strings"
 )
 
-// prefFile is the name of the one-line preference file inside Hostveil's
-// state directory. It is a remembered choice: nothing in
-// it changes what Hostveil detects, scores, or does to a host.
+// prefFile is the one-line preference file inside Hostveil's state directory.
 const prefFile = "theme"
 
-// Load returns the theme ID saved in dir, or "" when there is none, it cannot
-// be read, or it names a theme that no longer exists. A stale or corrupt
-// preference must never keep a UI from starting.
+// Load returns the theme ID saved in dir, or "" when there is none, it cannot be
+// read, or it names no known theme. A bad preference must not stop a UI from
+// starting.
 func Load(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	// G304: dir is the state directory cmd/hostveil resolved, and prefFile
-	// is a constant. The variable is the directory, and the
-	// worst a wrong one does is fail to find a one-line preference file.
 	//nolint:gosec // G304: a fixed file name under the state directory
 	b, err := os.ReadFile(filepath.Join(dir, prefFile))
 	if err != nil {
@@ -34,8 +29,7 @@ func Load(dir string) string {
 	return id
 }
 
-// Save records id as the remembered theme. An unknown ID is refused rather
-// than written, so Load never has to reason about how a bad value got there.
+// Save records id as the remembered theme and refuses an unknown one.
 func Save(dir, id string) error {
 	if _, ok := Lookup(id); !ok {
 		return &unknownThemeError{id: id}
@@ -47,12 +41,8 @@ func Save(dir, id string) error {
 }
 
 // Resolve picks the theme to start in: an explicit flag wins, then the
-// environment, then the saved preference, then the default.
-//
-// Only the flag can fail; a user who typed --theme deserves to be told they
-// typed it wrong. An unrecognised environment variable or saved preference
-// falls back silently, because neither was typed just now and neither is
-// worth refusing to start over.
+// environment, then the saved preference, then the default. Only a bad flag is
+// an error.
 func Resolve(flag, env, dir string) (Theme, error) {
 	if flag != "" {
 		t, ok := Lookup(flag)

@@ -15,12 +15,8 @@ func rowFinding(id, service string, r model.RemediationKind) model.Finding {
 		model.WithService(service))
 }
 
-// The list row says which of the four kinds a finding is.
-//
-// It did not, and the only signal was the pick marker: a dot drawn on Auto
-// rows and nothing at all on the other three. So Review, Manual and
-// Unavailable were indistinguishable from each other in the list, and the
-// operator had to open a finding to learn whether there was anything to press.
+// The list row says which kind a finding is, so an operator can see without opening
+// it whether there is a key to press.
 func TestTheListRowNamesTheRemediationKind(t *testing.T) {
 	m := &appModel{width: 120, selected: map[string]bool{}}
 	for _, tc := range []struct {
@@ -44,13 +40,7 @@ func TestTheListRowNamesTheRemediationKind(t *testing.T) {
 	}
 }
 
-// The cursor row keeps the service name.
-//
-// It used to lose it. findingRow had two branches that each laid the row out
-// themselves, and the cursor branch simply did not append the suffix, so
-// moving onto a row erased the one column saying which container it was about,
-// on the row the operator was by definition looking at. The two branches now
-// share the layout and differ only in styling.
+// The cursor row keeps the service name, which says which container it is about.
 func TestTheCursorRowStillNamesItsService(t *testing.T) {
 	m := &appModel{width: 120, selected: map[string]bool{}}
 	f := rowFinding("compose.ds018", "jellyfin/jellyfin", model.RemediationReview)
@@ -64,21 +54,9 @@ func TestTheCursorRowStillNamesItsService(t *testing.T) {
 	}
 }
 
-// No row overruns the column it was budgeted into, whatever the service name
-// happens to be.
-//
-// The cursor row is padded to the full width (the selection bar
-// has to span the column) so the two are not the same length, and the
-// invariant is the ceiling. The ceiling is the one that matters: a row wider than its column
-// pushes every column right of it off the screen, and the service name is
-// host-supplied so it has no safe upper bound.
-// Measured with lipgloss.Width.
-//
-// A rune count used as a column budget is the exact fault this test exists to
-// catch, and it was how this test measured: under RUNEWIDTH_EASTASIAN the
-// row's ▌ and ░ are two columns each, so a correct row counted 99 runes for a
-// 100-column budget and the test reported the selection bar stopping short.
-// It was measuring the wrong thing and reporting the product as broken for it.
+// A row wider than its column pushes every column right of it off the screen, and
+// the service name is host-supplied, so it has no upper bound. The cursor row is
+// padded to the full width. Measured in columns with lipgloss.Width.
 func TestNoRowOverrunsItsColumn(t *testing.T) {
 	m := &appModel{width: 120, selected: map[string]bool{}}
 	const w = 100
@@ -99,16 +77,8 @@ func TestNoRowOverrunsItsColumn(t *testing.T) {
 	}
 }
 
-// TestTheTrendLineFitsTheTerminal.
-//
-// The sparkline is one glyph per saved scan and the budget is computed in
-// scans, which is only the same thing while a glyph is one column. Every bar
-// in the ramp is East Asian Ambiguous, so on a terminal that draws that class
-// wide the whole line was twice the space allowed for it: the same defect the
-// meters had, on the screen that carries the history.
-//
-// Measured with lipgloss.Width in whichever mode the test runs in, so it is a
-// real assertion under RUNEWIDTH_EASTASIAN.
+// The sparkline has one glyph per saved scan and each can be two columns wide, so
+// its budget has to be counted in columns.
 func TestTheTrendLineFitsTheTerminal(t *testing.T) {
 	var trend []model.ScorePoint
 	for i := range 200 {

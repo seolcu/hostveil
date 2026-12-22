@@ -5,11 +5,9 @@ import (
 	"strings"
 )
 
-// markdown renders d as GitHub-flavored Markdown: a header, then one section
-// per Section, findings grouped severity-first with their evidence as a
-// table. Paragraphs are written unwrapped: Markdown renderers reflow their
-// own text, and a hard wrap here would fight that.
-func markdown(d Doc) ([]byte, error) {
+// markdown renders d as GitHub-flavored Markdown. Paragraphs are not hard
+// wrapped, because Markdown renderers reflow them.
+func markdown(d Doc) string {
 	var b strings.Builder
 
 	fmt.Fprintf(&b, "# %s\n\n", d.Title)
@@ -28,7 +26,7 @@ func markdown(d Doc) ([]byte, error) {
 		"every explanation above comes directly from the finding Hostveil detected.*\n",
 		d.Version, d.Generated.Format("2006-01-02 15:04 MST"))
 
-	return []byte(b.String()), nil
+	return b.String()
 }
 
 func writeMDSection(b *strings.Builder, sec Section) {

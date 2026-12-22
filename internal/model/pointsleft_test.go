@@ -2,25 +2,16 @@ package model
 
 import "testing"
 
-func leftFinding(id string, sev Severity, src Source, rem RemediationKind) Finding {
-	f := NewFinding(id, "t", sev, src, rem)
-	f.Remediation = rem
-	return f
-}
-
-// The two parts after the fixes account for every point between AfterFixes
-// and 100, each counted once, and each names how many findings hold it.
+// Every point between AfterFixes and 100 is counted once.
 func TestPointsLeftAddsUpToTheGap(t *testing.T) {
-	// High: the overall is a weighted geometric mean, so what a finding
-	// holds is a share of the score it multiplies, and one Medium beside
-	// three Highs is under a point.
-	pending := leftFinding("compose.ds018", SeverityHigh, SourceCompose, RemediationAuto)
+	// High, because one Medium beside three Highs is worth under a point.
+	pending := NewFinding("compose.ds018", "t", SeverityHigh, SourceCompose, RemediationAuto)
 	pending.Fixed, pending.Pending = true, true
 	findings := []Finding{
-		leftFinding("ssh.rootlogin", SeverityHigh, SourceSSH, RemediationReview),
-		leftFinding("accounts.uid0", SeverityHigh, SourceAccounts, RemediationManual),
-		leftFinding("dockerd.group-members", SeverityMedium, SourceDockerd, RemediationManual),
-		leftFinding("cve.unpatched-image", SeverityHigh, SourceCVE, RemediationUnavailable),
+		NewFinding("ssh.rootlogin", "t", SeverityHigh, SourceSSH, RemediationReview),
+		NewFinding("accounts.uid0", "t", SeverityHigh, SourceAccounts, RemediationManual),
+		NewFinding("dockerd.group-members", "t", SeverityMedium, SourceDockerd, RemediationManual),
+		NewFinding("cve.unpatched-image", "t", SeverityHigh, SourceCVE, RemediationUnavailable),
 		pending,
 	}
 	b := ScoreReport(findings, nil)
@@ -44,13 +35,12 @@ func TestPointsLeftAddsUpToTheGap(t *testing.T) {
 	}
 }
 
-// A clean host and a host with nothing scanned have nothing left to explain.
 func TestPointsLeftIsEmptyWithNothingToExplain(t *testing.T) {
 	if l := ScoreReport(nil, nil).Left; l.Any() {
 		t.Errorf("a clean host has points left: %+v", l)
 	}
 	states := map[Source]ScanState{SourceSSH: ScanSkipped}
-	f := leftFinding("accounts.uid0", SeverityHigh, SourceAccounts, RemediationManual)
+	f := NewFinding("accounts.uid0", "t", SeverityHigh, SourceAccounts, RemediationManual)
 	if l := ScoreReport([]Finding{f}, states).Left; l.Any() {
 		t.Errorf("an inapplicable score has points left: %+v", l)
 	}

@@ -35,8 +35,6 @@ func TestSaveRefusesUnknown(t *testing.T) {
 	}
 }
 
-// A missing, unreadable, or stale preference must read as "no preference"
-// so a UI never has to handle an error before it can draw anything.
 func TestLoadTolerant(t *testing.T) {
 	dir := t.TempDir()
 	if got := Load(dir); got != "" {
@@ -53,8 +51,7 @@ func TestLoadTolerant(t *testing.T) {
 	}
 }
 
-// Trailing whitespace is what an operator's editor leaves behind. It must not
-// turn a valid preference into an unknown one.
+// An operator's editor leaves trailing whitespace behind.
 func TestLoadTrimsWhitespace(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, prefFile), []byte("  gruvbox \n\n"), 0o600); err != nil {
@@ -97,8 +94,6 @@ func TestResolvePrecedence(t *testing.T) {
 	}
 }
 
-// The error for a mistyped --theme has to say what the user could have typed
-// instead; a bare "unknown theme" leaves them guessing at five names.
 func TestUnknownThemeErrorListsIDs(t *testing.T) {
 	_, err := Resolve("bogus", "", "")
 	if err == nil {

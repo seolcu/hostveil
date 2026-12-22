@@ -38,40 +38,23 @@ func sampleReport() model.Report {
 	}
 }
 
-// key builds a KeyPressMsg for a single rune or named key.
+// send drives one message through Update and drops the command.
 func send(m tea.Model, msg tea.Msg) tea.Model {
 	next, _ := m.Update(msg)
 	return next
 }
 
-// applyMsg drives the tea.Cmd a single-fix or batch apply issues and returns
-// the message the apply itself produced.
-//
-// y and a now batch that command together with a ticker (see
-// keyPreview/startBatch) so the screen can show a ticking elapsed clock
-// while the apply is in flight, so cmd() answers with a tea.BatchMsg rather
-// than the appliedMsg/batchAppliedMsg Update branches on. The apply
-// command is always first in that batch; the ticker is never run here: its
-// function blocks for a real wall-clock second, and these tests only want
-// to know what the apply did.
+// applyMsg runs the command a fix or batch apply issues and returns its message.
+// That command is batched ahead of the elapsed ticker, which is never run here
+// because it blocks for a real second.
 func applyMsg(cmd tea.Cmd) tea.Msg {
 	batch := cmd().(tea.BatchMsg)
 	return batch[0]()
 }
 
-// siteFrame renders the one frame the website publishes.
-//
-// It is a function because the pinning test
-// in siteframe_test.go has to render the identical thing: a screenshot
-// reviewed against one frame and regenerated from another is not pinned at
-// all.
-//
-// 150x31 and the three-pane console arrangement, because that is what the
-// page has room for and what a terminal wide enough to use Hostveil
-// shows. The fixture is a mixed host
-// (a degraded domain, a skipped one, findings at all three levels, and a
-// couple marked for a batch fix) so the picture carries the claims the page
-// makes beside it instead of just looking alarming.
+// siteFrame renders the one frame the website publishes, for both the dump and the
+// test that pins it. The fixture has a degraded domain, a skipped one, findings at
+// all three levels, and marked rows.
 func siteFrame(t *testing.T) string {
 	t.Helper()
 	rep := uitest.PublishedReport()
@@ -80,10 +63,7 @@ func siteFrame(t *testing.T) string {
 	m = send(m, tea.WindowSizeMsg{Width: 150, Height: 31})
 	m = send(m, scannedMsg{report: rep})
 
-	// Mark a couple of auto-fixable findings. The frame is a documentation
-	// screenshot, and multi-select is one of the things the caption claims;
-	// an empty gutter shows the reader a feature that looks like it is not
-	// there.
+	// Mark a couple of findings, because the caption claims multi-select.
 	am := m.(*appModel)
 	for _, f := range am.active {
 		if f.Remediation == model.RemediationAuto && len(am.selected) < 3 {
@@ -93,15 +73,9 @@ func siteFrame(t *testing.T) string {
 	return am.View().Content
 }
 
-// TestSnapshotDump writes rendered TUI frames to HOSTVEIL_SNAPSHOT when it is
-// set, and is a no-op in normal test runs. It is how the frames in the
-// documentation are produced, and how a layout change is reviewed without a
-// terminal in front of you.
-//
-// A file path gets the one frame the website uses (site/assets/tui.png, at
-// its published 96x34); a directory gets every mode, one .ans per screen, for
-// eyeballing a change across the whole interface. There is one
-// hook: a second dumper drifts out of step with the first.
+// TestSnapshotDump writes rendered TUI frames to HOSTVEIL_SNAPSHOT when it is set,
+// and is a no-op otherwise. A file path gets the frame site/assets/tui.png is made
+// from; a directory gets every mode, one .ans per screen.
 func TestSnapshotDump(t *testing.T) {
 	path := os.Getenv("HOSTVEIL_SNAPSHOT")
 	if path == "" {
@@ -116,10 +90,8 @@ func TestSnapshotDump(t *testing.T) {
 	}
 }
 
-// The detail view's `e` key asks for an advisory AI explanation. With no
-// provider the engine answers through AIError, which must render as a note
-// in the detail pane, and a slow answer for a finding the user already
-// left must be dropped.
+// With no provider the engine answers through AIError, which renders as a note. A
+// late answer for a finding the user has left is dropped.
 func TestDetailAIExplanation(t *testing.T) {
 	m := tea.Model(&appModel{mode: modeList, selected: map[string]bool{}, aiOK: true,
 		engine: core.New(core.Config{Registry: check.NewRegistry()})})
@@ -150,7 +122,6 @@ func TestDetailAIExplanation(t *testing.T) {
 		t.Error("the AI note is not rendered in the detail pane")
 	}
 
-	// Leave the detail view; a late answer must be dropped.
 	m = send(m, tea.KeyPressMsg(tea.Key{Text: "esc", Code: tea.KeyEscape}))
 	m = send(m, explainedMsg{key: key, exp: model.Explanation{AI: "late answer"}})
 	if am := m.(*appModel); am.aiText != "" {
@@ -158,13 +129,10 @@ func TestDetailAIExplanation(t *testing.T) {
 	}
 }
 
-// TestListScrolls verifies the list viewport follows the cursor when there
-// are more findings than fit on screen.
+// The list viewport follows the cursor.
 func TestListScrolls(t *testing.T) {
-	// One real finding across twenty services, which is what a compose host
-	// with twenty services looks like, and it keeps the fixture from
-	// naming twenty findings Hostveil cannot report. The rows are told apart
-	// by service, so the scroll assertions below read those.
+	// One real finding across twenty services; the assertions below tell the rows
+	// apart by service.
 	var fs []model.Finding
 	for i := 0; i < 20; i++ {
 		fs = append(fs, model.NewFinding("compose.ds006",
@@ -228,14 +196,11 @@ func TestFilterNarrowsList(t *testing.T) {
 	}
 }
 
-// TestMultiSelectBatchApply marks two auto-fixable findings and applies them
-// as a batch through a real engine, confirming both files are edited.
-func TestMultiSelectBatchApply(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "docker-compose.yml")
-	yaml := "services:\n" +
-		"  cache:\n    image: redis\n    ports:\n      - \"6379:6379\"\n" +
-		"  store:\n    image: redis\n    ports:\n      - \"6380:6380\"\n"
+// scannedComposeHost is the list screen after a real engine has scanned a host with
+// one compose project, whose file is at the returned path.
+func scannedComposeHost(t *testing.T, yaml string) (tea.Model, string) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "docker-compose.yml")
 	if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -250,8 +215,15 @@ func TestMultiSelectBatchApply(t *testing.T) {
 	m := tea.Model(&appModel{engine: engine, mode: modeList, selected: map[string]bool{}})
 	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 40})
 	m = send(m, scannedMsg{report: rep})
+	return m, path
+}
 
-	// Mark every auto-fixable exposed-datastore finding.
+// Two marked findings are applied as a batch through a real engine.
+func TestMultiSelectBatchApply(t *testing.T) {
+	m, path := scannedComposeHost(t, "services:\n"+
+		"  cache:\n    image: redis\n    ports:\n      - \"6379:6379\"\n"+
+		"  store:\n    image: redis\n    ports:\n      - \"6380:6380\"\n")
+
 	am := m.(*appModel)
 	marked := 0
 	for _, f := range am.active {
@@ -264,7 +236,7 @@ func TestMultiSelectBatchApply(t *testing.T) {
 		t.Fatalf("expected 2 exposed datastores to mark, got %d", marked)
 	}
 
-	// a asks first; y → batch command; run it and feed the result back.
+	// a asks first; y runs the batch.
 	m = send(m, tea.KeyPressMsg(tea.Key{Text: "a"}))
 	if am := m.(*appModel); am.confirmBatch == nil || !strings.Contains(am.status, "Apply 2 safe fixes?") {
 		t.Fatalf("a should ask before applying, status %q", am.status)
@@ -282,11 +254,8 @@ func TestMultiSelectBatchApply(t *testing.T) {
 	if !strings.Contains(string(data), "127.0.0.1:6379:6379") || !strings.Contains(string(data), "127.0.0.1:6380:6380") {
 		t.Errorf("both datastores should be bound to loopback:\n%s", data)
 	}
-	// They stay on the list, marked pending. A compose file is not what the
-	// running container reads, so the port is still published until the stack
-	// is recreated and the score still charges it, and a row that vanished
-	// while the number stayed put would leave the operator with a score they
-	// cannot trace to anything.
+	// They stay on the list, marked pending: the running container still has the
+	// old configuration, and the score still charges it.
 	var pending int
 	for _, f := range am.active {
 		if f.ID == "compose.ds018" {
@@ -305,7 +274,6 @@ func TestMultiSelectBatchApply(t *testing.T) {
 	}
 }
 
-// TestSpaceTogglesOnlyAuto verifies space marks auto rows and ignores others.
 func TestSpaceTogglesOnlyAuto(t *testing.T) {
 	m := tea.Model(&appModel{mode: modeList, selected: map[string]bool{}})
 	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 40})
@@ -374,27 +342,9 @@ func TestManualFindingCannotBeFixed(t *testing.T) {
 	}
 }
 
-// TestFixFlowThroughEngine drives preview→apply against a real engine and
-// fixture file, confirming the TUI's thin path reaches the engine.
+// Preview then apply against a real engine and fixture file.
 func TestFixFlowThroughEngine(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "docker-compose.yml")
-	if err := os.WriteFile(path, []byte("services:\n  cache:\n    image: redis\n    ports:\n      - \"6379:6379\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	// A real engine + fake runner, so engine.Scan populates the authoritative
-	// current report the TUI refreshes from after a fix.
-	engine := core.New(core.Config{
-		Registry: check.NewRegistry(composecheck.New()),
-		Fixes:    fix.Default(),
-		Store:    history.NewStore(t.TempDir()),
-		Runner:   checktest.ComposeProjects(map[string]string{"demo": path}),
-	})
-	rep := engine.Scan(context.Background(), nil)
-
-	m := tea.Model(&appModel{engine: engine, mode: modeList})
-	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 40})
-	m = send(m, scannedMsg{report: rep})
+	m, path := scannedComposeHost(t, "services:\n  cache:\n    image: redis\n    ports:\n      - \"6379:6379\"\n")
 	// Put the cursor on the exposed-datastore finding.
 	for i, f := range m.(*appModel).active {
 		if f.ID == "compose.ds018" {
@@ -402,7 +352,6 @@ func TestFixFlowThroughEngine(t *testing.T) {
 		}
 	}
 
-	// Preview then apply, executing the returned commands synchronously.
 	_, cmd := m.Update(tea.KeyPressMsg(tea.Key{Text: "f"}))
 	if cmd == nil {
 		t.Fatal("f should issue a preview command")
@@ -425,9 +374,8 @@ func TestFixFlowThroughEngine(t *testing.T) {
 	if !strings.Contains(string(data), "127.0.0.1:6379:6379") {
 		t.Errorf("fix not applied to file:\n%s", data)
 	}
-	// The engine marked ds018 fixed and pending (the file is correct and the
-	// container still runs the old configuration) so it stays on the
-	// refreshed list while the score keeps charging it.
+	// The container still runs the old configuration, so the fixed finding stays
+	// on the list as pending and the score keeps charging it.
 	var found bool
 	for _, f := range am.active {
 		if f.ID == "compose.ds018" {
@@ -443,34 +391,17 @@ func TestFixFlowThroughEngine(t *testing.T) {
 	}
 }
 
-// TestRollbackFlowThroughEngine is the TUI half of "reversible anywhere":
-// apply a fix, open the history screen with h, roll it back, and confirm
-// the file is restored and the finding is back in the active list.
+// A fix applied in the TUI can be undone there: the file is restored and the
+// finding is back in the list.
 func TestRollbackFlowThroughEngine(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "docker-compose.yml")
 	orig := "services:\n  cache:\n    image: redis\n    ports:\n      - \"6379:6379\"\n"
-	if err := os.WriteFile(path, []byte(orig), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	engine := core.New(core.Config{
-		Registry: check.NewRegistry(composecheck.New()),
-		Fixes:    fix.Default(),
-		Store:    history.NewStore(t.TempDir()),
-		Runner:   checktest.ComposeProjects(map[string]string{"demo": path}),
-	})
-	rep := engine.Scan(context.Background(), nil)
-
-	m := tea.Model(&appModel{engine: engine, mode: modeList, selected: map[string]bool{}})
-	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 40})
-	m = send(m, scannedMsg{report: rep})
+	m, path := scannedComposeHost(t, orig)
 	for i, f := range m.(*appModel).active {
 		if f.ID == "compose.ds018" {
 			m.(*appModel).cursor = i
 		}
 	}
 
-	// Apply the fix.
 	_, cmd := m.Update(tea.KeyPressMsg(tea.Key{Text: "f"}))
 	m = send(m, cmd())
 	_, cmd = m.Update(tea.KeyPressMsg(tea.Key{Text: "y"}))
@@ -478,13 +409,10 @@ func TestRollbackFlowThroughEngine(t *testing.T) {
 	if data, _ := os.ReadFile(path); string(data) == orig {
 		t.Fatal("fix was not applied")
 	}
-	// The message should point at the history screen. A bare ID could only be
-	// used by quitting to the CLI.
 	if !strings.Contains(m.(*appModel).status, "h to undo") {
 		t.Errorf("apply status should point at the history screen, got %q", m.(*appModel).status)
 	}
 
-	// Dismiss the message, then open history with h.
 	m = send(m, tea.KeyPressMsg(tea.Key{Text: " "}))
 	_, cmd = m.Update(tea.KeyPressMsg(tea.Key{Text: "h"}))
 	if cmd == nil {
@@ -520,8 +448,7 @@ func TestRollbackFlowThroughEngine(t *testing.T) {
 	if data, _ := os.ReadFile(path); string(data) != orig {
 		t.Errorf("rollback did not restore the original bytes:\nwant:\n%s\ngot:\n%s", orig, data)
 	}
-	// The finding is back, so the TUI stops claiming a fix
-	// that has been undone.
+	// The finding is back.
 	var back bool
 	for _, f := range am.active {
 		if f.ID == "compose.ds018" {
@@ -533,7 +460,7 @@ func TestRollbackFlowThroughEngine(t *testing.T) {
 	}
 }
 
-// TestHistoryWithNoCheckpoints keeps h from opening an empty screen.
+// h does not open an empty screen.
 func TestHistoryWithNoCheckpoints(t *testing.T) {
 	engine := core.New(core.Config{Fixes: fix.Default(), Store: history.NewStore(t.TempDir())})
 	m := tea.Model(&appModel{engine: engine, mode: modeList, selected: map[string]bool{}})
@@ -554,8 +481,7 @@ func TestHistoryWithNoCheckpoints(t *testing.T) {
 	}
 }
 
-// TestNonReversibleCheckpointOffersNoRollback: exec fixes back up no files,
-// so the TUI must explain that there is nothing to roll back.
+// Exec fixes back up no files, so the TUI must say there is nothing to roll back.
 func TestNonReversibleCheckpointOffersNoRollback(t *testing.T) {
 	m := &appModel{
 		mode:   modeHistory,
@@ -576,9 +502,7 @@ func TestNonReversibleCheckpointOffersNoRollback(t *testing.T) {
 	}
 }
 
-// TestDeltaLineRendersOnlyWhenSomethingMoved: the engine computes a delta
-// on every scan, but a first scan has nothing to compare against, and a
-// scan that changed nothing should not add a line saying so.
+// A first scan has nothing to compare against, and an unchanged scan adds no line.
 func TestDeltaLineRendersOnlyWhenSomethingMoved(t *testing.T) {
 	m := &appModel{engine: nil, mode: modeList}
 	m = send(m, tea.WindowSizeMsg{Width: 100, Height: 40}).(*appModel)

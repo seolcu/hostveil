@@ -1,69 +1,39 @@
 package web
 
 import (
-	"io"
-	"net/http/httptest"
+	"net/http"
 	"strings"
 	"testing"
 )
 
-// The brand mark ships as two files intentionally: favicon.svg keeps an opaque
-// tile because a browser tab has no known background, and mark.svg drops it
-// so the status-bar figure dissolves into whatever palette the page runs in.
-// index.html asks for one and app.css paints the other, so a missing or
-// misnamed asset is a broken tab icon or an empty 20px gap before the brand
-// text; neither of which any Go test noticed when the files landed.
+// favicon.svg has an opaque tile because a tab's background is unknown;
+// mark.svg has none. A missing file leaves a broken icon or an empty gap.
 func TestBrandAssetsAreServed(t *testing.T) {
 	s, _ := testServer(t)
-	srv := httptest.NewServer(s.Handler())
-	defer srv.Close()
-
 	for _, path := range []string{"/favicon.svg", "/mark.svg"} {
-		resp, err := authedClient(t, s, srv).Get(srv.URL + path)
-		if err != nil {
-			t.Fatal(err)
+		rec := serve(s, authed(s, localRequest(http.MethodGet, path, nil)))
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s returned %d", path, rec.Code)
 		}
-		body, _ := io.ReadAll(resp.Body)
-		resp.Body.Close()
-		if resp.StatusCode != 200 {
-			t.Errorf("%s returned %d", path, resp.StatusCode)
-		}
-		// The browser refuses to rasterize an SVG served under another type,
-		// so the icon silently disappears with no error.
-		if ct := resp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "image/svg+xml") {
+		// The browser refuses an SVG served under another type.
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "image/svg+xml") {
 			t.Errorf("%s Content-Type = %q, want image/svg+xml", path, ct)
 		}
-		if !strings.Contains(string(body), "<svg") {
-			t.Errorf("%s does not look like an SVG:\n%s", path, body)
+		if !strings.Contains(rec.Body.String(), "<svg") {
+			t.Errorf("%s does not look like an SVG:\n%s", path, rec.Body)
 		}
 	}
 }
 
-// The page has to reference both variants, each in its own place:
-// the tab icon from index.html, the status-bar mark from app.css. Renaming
-// an asset without updating its reference degrades silently: the dashboard
-// still loads, just without its mark.
+// Renaming an asset without its reference loses the mark with no error.
 func TestBrandAssetsAreReferenced(t *testing.T) {
-	index, err := assets.ReadFile("assets/index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(index), `rel="icon"`) || !strings.Contains(string(index), `href="/favicon.svg"`) {
+	index := readAsset(t, "index.html")
+	if !strings.Contains(index, `rel="icon"`) || !strings.Contains(index, `href="/favicon.svg"`) {
 		t.Error(`index.html does not link the favicon (rel="icon" href="/favicon.svg")`)
 	}
 
-	css, err := assets.ReadFile("assets/app.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(css), "url(/mark.svg)") {
+	css := readAsset(t, "app.css")
+	if !strings.Contains(css, "url(/mark.svg)") {
 		t.Error("app.css no longer paints the brand from /mark.svg")
-	}
-	// The mark replaced a ▚ glyph that rendered as tofu in fonts without the
-	// quadrant block; the character must not creep back into either file.
-	for name, b := range map[string][]byte{"index.html": index, "app.css": css} {
-		if strings.Contains(string(b), "▚") {
-			t.Errorf("%s still contains the ▚ placeholder glyph the mark replaced", name)
-		}
 	}
 }

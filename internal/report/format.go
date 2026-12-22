@@ -1,20 +1,12 @@
-// Package report renders a completed model.Report into a file an operator
-// can read or hand to a colleague, or that another program can ingest.
-//
-// It depends only on internal/model (and, for JSON/SARIF, internal/clirender,
-// which itself depends only on internal/model, so there is no cycle) and
-// must never import internal/fix, internal/history, internal/check, or
-// internal/compose: those are UI-forbidden packages, and this package is
-// reached from internal/core on behalf of every UI.
+// Package report renders a completed model.Report into a file an operator can
+// read or another program can ingest. Every UI reaches it through internal/core,
+// so it must never import internal/fix, internal/history, internal/check or
+// internal/compose.
 package report
 
-// Format describes one export format: its stable ID (used in flags, query
-// parameters, and file extensions), its human label, and the MIME type a
-// consumer should be told it is receiving.
-//
-// This is the one table every caller resolves a format against (the CLI's
-// --format flag, the TUI's picker, and the web dashboard's route) so a
-// new format only ever needs one new row here.
+// Format is one export format: its ID (used in flags, query parameters and file
+// extensions), label, and MIME type. The CLI, the TUI and the dashboard all
+// resolve formats against this one table.
 type Format struct {
 	ID          string
 	Label       string
@@ -35,8 +27,7 @@ func All() []Format {
 	return out
 }
 
-// Parse resolves a format ID (e.g. "markdown"), reporting false if it names
-// none of the formats above.
+// Parse resolves a format ID such as "markdown".
 func Parse(id string) (Format, bool) {
 	for _, f := range formats {
 		if f.ID == id {

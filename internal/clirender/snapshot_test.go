@@ -9,18 +9,9 @@ import (
 	"github.com/seolcu/hostveil/internal/ui/uitest"
 )
 
-// TestSnapshotDump writes the CLI's rendering of the published fixture into
-// HOSTVEIL_SNAPSHOT, and is a no-op in normal test runs.
-//
-// It is the third leg of a hook the other two surfaces already had (the TUI's
-// TestSnapshotDump and the dashboard's TestScreenshotServe) and it exists for
-// the reason those do: a picture of the interface should come from a host that
-// is written down. The CLI was the surface without one, so the only way to capture it
-// was to run a real scan, which means the capture carries a real host's
-// findings and cannot be reproduced by the next person to change the output.
-//
-// It renders the same uitest.PublishedReport the other two draw, so all three
-// pictures are of one host.
+// TestSnapshotDump writes the CLI's rendering of uitest.PublishedReport into
+// HOSTVEIL_SNAPSHOT, and is skipped otherwise. The TUI and the dashboard draw
+// the same host.
 //
 //	HOSTVEIL_SNAPSHOT=/tmp/cli go test ./internal/clirender -run TestSnapshotDump
 func TestSnapshotDump(t *testing.T) {
@@ -30,9 +21,7 @@ func TestSnapshotDump(t *testing.T) {
 	}
 	rep := uitest.PublishedReport()
 
-	// Colour on and off, plain and Nerd glyphs, terse and verbose: the four
-	// shapes the CLI prints. --json is not here: it has
-	// its own tests and a screenshot of it says nothing a `jq` output would not.
+	// Color on and off, plain and Nerd glyphs, terse and verbose.
 	for _, c := range []struct {
 		name string
 		opts Options

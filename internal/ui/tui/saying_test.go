@@ -8,17 +8,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The three summaries draw their tick from the glyph table.
-//
-// They were package-level functions, so they could not reach the set the model
-// holds and each wrote a literal "✓". With --glyphs nerd every other tick on
-// the screen was a patched glyph and these three were not: one interface
-// drawing two alphabets, which is the drift internal/glyph exists to make
-// impossible.
-//
-// The assertion is that the plain and Nerd renderings differ. Neither
-// is pinned to a particular character: naming the codepoint here would make this test
-// agree with the table by copying it.
+// The three summaries draw their tick from the glyph table, so the plain and Nerd
+// renderings differ.
 func TestEverySummaryDrawsItsTickFromTheGlyphTable(t *testing.T) {
 	outcome := model.FixOutcome{Success: true, CheckpointID: "cp1", RestartHint: "redis"}
 	rollback := model.RollbackOutcome{RestoredFiles: []string{"/etc/ssh/sshd_config"}}
@@ -43,16 +34,9 @@ func TestEverySummaryDrawsItsTickFromTheGlyphTable(t *testing.T) {
 	}
 }
 
-// A summary is several facts, and the message screen keeps them apart.
-//
-// They used to be concatenated into one sentence, which the screen then
-// word-wrapped: what happened, what it cost, how to undo it and what to
-// restart ran together, and the break landed wherever the column happened to
-// fall; "You may need to / restart 'redis'."
-//
-// textwidth.Wrap builds from strings.Fields, which treats a newline as a
-// space, so a renderer that wrapped the whole status at once would silently
-// undo this. That is the regression this pins.
+// A summary is several facts on separate lines, and the message screen keeps them
+// apart. textwidth.Wrap treats a newline as a space, so wrapping the whole status
+// at once would join them.
 func TestTheMessageScreenKeepsTheFactsApart(t *testing.T) {
 	m := &appModel{mode: modeMessage, width: 96, height: 34, selected: map[string]bool{}}
 	m.status = m.applySummary(model.FixOutcome{
@@ -60,8 +44,7 @@ func TestTheMessageScreenKeepsTheFactsApart(t *testing.T) {
 		NewScore: model.ScoreBreakdown{Overall: 61, Applicable: true},
 	})
 
-	// From the message's own first line, so the header and the footer (which
-	// belong to the frame) do not count as facts.
+	// From the message's own first line, which skips the header.
 	var found []string
 	for _, line := range strings.Split(plain(m.View().Content), "\n") {
 		s := strings.TrimSpace(line)
@@ -86,16 +69,8 @@ func TestTheMessageScreenKeepsTheFactsApart(t *testing.T) {
 	}
 }
 
-// The screen an operator reads immediately before pressing y.
-//
-// It showed the diff and the fix's label and nothing else. It left out the
-// finding it repairs, whether Hostveil considers the fix safe to apply
-// unattended, the file it edits and whether it can be undone. The rollback
-// confirmation, which asks a strictly smaller question, said all of that.
-//
-// The reversibility line matters most in pairs: an exec action already carries
-// a warning saying there is no checkpoint, so saying only the alarming half
-// left the operator to infer the safe half from its absence.
+// The screen an operator reads before pressing y names the finding, its kind, the
+// file it edits and whether it can be undone.
 func TestThePreviewSaysWhatItIsBeforeItAsks(t *testing.T) {
 	m := &appModel{mode: modePreview, width: 96, height: 34, selected: map[string]bool{}}
 	m.preview = model.FixPreview{
@@ -118,9 +93,7 @@ func TestThePreviewSaysWhatItIsBeforeItAsks(t *testing.T) {
 	}
 }
 
-// An exec action must not claim a backup it does not take. Commands are not
-// file-backed, so there is nothing to restore and the warning says so: the
-// reassurance belongs to the edit case only.
+// A command is not file-backed, so its preview must not claim a backup.
 func TestThePreviewPromisesNoBackupForACommand(t *testing.T) {
 	m := &appModel{mode: modePreview, width: 96, height: 34, selected: map[string]bool{}}
 	m.preview = model.FixPreview{
@@ -138,8 +111,7 @@ func TestThePreviewPromisesNoBackupForACommand(t *testing.T) {
 	}
 }
 
-// An irreversible edit writes a file and still cannot be undone, so the edit
-// case's reassurance must not appear for it.
+// An irreversible edit writes a file and still cannot be undone.
 func TestThePreviewPromisesNoUndoForAnIrreversibleEdit(t *testing.T) {
 	m := &appModel{mode: modePreview, width: 96, height: 34, selected: map[string]bool{}}
 	m.preview = model.FixPreview{

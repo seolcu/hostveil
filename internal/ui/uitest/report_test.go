@@ -6,18 +6,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// Every domain has to be accounted for in the host the website's screenshots
-// show, and a domain that did not run has to say why.
-//
-// This is the test that was missing when SourceDockerd fell out of the
-// fixture. A Source absent from the states map reads as the zero-value
-// ScanPending, so the axis renders N/A, and with no matching DomainResult
-// there is no reason beside it. Both published pictures carried a domain in
-// that state, which is the "I could not look, and I will not say
-// why" the rail was built to prevent.
-//
-// Walking AllSources is what makes a new
-// domain loud instead of silent.
+// A domain missing from the fixture would show as N/A with no reason in both
+// published screenshots.
 func TestPublishedReportAccountsForEveryDomain(t *testing.T) {
 	rep := PublishedReport()
 
@@ -50,10 +40,8 @@ func TestPublishedReportAccountsForEveryDomain(t *testing.T) {
 	}
 }
 
-// A domain the fixture marks as not-done must still be one Hostveil has. An
-// exception left behind after a domain is renamed would sit in the map doing
-// nothing, and the screenshots would silently lose the notice it was there to
-// produce.
+// An exception left behind after a domain is renamed would do nothing, and its
+// notice would vanish from the screenshots.
 func TestPublishedReportHasNoDomainsHostveilDoesNotHave(t *testing.T) {
 	known := map[model.Source]bool{}
 	for _, src := range model.AllSources() {
