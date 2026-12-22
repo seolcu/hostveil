@@ -533,3 +533,36 @@ func TestUnreadableIncludeDirIsCoverageGap(t *testing.T) {
 		t.Fatalf("unreadable Include directory must produce PartialError, got %v", err)
 	}
 }
+
+// sshd reads `yes # temp` as yes. A `#` inside an argument or in quotes is not a
+// comment.
+func TestTrailingCommentIsNotPartOfTheValue(t *testing.T) {
+	cfg := parseConfig([]byte("PermitRootLogin yes # temp\nMaxAuthTries 3 #x\nBanner \"/etc/a # b\"\nVersionAddendum a#b\nAllowUsers # nobody\n"))
+	for key, want := range map[string]string{"permitrootlogin": "yes", "maxauthtries": "3", "banner": "/etc/a # b", "versionaddendum": "a#b"} {
+		if got := cfg.values[key]; got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	if v, ok := cfg.values["allowusers"]; ok {
+		t.Errorf("a directive with only a comment was read as %q", v)
+	}
+	if _, ok := idsOf(auditConfig(cfg, "x"))["ssh.rootlogin"]; !ok {
+		t.Error("PermitRootLogin yes with a comment behind it was not flagged")
+	}
+}
+
+func TestIncludeWithATrailingComment(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"sshd_config": "Include a.conf # b.conf\n",
+		"a.conf":      "MaxAuthTries 9\n",
+		"b.conf":      "PermitRootLogin yes\n",
+	})
+	cfg, _, err := parseConfigFile(filepath.Join(dir, "sshd_config"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.values["maxauthtries"] != "9" || cfg.values["permitrootlogin"] != "" {
+		t.Errorf("values = %v, want a.conf read and b.conf left alone", cfg.values)
+	}
+}

@@ -313,13 +313,15 @@ func splitDirective(line string) (key, val string, ok bool) {
 	return key, strings.Join(args, " "), true
 }
 
+// splitSSHArgs splits a directive's arguments. sshd starts a comment at an unquoted
+// `#` that begins an argument; one inside an argument is part of it.
 func splitSSHArgs(s string) []string {
 	var out []string
 	for i := 0; i < len(s); {
 		for i < len(s) && (s[i] == ' ' || s[i] == '\t') {
 			i++
 		}
-		if i >= len(s) {
+		if i >= len(s) || s[i] == '#' {
 			break
 		}
 		if s[i] == '"' {
