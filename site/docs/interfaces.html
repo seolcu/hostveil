@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Interfaces; Hostveil docs</title>
-    <meta name="description" content="Hostveil's three interfaces (the keyboard-driven TUI, the localhost web dashboard, and the scriptable CLI) all drive one shared fix-and-rollback engine.">
+    <title>Interfaces | Hostveil docs</title>
+    <meta name="description" content="How to use Hostveil in the terminal, in a browser and from scripts.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-    <meta property="og:title" content="Interfaces; Hostveil docs">
-    <meta property="og:description" content="The TUI, the localhost web dashboard, and the scriptable CLI, all on one shared engine.">
+    <meta property="og:title" content="Interfaces | Hostveil docs">
+    <meta property="og:description" content="How to use Hostveil in the terminal, in a browser and from scripts.">
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://hostveil.seolcu.com/docs/interfaces">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -29,17 +29,8 @@
     <script src="../docs.js" defer></script>
     <script src="../lang-suggest.js" defer></script>
     <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
+      // Send a reader whose browser prefers Korean to the Korean page, unless
+      // they have already chosen a language with the switcher.
       (function () {
         try {
           if (localStorage.getItem("hostveil.lang")) return;
@@ -50,9 +41,9 @@
               location.replace("/ko/docs/interfaces" + location.search + location.hash);
               return;
             }
-            if (tag.indexOf("en") === 0) return; // English first: stay
+            if (tag.indexOf("en") === 0) return;
           }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
+        } catch (e) { /* no storage: stay on the English page */ }
       })();
     </script>
   </head>
@@ -127,102 +118,88 @@
           <article class="docs-prose">
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">Docs</a> / Interfaces</p>
             <h1>Interfaces</h1>
-            <p class="lead">Hostveil has three faces: a terminal UI, a localhost web dashboard, and a scriptable CLI. All three are thin layers over one shared engine. Whatever you scan, fix, or roll back in one is reflected in the others.</p>
+            <p class="lead">Hostveil has a terminal UI, a web dashboard and a command line. All three use the same engine and history, so a fix applied in one can be rolled back in another.</p>
 
-            <h2>TUI: the default</h2>
-            <p>Running <code>hostveil</code> with no arguments on an interactive terminal opens the keyboard-driven TUI. You can also launch it explicitly:</p>
+            <h2>TUI</h2>
+            <p>In a terminal, <code>hostveil</code> with no arguments opens the TUI:</p>
             <div class="code-block"><pre><code>hostveil        # or: hostveil tui</code></pre></div>
-            <p>It shows the score and findings with severity and domain <strong>filters</strong>, <strong>multi-select</strong> for batch fixing, plain-language detail, and a fix preview before anything is applied. While a scan runs it names the domains still working, so a slow CVE scan on a host with many images reads as progress.</p>
+            <p>It shows the score and the findings. You can filter the list, read a finding, preview its fix, and mark several Auto findings to apply together. It needs an interactive terminal; for piped output use <code>hostveil scan</code>.</p>
             <figure>
               <img src="../assets/tui.png" alt="Hostveil terminal UI showing findings with severity filters and multi-select" width="1194" height="609" loading="lazy">
-              <figcaption><strong>TUI</strong><span>Keyboard-driven findings with severity and domain filters, multi-select, plain-language detail, and fix preview.</span></figcaption>
+              <figcaption><strong>TUI</strong><span>The findings list, with the score of each domain above it.</span></figcaption>
             </figure>
-            <div class="callout">
-              <span class="callout-label">Needs a terminal</span>
-              <p>The TUI requires an interactive terminal. If stdin/stdout are piped or redirected, use <code>hostveil scan</code> instead, which prints a plain report.</p>
-            </div>
 
             <h3 id="keys">Keys</h3>
-            <p>The bottom two lines of the screen always list the keys for whatever you are looking at. In full:</p>
+            <p>The bottom of the screen lists the keys that work in the current view.</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Key</th><th>In the list</th></tr></thead>
                 <tbody>
                   <tr><td><code>↑</code> <code>↓</code></td><td>Move the cursor. <code>k</code> and <code>j</code> work too.</td></tr>
-                  <tr><td><code>Enter</code></td><td>Open the finding's detail: description, how to fix, and whether it can be fixed for you.</td></tr>
-                  <tr><td><code>f</code></td><td>Preview the fix for the finding under the cursor, then <code>y</code> to apply or <code>n</code> to cancel. A Review fix offers numbered alternatives; press the number.</td></tr>
-                  <tr><td><code>Space</code></td><td>Mark an Auto finding for a batch. Only Auto rows can be marked, and a row already applied and waiting on a restart is not one of them.</td></tr>
-                  <tr><td><code>a</code></td><td>Apply the marked findings, or every Auto one, if nothing is marked.</td></tr>
-                  <tr><td><code>s</code></td><td>Cycle the minimum severity: HIGH → MEDIUM → LOW → off.</td></tr>
-                  <tr><td><code>d</code></td><td>Cycle the domain filter through the domains this scan found something in.</td></tr>
+                  <tr><td><code>Enter</code></td><td>Open the finding.</td></tr>
+                  <tr><td><code>f</code></td><td>Preview the fix, then press <code>y</code> to apply or <code>n</code> to cancel. If a Review fix has alternatives, press the number of the one you want.</td></tr>
+                  <tr><td><code>Space</code></td><td>Mark an Auto finding.</td></tr>
+                  <tr><td><code>a</code></td><td>Apply the marked findings, or every Auto finding if none is marked.</td></tr>
+                  <tr><td><code>s</code></td><td>Change the minimum severity: HIGH, MEDIUM, LOW, off.</td></tr>
+                  <tr><td><code>d</code></td><td>Filter by domain.</td></tr>
                   <tr><td><code>x</code></td><td>Show only findings Hostveil can fix.</td></tr>
-                  <tr><td><code>c</code></td><td>Clear every filter. <code>Esc</code> clears the batch marks.</td></tr>
-                  <tr><td><code>h</code></td><td>Applied-fix history. Pick one and press <code>Enter</code> to see what rolling it back would restore, then confirm. If the file has changed since the fix wrote it, the rollback is declined and you are asked whether to overwrite anyway; only <code>y</code> does it, and it cannot be undone. The screen also carries a sparkline of the score across every saved scan, so the list of what was changed sits next to whether it helped.</td></tr>
-                  <tr><td><code>e</code></td><td>In the list: open the export picker (JSON, SARIF, or Markdown) and write the report to a file. In a finding's detail: add an advisory AI explanation (Ollama by default; see <a href="ai">AI explanations</a> for an external API). Without a provider reachable, a one-line note appears instead.</td></tr>
-                  <tr><td><code>v</code></td><td>Open the fix-advice view: lists every finding with a registered fix alongside what applying it gets you and can break, plus an AI verdict when a provider is configured.</td></tr>
-                  <tr><td><code>t</code></td><td>Theme picker (below).</td></tr>
-                  <tr><td><code>r</code></td><td>Rescan.</td></tr>
-                  <tr><td><code>q</code></td><td>Back, or quit from the list. <code>Ctrl-C</code> always quits.</td></tr>
+                  <tr><td><code>c</code></td><td>Clear every filter. <code>Esc</code> clears the marks.</td></tr>
+                  <tr><td><code>h</code></td><td>Open the history of applied fixes and past scores. Press <code>Enter</code> on a fix to preview its rollback. If the file has changed since the fix, Hostveil asks again before it overwrites your edits.</td></tr>
+                  <tr><td><code>e</code></td><td>In the list, export the report as JSON, SARIF or Markdown. In a finding, ask for an <a href="ai">AI explanation</a>.</td></tr>
+                  <tr><td><code>v</code></td><td>List every available fix with its benefit and side effect, and an AI verdict if a provider is set up.</td></tr>
+                  <tr><td><code>t</code></td><td>Pick a theme.</td></tr>
+                  <tr><td><code>r</code></td><td>Scan again.</td></tr>
+                  <tr><td><code>q</code></td><td>Go back, or quit from the list. <code>Ctrl-C</code> always quits.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Anything that changes the host, whether applying a fix or rolling one back, shows you the diff and asks first. There is no key that writes to disk without a preview in front of it.</p>
 
-            <h3 id="row">What a row says</h3>
-            <p>Each row carries the severity, the kind of fix, the finding id, the title, and the service it is about. The kind column is the one to scan down: <code>Auto</code> in green means Hostveil can apply it unattended, <code>Review</code> in the accent means it asks you to confirm or choose, and <code>Manual</code> or <code>N/A</code> in grey mean there is no button to press.</p>
-            <p>A fifth value appears only after you have applied something: <code>PEND</code>, in the accent. The fix is written and the host has not read it yet: a Compose file waiting on a recreate, or a systemd drop-in waiting on a reload. The row stays on the list because <a href="scoring#limits">the score still charges it</a>, and it stops being markable, because there is nothing left to apply. The sentence under the finding names the command that puts it in force.</p>
+            <h3 id="row">Reading a row</h3>
+            <p>Each row shows the severity, the <a href="fixing">fix kind</a>, the finding ID, the title and the affected service. Hostveil can apply rows marked <code>Auto</code> and <code>Review</code>. It has no fix for <code>Manual</code> and <code>N/A</code> rows.</p>
+            <p><code>PEND</code> means that a fix has been written but the host has not picked it up yet, for example because a container has to be recreated. The line under the finding names the command to run. Until you run it, <a href="scoring#limits">the score does not change</a>.</p>
 
-            <h2>Web: the localhost dashboard</h2>
-            <p>Serve the same scan over HTTP when a browser is better for review:</p>
+            <h2>Web dashboard</h2>
             <div class="command-box">
               <button class="copy-btn" type="button" data-copy="hostveil serve">Copy</button>
               <pre><code>hostveil serve</code></pre>
             </div>
-            <p>It prints a URL carrying a one-off access token. Open that exact URL. Loopback keeps the dashboard off the network, but not away from other accounts on the same machine, and every route here applies fixes or reads a scan of <code>/etc/shadow</code> as root. The token closes that gap; the first page load exchanges it for a session cookie, so it does not reappear in later links.</p>
-            <p>It binds to <code>127.0.0.1:8787</code>. The dashboard rejects any request not addressed to localhost, so <code>--addr</code> cannot expose it to the network: pointing it at a non-loopback address produces a listener that refuses anything addressed to this machine by IP or hostname, though a forwarded port still reaches it. To reach it from another machine, forward the port instead: <code>ssh -L 8787:127.0.0.1:8787 you@server</code>. (<code>hostveil web</code> is an alias for <code>serve</code>.)</p>
+            <p>Open the exact URL it prints. The URL contains an access token, because other accounts on the same machine can also reach a local port and the dashboard runs as root.</p>
+            <p>The dashboard listens on <code>127.0.0.1:8787</code> and cannot be published to the network. To use it from another machine, forward the port with <code>ssh -L 8787:127.0.0.1:8787 you@server</code> and open the URL there.</p>
             <figure>
               <img src="../assets/web.png" alt="Hostveil web dashboard showing the score, coverage notice, filter chips, and the overview of the scan" width="1500" height="760" loading="lazy">
-              <figcaption><strong>Web UI</strong><span>Localhost dashboard: score and per-domain axes, what changed since the last scan, filter chips, and an overview that reads the scan back to you.</span></figcaption>
+              <figcaption><strong>Web UI</strong><span>The score and domains, what changed since the last scan, and an overview of the findings.</span></figcaption>
             </figure>
-            <p>Before you pick anything, the right-hand pane reads the scan back to you: the score in words, how the findings break down by severity, how many can be fixed with no decision from you, and the most severe handful as a jump list. Selecting a finding replaces it with that finding's detail and a <strong>Preview fix</strong> button; <strong>History</strong> puts every applied fix there instead, each with the diff it would revert and a <strong>Roll back</strong> button.</p>
-            <p>The chips above the list filter by severity and domain with live counts, and the checkboxes select findings for one batch fix. Everything writes through the same engine as the CLI, so <code>hostveil history</code> in a terminal lists what you did in the browser.</p>
+            <p>The overview shows how many findings there are at each severity, how many can be fixed without a decision from you, and the most severe ones. Select a finding to read it and preview its fix, or use the checkboxes to fix several at once. <strong>History</strong> lists applied fixes, each with a <strong>Roll back</strong> button.</p>
 
             <h3 id="delta">Since the last scan</h3>
-            <p>Hostveil saves each scan, so the next one can say what moved. When anything has, both UIs show a one-line summary above the findings. <em>✓ 12 resolved</em>, <em>+ 2 new</em>, <em>~ 1 changed</em>, which is the fastest way to answer "did that round of fixes help?". Nothing is shown on a first scan, because there is nothing to compare against.</p>
-            <p>Just under it, either UI names any domain that could not be fully checked. A score built from a partial scan keeps saying so for as long as it is on screen. See <a href="checks#coverage">when a domain can't be fully checked</a>.</p>
+            <p>Hostveil saves each scan and compares the next one with it. If anything changed, the TUI and the dashboard show a summary above the findings, such as <em>✓ 12 resolved</em>, <em>+ 2 new</em> or <em>~ 1 changed</em>. Below it they name any domain that <a href="checks#coverage">could not be fully checked</a>.</p>
 
-            <h2>CLI: scriptable</h2>
-            <p>The <code>scan</code>, <code>fix</code>, <code>rollback</code>, and <code>history</code> subcommands work non-interactively. <code>scan --json</code> emits machine-readable output, and <code>scan</code> exits non-zero when any unfixed finding is HIGH, so it slots into CI or a cron job:</p>
+            <h2>CLI</h2>
+            <p>The commands also work in scripts. <code>scan</code> exits with <code>1</code> if there is an unfixed HIGH finding, so you can use it in CI or cron:</p>
             <div class="code-block"><pre><code>hostveil scan --json &gt; report.json
 hostveil fix --all --yes</code></pre></div>
-            <p>See the <a href="cli">CLI reference</a> for every command and flag.</p>
+            <p>The <a href="cli">CLI reference</a> lists every command and flag.</p>
 
             <h2 id="language">Language</h2>
-            <p>The dashboard is available in English and Korean. It opens in the browser's language, and the picker in the status bar changes it and remembers the choice for that browser. A translated finding keeps the English text under <strong>Original text (English)</strong>, because that text carries the names, paths and counts from your host. The TUI and the CLI are in English.</p>
+            <p>The dashboard is available in English and Korean. It follows the browser's language, and the picker in the status bar changes it. A translated finding keeps the English text under <strong>Original text (English)</strong>, which has the names, paths and counts from your host. The TUI and the CLI are in English.</p>
 
             <h2 id="themes">Themes</h2>
-            <p>The TUI and the dashboard ship six color themes: <code>hostveil</code> (the default), <code>onedark</code>, <code>gruvbox</code>, <code>nord</code>, <code>catppuccin</code>, and <code>tokyonight</code>. They share one palette definition, so a theme looks the same in the terminal and in the browser.</p>
-            <p>In the TUI press <code>t</code> to open the picker: the arrow keys preview each theme in place, <code>Enter</code> keeps it, and <code>Esc</code> puts back the one you had. Your choice is remembered for the next run. The dashboard has the same list in its status bar and remembers it per browser.</p>
+            <p>The TUI and the dashboard have six color themes: <code>hostveil</code> (the default), <code>onedark</code>, <code>gruvbox</code>, <code>nord</code>, <code>catppuccin</code> and <code>tokyonight</code>. In the TUI, press <code>t</code>, preview with the arrow keys and press <code>Enter</code> to keep one. In the dashboard, use the picker in the status bar. Both remember your choice.</p>
+            <p>A flag or <code>HOSTVEIL_THEME</code> overrides the remembered theme:</p>
             <div class="code-block"><pre><code>hostveil tui --theme nord
 hostveil serve --theme gruvbox
 HOSTVEIL_THEME=tokyonight hostveil</code></pre></div>
-            <p><code>--theme</code> and <code>HOSTVEIL_THEME</code> both override the remembered choice. Colors mean the same thing in every theme: the three severity levels, the score bands, and safety, so nothing about a theme changes how a finding reads.</p>
 
             <h2 id="symbols">Symbols</h2>
-            <p>The TUI and <code>hostveil scan</code> draw their status markers (the brand mark, the check, the warning, and the three ways a domain can fall short of complete) from plain Unicode (<code>plain</code>), which renders in any font. If your terminal already uses a <a href="https://www.nerdfonts.com/">Nerd Font</a>, <code>--glyphs nerd</code> swaps them for the patched icons.</p>
+            <p>By default the TUI and <code>hostveil scan</code> use <code>plain</code> Unicode status markers. If your terminal uses a <a href="https://www.nerdfonts.com/">Nerd Font</a>, <code>nerd</code> switches to its icons:</p>
             <div class="code-block"><pre><code>hostveil tui --glyphs nerd
 hostveil scan --glyphs nerd
 HOSTVEIL_GLYPHS=nerd hostveil</code></pre></div>
-            <p>It is opt-in, because a terminal cannot be asked what font it is using and a glyph the font lacks is drawn in the same single cell a present one would be, so guessing wrong is a row of tofu with nothing to notice it. Any Nerd Font build works, Mono or not: the symbols come from the Font Awesome block, which every patched font carries and which stays one cell wide in every variant. Turn it on with <code>--glyphs nerd</code>, or once for every run with <code>HOSTVEIL_GLYPHS=nerd</code>.</p>
-
-            <div class="callout">
-              <span class="callout-label">One engine, three faces</span>
-              <p>Because the interfaces share a single fix-and-rollback engine, behavior is identical across them: a fix applied in the browser shows up in <code>hostveil history</code> and is reversible from the terminal, and vice versa.</p>
-            </div>
+            <p>Hostveil cannot detect the font. If you see empty boxes, go back to <code>plain</code>.</p>
 
             <div class="docs-pager">
-              <a class="button secondary" href="fixing">← Fixing &amp; rollback</a>
-              <a class="button primary" href="ai">AI explanations →</a>
+              <a class="button secondary" href="fixing">Previous: Fixing &amp; rollback</a>
+              <a class="button primary" href="ai">Next: AI explanations</a>
             </div>
           </article>
         </main>

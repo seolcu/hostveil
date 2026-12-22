@@ -1,10 +1,10 @@
 # Releasing Hostveil
 
-Releases are cut by hand. The tag starts `.github/workflows/release.yml`. Release only when all of these hold:
+A maintainer creates each release by hand, and its tag starts `.github/workflows/release.yml`. Release only when all of these are true:
 
-1. `origin/main` passes `scripts/gate.sh` at the exact commit.
+1. `scripts/gate.sh` passes on the commit you release from `origin/main`.
 2. There is at least one user-visible change since the last tag.
-3. Nothing on main is half-finished.
+3. No work on `main` is unfinished.
 4. The version follows from the commit subjects: any `feat` means minor, otherwise patch. A major bump needs a maintainer to ask for it.
 
 ## Steps
@@ -17,5 +17,5 @@ Releases are cut by hand. The tag starts `.github/workflows/release.yml`. Releas
 gh release create vX.Y.Z --target "$(git rev-parse origin/main)" --title vX.Y.Z --notes-file notes.md
 ```
 
-- `--target` is mandatory. Never move or delete a published tag.
+- Always pass `--target`. Never move or delete a published tag.
 - If Actions cannot allocate runners, create the release with `--draft` (no tag is created) and publish it later with `gh release edit vX.Y.Z --draft=false`.

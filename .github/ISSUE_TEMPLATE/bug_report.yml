@@ -1,18 +1,17 @@
 name: Bug report
-description: Something Hostveil did wrong; a crash, a bad fix, or a finding it got wrong or missed.
+description: A crash, a bad fix, or a finding that is wrong or missing.
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Thanks for taking the time to file a report. If this is a **security
-        vulnerability in Hostveil itself**, please don't use this form: report
-        it privately per [SECURITY.md](https://github.com/seolcu/hostveil/blob/main/SECURITY.md) instead.
+        Do not use this form for a **security vulnerability in Hostveil itself**.
+        Report it privately, as described in [SECURITY.md](https://github.com/seolcu/hostveil/blob/main/SECURITY.md).
   - type: textarea
     id: what-happened
     attributes:
       label: What happened
-      description: What did you do, what did Hostveil do, and what did you expect instead?
+      description: What you did, what Hostveil did, and what you expected.
       placeholder: |
         I ran `hostveil fix ssh.rootlogin` and ...
     validations:
@@ -21,7 +20,7 @@ body:
     id: area
     attributes:
       label: Which part
-      description: Roughly where the problem is. Pick the closest.
+      description: Pick the closest.
       options:
         - A finding is wrong or missing (false positive / false negative)
         - A fix did the wrong thing, or couldn't be rolled back
@@ -45,7 +44,7 @@ body:
     id: os
     attributes:
       label: OS / distribution
-      description: e.g. Ubuntu 24.04, Debian 12, Fedora 40.
+      description: For example Ubuntu 24.04, Debian 12 or Fedora 40.
     validations:
       required: true
   - type: textarea
@@ -53,11 +52,10 @@ body:
     attributes:
       label: Relevant config and output
       description: >
-        For a wrong or missing finding, the config that should (or should not)
-        have triggered it is the single most useful thing you can include; the
-        `sshd_config` snippet, the `docker-compose.yml` service, the `ss`/`ufw`
-        line. Paste `hostveil scan --json` output if it helps, or attach the
-        report `hostveil diagnostics` writes. Redact secrets.
+        For a wrong or missing finding, paste the config it is about, such as the
+        lines from `sshd_config` or the service in `docker-compose.yml`. You can
+        also paste the output of `hostveil scan --json` or attach the report from
+        `hostveil diagnostics`. Remove passwords and keys first.
       render: text
   - type: checkboxes
     id: checks

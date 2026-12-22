@@ -1,18 +1,16 @@
 <!--
-Title: conventional and with a scope from the allowlist, e.g. `fix(check): ...`,
-`feat(ui): ...`. The title becomes the squashed commit subject and drives the
-version bump and changelog, so put the component in the SCOPE, never the type.
-The allowlist is in .github/workflows/pr-title.yml. CI enforces it.
+Title: `type(scope): ...`, e.g. `fix(check): ...` or `feat(ui): ...`. It becomes
+the commit subject and decides the version and the changelog entry. The allowed
+scopes are in .github/workflows/pr-title.yml.
 -->
 
 ## What and why
 
-<!-- What does this change do, and what problem does it solve? Link any issue: Closes #123 -->
+<!-- What does this change do, and which problem does it solve? Link any issue: Closes #123 -->
 
 ## Checklist
 
-- [ ] Title is conventional with a valid scope (`type(scope): ...`).
-- [ ] Ran `scripts/gate.sh` locally and it passes.
-- [ ] For a new or changed detection rule: added the case that must **not** trigger it as well as the one that must.
-- [ ] For a UI change: included a screenshot, or confirmed the TUI/web layering tests still pass.
-- [ ] The score stays accurate; a checker that can't look reports skipped/degraded, it never passes "couldn't look" off as "nothing there" (see AGENTS.md invariants).
+- [ ] `scripts/gate.sh` passes.
+- [ ] For a new or changed check: there is a test for a correct configuration that must **not** trigger it.
+- [ ] For a UI change: a screenshot is included.
+- [ ] A check that could not look at something reports skipped or partial (see AGENTS.md).

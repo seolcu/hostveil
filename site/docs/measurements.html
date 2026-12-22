@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Measured results; Hostveil docs</title>
-    <meta name="description" content="The September 2026 rerun: Hostveil, Lynis, CIS Docker checks and a Docker-bridge TCP scan across fixes, restarts and rollback, plus a separate control experiment and its unresolved discrepancies.">
+    <title>Measured results | Hostveil docs</title>
+    <meta name="description" content="Results of Hostveil's fixes and rollback on a test server, measured with Lynis, the CIS Docker benchmark and a port scan in September 2026.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-    <meta property="og:title" content="Measured results; Hostveil docs">
-    <meta property="og:description" content="September 2026 measurements on freshly seeded VMs: Auto and Review fixes, independent hardening, rollback residue and measurement limits.">
+    <meta property="og:title" content="Measured results | Hostveil docs">
+    <meta property="og:description" content="Results of Hostveil's fixes and rollback on a test server, measured with Lynis, the CIS Docker benchmark and a port scan in September 2026.">
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://hostveil.seolcu.com/docs/measurements">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -29,17 +29,8 @@
     <script src="../docs.js" defer></script>
     <script src="../lang-suggest.js" defer></script>
     <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
+      // Send a reader whose browser prefers Korean to the Korean page, unless
+      // they have already chosen a language with the switcher.
       (function () {
         try {
           if (localStorage.getItem("hostveil.lang")) return;
@@ -50,9 +41,9 @@
               location.replace("/ko/docs/measurements" + location.search + location.hash);
               return;
             }
-            if (tag.indexOf("en") === 0) return; // English first: stay
+            if (tag.indexOf("en") === 0) return;
           }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
+        } catch (e) { /* no storage: stay on the English page */ }
       })();
     </script>
   </head>
@@ -129,17 +120,17 @@
 
             <h1>Measured results</h1>
 
-            <p class="lead">The September 11, 2026 rerun measured Hostveil alongside Lynis, the CIS Docker Benchmark, a TCP scan from the Docker bridge, and the kernel’s listening sockets. The tables include the changes that helped, the risks that remained, and the state rollback did not restore.</p>
+            <p class="lead">On September 11, 2026 a weakened Ubuntu server was measured before and after Hostveil fixed it, and again after every fix was rolled back. The measurements come from Lynis, the CIS Docker Benchmark, a TCP scan and the kernel's list of listening sockets, next to Hostveil's own score.</p>
 
-            <h2 id="why">What this measurement establishes</h2>
+            <h2 id="why">Scope</h2>
 
-            <p>Hostveil’s own score increasing after its own fixes only establishes consistency. Independent tools help check whether the host changed too. This is one seeded configuration on disposable VMs. It is no security guarantee, and it says nothing about production servers in general.</p>
+            <p>Hostveil decides both what a problem is and what the score is, so a higher score after its own fixes proves little. The other tools show whether the host itself changed. This is one test configuration on disposable VMs, and it does not predict the result on your server.</p>
 
-            <p>This final rerun supersedes September 10 for reporting. The fixes/rollback experiment and the control experiment each used a fresh VM, without manual pre-hardening. See the <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026.md">run record and limitations</a>, the <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026-seeded-raw.json">raw fixes/rollback JSON</a>, and the <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026-control-raw.json">raw control JSON</a>. Earlier runs remain in the repository.</p>
+            <p>The fixes and a separate control experiment each ran on a fresh VM. The <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026.md">run record</a> describes the method, and the raw data is available for the <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026-seeded-raw.json">fixes run</a> and the <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026-control-raw.json">control run</a>.</p>
 
             <h2 id="host">The measured host</h2>
 
-            <p>The seed runs Nextcloud with PostgreSQL, Jellyfin with Redis, and Portainer with Watchtower. It permits root SSH login, disables the firewall and automatic updates, and seeds weak accounts, agent configurations and kernel settings. All <span data-measured="phases.before.hostveil.domains_run">13</span> domains ran; <span data-measured="phases.before.hostveil.domains_complete">13</span> completed without a coverage gap.</p>
+            <p>The server runs Nextcloud with PostgreSQL, Jellyfin with Redis, and Portainer with Watchtower. Root can log in over SSH, the firewall and automatic updates are off, and several accounts, AI agent settings and kernel settings are weak. All <span data-measured="phases.before.hostveil.domains_run">13</span> domains that Hostveil had at the time ran, and <span data-measured="phases.before.hostveil.domains_complete">13</span> were checked completely.</p>
 
             <div class="docs-table-wrap">
             <table>
@@ -154,42 +145,42 @@
             </table>
             </div>
 
-            <p>The binary reports <code>v3-dev</code>; the source commit above was recorded separately. These figures describe that build only.</p>
+            <p>The figures describe the build from that source commit. Hostveil has gained domains, fixes and a different overall score formula since.</p>
 
-            <h2 id="instruments">The instruments</h2>
+            <h2 id="instruments">Tools</h2>
 
             <div class="docs-table-wrap">
             <table>
-            <thead><tr><th>Instrument</th><th>Version / scope</th></tr></thead>
+            <thead><tr><th>Tool</th><th>Version and scope</th></tr></thead>
             <tbody>
             <tr><td>Hostveil <code>scan --json</code></td><td>Configuration findings and score</td></tr>
             <tr><td>Lynis</td><td><span data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.lynis_version">3.0.9</span>; <span data-measured="phases.before.lynis.tests_executed">264</span> tests before, <span data-measured="phases.reviewed.lynis.tests_executed">270</span> after Review</td></tr>
             <tr><td>docker-bench-security</td><td><code data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.docker_bench_security_commit">154869da6418089decf7e1ab0cfca0e1cdfc5c49</code>; <span data-measured="phases.before.docker_bench.checks">44</span> image/container-runtime checks</td></tr>
             <tr><td>Docker / Trivy</td><td><code data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.docker_version">Docker version 29.8.0, build 88096ef</code> / <code data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.trivy_version">Version: 0.74.0</code></td></tr>
-            <tr><td>External TCP scan</td><td>A connect scan from a container on the Docker bridge; answered, refused or filtered</td></tr>
-            <tr><td><code>ss -ltn</code></td><td>Kernel sockets bound to wildcard/routable addresses, counted separately from reachability</td></tr>
+            <tr><td>TCP scan</td><td>Connection attempts from a container on the Docker bridge</td></tr>
+            <tr><td><code>ss -ltn</code></td><td>Sockets listening on an address other machines could reach</td></tr>
             </tbody>
             </table>
             </div>
 
-            <h2 id="phases">Five phases</h2>
+            <h2 id="phases">Phases</h2>
 
             <div class="docs-table-wrap">
             <table>
             <thead><tr><th>Phase</th><th>Action before measurement</th></tr></thead>
             <tbody>
-            <tr><td>before</td><td>Freshly seeded host</td></tr>
-            <tr><td>after</td><td><code>hostveil fix --all --yes</code>; Auto fixes, before service restarts</td></tr>
-            <tr><td>restarted</td><td>Restart/reload services and run <code>docker compose up -d</code> for each stack</td></tr>
-            <tr><td>reviewed</td><td><code>hostveil fix --all --review --yes</code>; then restart/reload again, including irreversible exec actions</td></tr>
-            <tr><td>restored</td><td>Roll back all checkpoints, then restart/reload; exec actions remain outside rollback</td></tr>
+            <tr><td>before</td><td>None; the freshly weakened server</td></tr>
+            <tr><td>after</td><td><code>hostveil fix --all --yes</code>, which applies the Auto fixes</td></tr>
+            <tr><td>restarted</td><td>Services restarted and containers recreated with <code>docker compose up -d</code></td></tr>
+            <tr><td>reviewed</td><td><code>hostveil fix --all --review --yes</code>, then another restart</td></tr>
+            <tr><td>restored</td><td>Every checkpoint rolled back, then another restart</td></tr>
             </tbody>
             </table>
             </div>
 
-            <p>File edits do not all take effect at once. File modes can change immediately, while a running container keeps its old port mapping until recreated. SSH changes that can cut off access require Review. Showing every phase keeps the effect of edits, restarts and accepted Review actions distinguishable.</p>
+            <p>The restart is measured separately because a running container or service keeps its old configuration until then.</p>
 
-            <h2 id="results">The results</h2>
+            <h2 id="results">Results</h2>
 
             <div class="docs-table-wrap">
             <table>
@@ -202,13 +193,13 @@
             <tr><td>Lynis suggestions</td><td data-measured="phases.before.lynis.suggestions">37</td><td data-measured="phases.after.lynis.suggestions">33</td><td data-measured="phases.restarted.lynis.suggestions">33</td><td data-measured="phases.reviewed.lynis.suggestions">22</td><td data-measured="phases.restored.lynis.suggestions">31</td></tr>
             <tr><td>CIS Docker PASS</td><td data-measured="phases.before.docker_bench.results.PASS">17</td><td data-measured="phases.after.docker_bench.results.PASS">17</td><td data-measured="phases.restarted.docker_bench.results.PASS">19</td><td data-measured="phases.reviewed.docker_bench.results.PASS">20</td><td data-measured="phases.restored.docker_bench.results.PASS">16</td></tr>
             <tr><td>CIS Docker WARN</td><td data-measured="phases.before.docker_bench.results.WARN">15</td><td data-measured="phases.after.docker_bench.results.WARN">15</td><td data-measured="phases.restarted.docker_bench.results.WARN">13</td><td data-measured="phases.reviewed.docker_bench.results.WARN">12</td><td data-measured="phases.restored.docker_bench.results.WARN">16</td></tr>
-            <tr><td>Wildcard/routable listening ports</td><td data-measured="phases.before.listeners.count">6</td><td data-measured="phases.after.listeners.count">6</td><td data-measured="phases.restarted.listeners.count">2</td><td data-measured="phases.reviewed.listeners.count">2</td><td data-measured="phases.restored.listeners.count">7</td></tr>
+            <tr><td>Listening ports</td><td data-measured="phases.before.listeners.count">6</td><td data-measured="phases.after.listeners.count">6</td><td data-measured="phases.restarted.listeners.count">2</td><td data-measured="phases.reviewed.listeners.count">2</td><td data-measured="phases.restored.listeners.count">7</td></tr>
             <tr><td>Ports answering from the Docker bridge</td><td data-measured="phases.before.external_scan.count">6</td><td data-measured="phases.after.external_scan.count">6</td><td data-measured="phases.restarted.external_scan.count">2</td><td data-measured="phases.reviewed.external_scan.count">1</td><td data-measured="phases.restored.external_scan.count">6</td></tr>
             </tbody>
             </table>
             </div>
 
-            <div class="ledger-bar-group"><p class="ledger-bar-title">Hostveil score across all five phases</p>
+            <div class="ledger-bar-group"><p class="ledger-bar-title">Hostveil score in each phase</p>
 
             <div class="ledger-bar"><span class="ledger-bar-label">before</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:28%"></div></div><span class="ledger-bar-value" data-measured="phases.before.hostveil.overall">28</span></div>
 
@@ -222,15 +213,15 @@
 
             </div>
 
-            <p>The Auto phase applied <span data-measured="fixes.attempted">55</span> fixes with no failures. Review applied another <span data-measured="reviewed.applied">40</span>: <span data-measured="reviewed.left_a_checkpoint">24</span> left checkpoints and <span data-measured="reviewed.not_reversible">16</span> were marked <code>[not reversible]</code>.</p>
+            <p>Hostveil applied <span data-measured="fixes.attempted">55</span> Auto fixes without a failure, then <span data-measured="reviewed.applied">40</span> Review fixes. Of those, <span data-measured="reviewed.left_a_checkpoint">24</span> can be rolled back and <span data-measured="reviewed.not_reversible">16</span> cannot.</p>
 
-            <h2 id="moved">What changed, and what did not</h2>
+            <h2 id="moved">Changes in detail</h2>
 
-            <p>After the first restart, the scan stopped reaching <code data-measured="deltas.external_scan_reachable_tcp.restarted.cleared">5432, 6380, 8080, 8096</code>. After Review, only <code data-measured="phases.reviewed.external_scan.reachable_tcp">22</code> answered. The kernel still listed <code data-measured="phases.reviewed.listeners.wildcard_or_routable_tcp">22, 6379</code> as wildcard/routable listeners: Redis on 6379 remained bound while the scan recorded it as filtered. A binding and a successful TCP connection are different observations. Port 2375 was already refused before any fix.</p>
+            <p>After the first restart, the scan could no longer reach ports <code data-measured="deltas.external_scan_reachable_tcp.restarted.cleared">5432, 6380, 8080, 8096</code>. After the Review fixes only SSH on port <code data-measured="phases.reviewed.external_scan.reachable_tcp">22</code> answered. The kernel still listed <code data-measured="phases.reviewed.listeners.wildcard_or_routable_tcp">22, 6379</code>: Redis was still listening on 6379, but the scan got no answer from it.</p>
 
-            <p>CIS warnings <code data-measured="deltas.docker_bench_warnings.restarted.cleared">5.14, 5.26, 5.3</code> cleared at restart, and 5.11 (container memory limits) cleared after Review. Warning <code data-measured="deltas.docker_bench_warnings.restarted.appeared">5.32</code> also appeared, so four cleared warnings produced a net decrease of three. <strong>Check 5.3 is a measurement caveat:</strong> docker-bench accepts a non-empty <code>SecurityOpt</code>; <code>no-new-privileges</code> can satisfy that test without configuring SELinux.</p>
+            <p>In the CIS benchmark, warnings <code data-measured="deltas.docker_bench_warnings.restarted.cleared">5.14, 5.26, 5.3</code> cleared after the restart and 5.11 (container memory limits) after the Review fixes, while <code data-measured="deltas.docker_bench_warnings.restarted.appeared">5.32</code> appeared. The change in 5.3, which is about SELinux, should not be read as an improvement: docker-bench accepts any security option there, including the <code>no-new-privileges</code> that Hostveil sets.</p>
 
-            <p>Lynis improved at the Auto phase as well as after restarts and Review. Its warnings changed: <code data-measured="deltas.lynis_warnings.reviewed.cleared">AUTH-9283, PKGS-7392</code> cleared and <code data-measured="deltas.lynis_warnings.reviewed.appeared">KRNL-5830</code> appeared. AUTH-9204 and AUTH-9208 remained; both concern the seeded second UID-0 account, which Hostveil reports as <code>accounts.uid0</code> and leaves for manual handling.</p>
+            <p>Lynis stopped reporting <code data-measured="deltas.lynis_warnings.reviewed.cleared">AUTH-9283, PKGS-7392</code> and started reporting <code data-measured="deltas.lynis_warnings.reviewed.appeared">KRNL-5830</code>. AUTH-9204 and AUTH-9208 remained. Both are about the second account with UID 0, which Hostveil reported as <code>accounts.uid0</code> and left for manual handling in that build.</p>
 
             <div class="docs-table-wrap">
             <table>
@@ -244,11 +235,11 @@
             </table>
             </div>
 
-            <p>SSH reaches full marks only after Review. The container axis remains low with risks such as mounted Docker sockets, host networking and secrets in environment variables. CVEs do not improve in this run; pulling a current image tag does not guarantee it is vulnerability-free. The agent axis improves but retains findings. These results describe the measured commit. The fix registry has grown since.</p>
+            <p>The container score stayed low because Docker socket mounts, host networking and secrets in environment variables were still there. The CVE score did not improve: pulling the current image does not guarantee that it has no known vulnerabilities.</p>
 
-            <h2 id="control">Score response to independent hardening</h2>
+            <h2 id="control">Control experiment</h2>
 
-            <p>A separate fresh VM ran <code>scripts/measure/run.sh -C</code>, which applies <code>control.sh</code> using CIS guidance and Lynis suggestions. Hostveil only scanned. This control used <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="host.pretty_name">Ubuntu 24.04.4 LTS</code> and was measured at <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="measured_at">2026-09-11T05:07:49+00:00</code>.</p>
+            <p>On a second VM, a script (<code>control.sh</code>) hardened the server from CIS guidance and Lynis suggestions, and Hostveil only scanned. This tests whether the score also responds to changes that Hostveil did not make. The VM ran <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="host.pretty_name">Ubuntu 24.04.4 LTS</code> and was measured at <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="measured_at">2026-09-11T05:07:49+00:00</code>.</p>
 
             <div class="docs-table-wrap">
             <table>
@@ -266,20 +257,20 @@
             <tr><td>CIS Docker PASS</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.docker_bench.results.PASS">16</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.docker_bench.results.PASS">17</td></tr>
             <tr><td>CIS Docker WARN</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.docker_bench.results.WARN">16</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.docker_bench.results.WARN">15</td></tr>
             <tr><td>Ports answering from the Docker bridge</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.external_scan.count">7</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.external_scan.count">2</td></tr>
-            <tr><td>Wildcard/routable listening ports</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.listeners.count">7</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.listeners.count">7</td></tr>
+            <tr><td>Listening ports</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.listeners.count">7</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.listeners.count">7</td></tr>
             </tbody>
             </table>
             </div>
 
-            <p>SSH, accounts, file permissions and kernel scores improved without Hostveil applying fixes. Lynis cleared <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="deltas.lynis_warnings.controlled.cleared">AUTH-9204, AUTH-9208</code>, and CIS cleared <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="deltas.docker_bench_warnings.controlled.cleared">5.26</code>. The firewall, container, CVE, agent and Docker daemon axes did not change.</p>
+            <p>The SSH, accounts, file permissions and kernel scores rose. Lynis cleared <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="deltas.lynis_warnings.controlled.cleared">AUTH-9204, AUTH-9208</code>, and the CIS benchmark cleared <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="deltas.docker_bench_warnings.controlled.cleared">5.26</code>. The firewall, container, CVE, agent and Docker daemon scores did not change.</p>
 
-            <div class="callout warn"><span class="callout-label">Unexplained control-scan discrepancy</span>
+            <div class="callout warn"><span class="callout-label">Unexplained difference</span>
 
-            <p>The control scan reported fewer reachable ports even though <code>ss</code> listed the same seven wildcard/routable ports before and after. The run did not establish the cause. The observed drop in reachability must not be presented as proof that the control closed those bindings.</p>
+            <p>In the control run the scan reached fewer ports afterwards, although the same seven ports were still listening. The cause is unknown, so this drop does not show that the script closed them.</p>
 
             </div>
 
-            <h2 id="rollback">Rollback fidelity</h2>
+            <h2 id="rollback">Rollback</h2>
 
             <div class="docs-table-wrap">
             <table>
@@ -288,38 +279,38 @@
             <tr><td>Paths changed</td><td data-measured="rollback.paths_changed_by_fixes">28</td></tr>
             <tr><td>Paths restored exactly</td><td data-measured="rollback.paths_restored_exactly">25</td></tr>
             <tr><td>Checkpoints rolled back</td><td data-measured="rollback.checkpoints_rolled_back">79</td></tr>
-            <tr><td>Fidelity (%)</td><td data-measured="rollback.fidelity">89</td></tr>
+            <tr><td>Changed paths restored (%)</td><td data-measured="rollback.fidelity">89</td></tr>
             </tbody>
             </table>
             </div>
 
-            <p>All checkpoint rollbacks completed without a reported failure, but the host did not return to its full original state. The paths that did not match their before-state hashes were <code data-measured="rollback.paths_not_restored">/etc/issue, /etc/issue.net, /etc/shadow</code>.</p>
+            <p>Every rollback finished without an error, but the server did not return to its original state. These paths still differed: <code data-measured="rollback.paths_not_restored">/etc/issue, /etc/issue.net, /etc/shadow</code>.</p>
 
             <div class="docs-table-wrap">
             <table>
-            <thead><tr><th>Path</th><th>Recorded explanation</th></tr></thead>
+            <thead><tr><th>Path</th><th>Cause</th></tr></thead>
             <tbody>
-            <tr><td><code>/etc/shadow</code></td><td><code>ssh.emptypasswords</code> locks an empty-password account with <code>passwd -l</code>, an exec action with no restore checkpoint.</td></tr>
-            <tr><td><code>/etc/issue</code>, <code>/etc/issue.net</code></td><td>Hostveil’s own edits were rolled back, but the package installation triggered by <code>updates.disabled</code> also upgraded <code>base-files</code> and rewrote the banners. The September 10 investigation traced this through <code>dpkg.log</code>; September 11 reproduced the same residue without repeating that investigation.</td></tr>
+            <tr><td><code>/etc/shadow</code></td><td>The fix for <code>ssh.emptypasswords</code> locked an account with <code>passwd -l</code>, a command that has no checkpoint.</td></tr>
+            <tr><td><code>/etc/issue</code>, <code>/etc/issue.net</code></td><td>The fix for <code>updates.disabled</code> installed packages, which also upgraded <code>base-files</code> and rewrote these login banners. This was traced in the September 10 run, which left the same paths changed.</td></tr>
             </tbody>
             </table>
             </div>
 
-            <p>Before-state hashes are taken from the live host before any fix runs. Hostveil’s own checkpoints play no part in them. The run also records paths whose before-state was unobserved: <code data-measured="rollback.paths_with_unobserved_before_state">/usr/bin/x86_64-linux-gnu-as, /usr/bin/x86_64-linux-gnu-as (0755), /usr/bin/x86_64-linux-gnu-ld.bfd, /usr/bin/x86_64-linux-gnu-ld.bfd (0755)</code>. They are not evidence of successful restoration.</p>
+            <p>Paths are compared with the server as it was before any fix. Four compiler paths had no recorded original state, so they show nothing about rollback: <code data-measured="rollback.paths_with_unobserved_before_state">/usr/bin/x86_64-linux-gnu-as, /usr/bin/x86_64-linux-gnu-as (0755), /usr/bin/x86_64-linux-gnu-ld.bfd, /usr/bin/x86_64-linux-gnu-ld.bfd (0755)</code>.</p>
 
-            <p>After rollback, the score is <span data-measured="phases.restored.hostveil.overall">32</span>, compared with <span data-measured="phases.before.hostveil.overall">28</span> before. The scan reaches <code data-measured="phases.restored.external_scan.reachable_tcp">22, 5432, 6380, 8080, 8096, 9000</code>, while the kernel lists <code data-measured="phases.restored.listeners.wildcard_or_routable_tcp">22, 5432, 6379, 6380, 8080, 8096, 9000</code>. Redis remains filtered and Portainer’s 9000 now answers. Equal port counts do not mean equal ports, and rolling back files does not undo package installs, account locks or firewall commands.</p>
+            <p>After rollback the score was <span data-measured="phases.restored.hostveil.overall">32</span>, compared with <span data-measured="phases.before.hostveil.overall">28</span> at the start. The scan reached <code data-measured="phases.restored.external_scan.reachable_tcp">22, 5432, 6380, 8080, 8096, 9000</code>, and the kernel listed <code data-measured="phases.restored.listeners.wildcard_or_routable_tcp">22, 5432, 6379, 6380, 8080, 8096, 9000</code>. Portainer on port 9000 answered although it had not before, and Redis on 6379 still did not. Rolling back files does not undo package installs, account locks or firewall commands.</p>
 
-            <h2 id="limits">Limits of the result</h2>
+            <h2 id="limits">Limits</h2>
 
-            <p>This is a full Auto-plus-Review experiment, including irreversible actions. It is not the outcome of <code>fix --all</code> alone. The seeded host is intentionally weak, all domains ran, and the systemd and proxy axes already scored 100 before fixes. Domain availability does not prove that every rule was exercised.</p>
+            <p>The final figures include Review fixes and restarts, so <code>fix --all</code> alone improves less. The test server starts out weaker than a normal install, and the systemd and proxy domains had nothing to fix.</p>
 
-            <p>The TCP scan originates on the Docker bridge. Routing, filtering and timing can change its observations; it does not test cloud security groups or every possible network path. The control discrepancy remains unresolved. These instruments measure configuration and reachability. None of them estimates how likely a breach is.</p>
+            <p>The scan ran from the Docker bridge, so it does not test cloud firewalls or other network paths. The tools measure configuration and reachability, and none of them estimates how likely a break-in is.</p>
 
-            <p>The September 10 and 11 fixes/rollback runs reproduced the same scores, finding counts, auditor deltas and unrestored paths. That is repeatability on this fixture. Package repositories, images and vulnerability databases can change future runs; comparisons across Hostveil versions also include scoring and coverage changes.</p>
+            <p>A run on September 10 gave the same scores, finding counts and unrestored paths. Later runs can differ, because packages, images and the vulnerability database change.</p>
 
-            <h2 id="reproduce">Reproduce it</h2>
+            <h2 id="reproduce">Reproducing the run</h2>
 
-            <p>Use a disposable VM from <code>scripts/measure/Vagrantfile</code>. The scripts weaken that host intentionally and then modify it. See the linked run record for the exact environment. Run the fixes experiment and the control on separate freshly seeded VMs.</p>
+            <p>Use disposable VMs from <code>scripts/measure/Vagrantfile</code>, a fresh one for each experiment. The scripts weaken the machine they run on.</p>
 
             <div class="code-block"><pre><code># Inside the first disposable VM, using the recorded source commit:
 sudo scripts/measure/seed.sh
@@ -329,9 +320,9 @@ sudo scripts/measure/run.sh -c -p cisc-w2026-seeded-v2 /tmp/fixes.json
 sudo scripts/measure/seed.sh
 sudo scripts/measure/run.sh -c -C -p cisc-w2026-control-v2 /tmp/control.json</code></pre></div>
 
-            <p>Both recorded runs passed <code>check.py</code>. Its rollback check permits residue when Review includes actions marked not reversible; exit 0 does not mean 100% file restoration. The website’s figures are checked against the published raw run, with the control figures checked against their separately named file.</p>
+            <p>With <code>-c</code>, the script also checks that the results are plausible. A passing check does not mean that every file was restored.</p>
 
-            <div class="docs-pager"><a class="button secondary" href="scoring">← Scoring</a><a class="button primary" href="fixing">Fixing &amp; rollback →</a></div>
+            <div class="docs-pager"><a class="button secondary" href="scoring">Previous: Scoring</a><a class="button primary" href="fixing">Next: Fixing &amp; rollback</a></div>
           </article>
         </main>
       </div>

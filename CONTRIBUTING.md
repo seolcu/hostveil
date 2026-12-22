@@ -1,9 +1,11 @@
 # Contributing
 
-Thanks for looking. Hostveil is a single Go binary that scans a Linux server,
-scores it, and fixes what it safely can.
+Hostveil is a single Go binary that scans a Linux server, scores it and fixes
+what it can.
 
-## Getting set up
+## Setup
+
+You need Go 1.26 and nothing else to build and test.
 
 ```bash
 git clone https://github.com/seolcu/hostveil
@@ -12,66 +14,49 @@ go build ./cmd/hostveil
 go test ./...
 ```
 
-Go 1.26. No other tooling is required to build or test.
-
-## Running it for real
-
-The binary compiles and tests everywhere, but only *does* anything on Linux
-with docker, ssh, and a firewall present. **Do not run it against your own
-machine**: it applies changes to system files. Use the Vagrant demo VM, which
-rsyncs your working tree in and rebuilds:
+**Do not run the binary on your own machine**, because it changes system files.
+Use the demo VM, which has weak settings for Hostveil to find:
 
 ```bash
 cd demo && ./run.sh up      # then: ./run.sh scan | web | shell | reset | halt
 ```
 
-The VM is misconfigured intentionally, so it has something to find.
-`./run.sh reset` puts it back.
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) covers the VM setup, the repository
+layout and the website.
 
-## Before you open a pull request
+## Pull requests
 
-Run the same gate CI does:
+Run the same checks as CI before you open one. The script fetches
+`golangci-lint` and names each step that fails.
 
 ```bash
 scripts/gate.sh
 ```
 
-It runs every step, fetches the released `golangci-lint` binary for you, and
-names each step that fails.
+The title becomes the commit subject, and decides the version number and the
+changelog entry. Write it as `fix(check): ...` or `feat(ui): ...`. CI accepts
+only the scopes listed in `.github/workflows/pr-title.yml`.
 
-**Pull request titles matter.** Merges are squashed and the title becomes the
-commit subject, which drives the version bump and the changelog. It must be
-conventional (`fix(check): ...`, `feat(ui): ...`), and the scope comes from a
-closed allowlist enforced by CI. Put the component in the *scope*, never the
-type. The allowlist is in `.github/workflows/pr-title.yml`.
+`AGENTS.md` lists the rules the code follows. Read it before your first change.
+Two of them come up most often:
 
-## What makes a change likely to be merged
+- A checker that could not look at something must say so. It returns
+  `Available() = false`, which skips the domain, or a `check.PartialError`, which
+  marks it as partial. An empty result means that everything was checked and
+  nothing was wrong.
+- A fix is Auto only if it is safe to apply unattended: it can be rolled back,
+  cannot cut off SSH access and has one correct form. Anything else is Review or
+  Manual. The doc comment on `fix.Default()` in `internal/fix/register.go` has
+  the full rule.
 
-Hostveil's main claim is that **its score is accurate**. Most of the
-project's rules exist to protect that, and they are documented as invariants in
-`AGENTS.md`. Read it before a first change. The two that come up most:
+New checks are welcome. Include a test for a correct configuration that must not
+trigger the check, as well as one that must.
 
-- "I couldn't look" must never score the same as "nothing there." A checker
-  that cannot examine its ground reports `Available() = false` (skipped, axis
-  excluded) or returns a `check.PartialError` (degraded, axis flagged). It must
-  never return no findings and let that be read as clean.
-- A fix is Auto only if it is safe to apply unattended. That means
-  reversible, recoverable even if wrong (nothing that can cut off the
-  operator's own SSH access), and unambiguous. Anything else is Review, or
-  Manual. The full standard is the doc comment on `fix.Default()` in
-  `internal/fix/register.go`.
+## Reporting problems
 
-New detection rules are welcome. A rule that fires on a correctly configured
-host is worse than no rule at all, so please include the case that must *not*
-trigger it alongside the case that must.
-
-## Reporting things
-
-- A finding Hostveil misses, or reports wrongly: open an issue. Include
-  the relevant config and what you expected. These are the most useful reports
-  the project gets.
-- A security vulnerability in Hostveil itself: see `SECURITY.md`; report
-  it privately.
+Open an issue if Hostveil misses a problem or reports one wrongly, and include
+the relevant config and what you expected. Report a vulnerability in Hostveil
+itself privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

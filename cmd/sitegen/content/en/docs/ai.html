@@ -1,74 +1,64 @@
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">Docs</a> / AI explanations</p>
             <h1>AI explanations</h1>
-            <p class="lead">AI in Hostveil is optional, advisory-only, and local-first by default. It can add a second opinion in plain words. It never applies changes, and everything works with no AI at all.</p>
+            <p class="lead">Hostveil can ask an AI model to explain a finding. This is optional, and the model cannot change anything on your server. Scores, findings and fixes are worked out without it.</p>
 
-            <h2>Using it</h2>
-            <p>Add <code>--ai</code> to <code>explain</code> for an advisory explanation of a finding:</p>
+            <h2>Explaining one finding</h2>
             <div class="command-box">
               <button class="copy-btn" type="button" data-copy="hostveil explain ssh.rootlogin --ai">Copy</button>
               <pre><code>hostveil explain ssh.rootlogin --ai</code></pre>
             </div>
-            <p>The built-in plain explanation always prints first; <code>--ai</code> appends an <em>AI explanation (advisory)</em> section. If the model is not reachable, Hostveil says so and continues. The command never fails because AI is unavailable.</p>
-            <p>The same explanation is one action away in the other interfaces: the dashboard's finding panel shows an <em>Explain with AI</em> button when a provider answers (and hides the button when none is reachable), while the TUI's detail view answers <code>e</code> and prints a one-line note if no provider is reachable. Neither raises an error when AI is unavailable.</p>
+            <p>The built-in explanation is printed first, followed by the model's answer. If the model cannot be reached, Hostveil says so and the command still succeeds.</p>
+            <p>In the dashboard, use the <em>Explain with AI</em> button on a finding. It is hidden when no provider answers. In the TUI, open a finding and press <code>e</code>.</p>
 
-            <h2 id="context">Judging a fix for this host specifically</h2>
-            <p>A fix's trade-off is generic. <code>cve.outdated-image</code>'s re-pull is attractive on a self-hosted box that wants CVE patches fast, and risky on one that is stable today, and Hostveil has no way to know which side of that this host is on unless it's told. <code>hostveil ai-context</code> saves one line describing the host, remembered until changed:</p>
+            <h2 id="context">Advice for your host</h2>
+            <p>Whether a fix is worth its side effects depends on what the server is for. Describe yours in one line:</p>
             <div class="command-box">
               <button class="copy-btn" type="button" data-copy="hostveil ai-context &quot;a personal media server, want fast security patches more than stability&quot;">Copy</button>
               <pre><code>hostveil ai-context "a personal media server, want fast security patches more than stability"</code></pre>
             </div>
-            <p>Once it's set, every <code>--ai</code> answer (<code>explain</code>, the dashboard button, the TUI's <code>e</code>) reads it automatically and closes with a sentence judging the fix for a host like the one described. <code>hostveil ai-context</code> with no argument shows what's saved; <code>--clear</code> removes it.</p>
-            <p><code>hostveil explain [--ai]</code>, with no finding ID, asks the same question about every fixable finding at once: a deterministic list of what each fix would get you and cost you (no AI required), and with <code>--ai</code>, a one-line verdict per finding (Apply, Skip, or Depends) weighed against the same saved description. The TUI's <code>v</code> key and the dashboard's <em>Advise</em> button reach the same thing.</p>
+            <p>Every later AI answer uses the description and ends with a sentence about whether the fix suits this host. Run <code>hostveil ai-context</code> to see what is saved, or add <code>--clear</code> to remove it.</p>
+            <p><code>hostveil explain</code> without a finding ID lists every finding that has a fix, with the benefit and side effect of each. With <code>--ai</code>, the model adds a verdict for each one: Apply, Skip or Depends. The same list opens with <code>v</code> in the TUI and with <em>Advise</em> in the dashboard.</p>
 
-            <h2>Local by default, an external API by choice</h2>
-            <p><code>HOSTVEIL_AI_PROVIDER</code> selects the backend. It defaults to <strong>Ollama</strong>, running on your own machine, so nothing leaves the host unless you name a different provider explicitly.</p>
+            <h2>Providers</h2>
+            <p><code>HOSTVEIL_AI_PROVIDER</code> selects the model provider. The default is Ollama on your own machine.</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th><code>HOSTVEIL_AI_PROVIDER</code></th><th>Where it runs</th><th>Credential</th><th>Model</th></tr></thead>
                 <tbody>
-                  <tr><td><code>ollama</code> (default)</td><td>On this machine, via <a href="https://ollama.com">Ollama</a></td><td>none</td><td><code>HOSTVEIL_OLLAMA_MODEL</code> (default <code>llama3.2</code>)</td></tr>
+                  <tr><td><code>ollama</code> (default)</td><td>On this machine, with <a href="https://ollama.com">Ollama</a></td><td>none</td><td><code>HOSTVEIL_OLLAMA_MODEL</code> (default <code>llama3.2</code>)</td></tr>
                   <tr><td><code>anthropic</code></td><td>The Claude API</td><td><code>ANTHROPIC_API_KEY</code></td><td><code>HOSTVEIL_ANTHROPIC_MODEL</code> (default <code>claude-opus-5</code>)</td></tr>
-                  <tr><td><code>openai</code></td><td>Any vendor speaking the OpenAI chat-completions shape: OpenAI itself, OpenRouter, Groq, Together, or a self-hosted server on another machine</td><td><code>HOSTVEIL_OPENAI_API_KEY</code></td><td><code>HOSTVEIL_OPENAI_MODEL</code> (required, no cross-vendor default)</td></tr>
+                  <tr><td><code>openai</code></td><td>Any service with an OpenAI-compatible chat completions API, such as OpenAI, OpenRouter, Groq or your own server</td><td><code>HOSTVEIL_OPENAI_API_KEY</code></td><td><code>HOSTVEIL_OPENAI_MODEL</code> (required)</td></tr>
                 </tbody>
               </table>
             </div>
 
-            <h3>Ollama, running locally</h3>
+            <h3>Ollama</h3>
             <p>Install <a href="https://ollama.com">Ollama</a> and pull the model once:</p>
             <div class="code-block"><pre><code>ollama pull llama3.2
 hostveil explain ssh.rootlogin --ai</code></pre></div>
             <p>To use a different local model:</p>
             <div class="code-block"><pre><code>HOSTVEIL_OLLAMA_MODEL=llama3.1 hostveil explain ssh.rootlogin --ai</code></pre></div>
 
-            <h3>An external API, when the machine can't run a local model</h3>
-            <p>A demo host or a small VPS often lacks the memory and CPU to run even a small local model well. Point Hostveil at the Claude API instead:</p>
+            <h3>An external API</h3>
+            <p>A small VPS often cannot run a local model. With the Claude API:</p>
             <div class="code-block"><pre><code>HOSTVEIL_AI_PROVIDER=anthropic ANTHROPIC_API_KEY=sk-... \
   hostveil explain ssh.rootlogin --ai</code></pre></div>
-            <p>Or at any OpenAI-compatible vendor. This example uses OpenRouter:</p>
+            <p>With an OpenAI-compatible service, here OpenRouter:</p>
             <div class="code-block"><pre><code>HOSTVEIL_AI_PROVIDER=openai \
   HOSTVEIL_OPENAI_BASE_URL=https://openrouter.ai/api/v1 \
   HOSTVEIL_OPENAI_API_KEY=sk-or-... \
   HOSTVEIL_OPENAI_MODEL=meta-llama/llama-3.1-8b-instruct \
   hostveil explain ssh.rootlogin --ai</code></pre></div>
-            <p>OpenCode Zen and OpenCode Go are the same shape: each is an OpenAI-compatible gateway with its own base URL, so nothing beyond <code>HOSTVEIL_OPENAI_BASE_URL</code> and a model ID from that vendor's own catalog changes:</p>
-            <div class="code-block"><pre><code>HOSTVEIL_AI_PROVIDER=openai \
-  HOSTVEIL_OPENAI_BASE_URL=https://opencode.ai/zen/v1 \
-  HOSTVEIL_OPENAI_API_KEY=... \
-  HOSTVEIL_OPENAI_MODEL=... \
-  hostveil explain ssh.rootlogin --ai</code></pre></div>
-            <p>Set these in a shell profile or a systemd unit to make the choice permanent for that host. Whichever provider is off-host, credentials and prompts leave the machine. See the privacy note below for exactly what that prompt contains.</p>
+            <p>For another service, change the base URL, the key and the model. OpenCode Zen, for example, uses <code>https://opencode.ai/zen/v1</code>. To keep the choice, set the variables in your shell profile.</p>
 
-            <h2>Advisory only, and private by design</h2>
-            <div class="callout">
-              <span class="callout-label">What the model can and can't do</span>
-              <p>The AI can only <strong>explain</strong>. It has no ability to apply, change, or drive any fix. Scores, findings, and fixes are computed entirely without it.</p>
-            </div>
+            <h2>What is sent</h2>
             <div class="callout warn">
               <span class="callout-label">Privacy</span>
-              <p>Only human-readable fields are sent to the model: a finding's title, service, description, how-to-fix text, and its fix's benefit/side-effect summary. Raw evidence values such as secrets, ports, and file paths are <strong>never</strong> included in the prompt, so sensitive detail does not leave the host even when you opt in, including when you opt into an off-host provider. If a host description is saved (<code>hostveil ai-context</code>), that text is sent too, since it's the whole reason to ask, so write it accordingly. What does leave the host with <code>anthropic</code> or <code>openai</code> is that reduced prompt itself, sent to whichever API you configured; with the default <code>ollama</code> nothing leaves the host at all.</p>
+              <p>With <code>ollama</code>, nothing leaves the host unless you point <code>HOSTVEIL_OLLAMA_HOST</code> at another machine. With <code>anthropic</code> or <code>openai</code>, Hostveil sends the finding's title, service name, description, fix guidance and the fix's benefit and side effect, plus your host description if you saved one.</p>
+              <p>The evidence behind a finding, which can contain secrets, is never sent. The description and guidance can still name a file path, a port or a container image on your host.</p>
             </div>
 
             <div class="docs-pager">
-              <a class="button secondary" href="interfaces">← Interfaces</a>
-              <a class="button primary" href="roadmap">Roadmap →</a>
+              <a class="button secondary" href="interfaces">Previous: Interfaces</a>
+              <a class="button primary" href="roadmap">Next: Roadmap</a>
             </div>

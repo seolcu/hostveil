@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Hostveil; guided security hardening for self-hosted Linux servers</title>
-    <meta name="description" content="Hostveil scans your Linux home server for the security mistakes that get self-hosters hacked (Docker Compose, SSH, firewall, auto-updates), explains them in plain language, and fixes them with preview, backup, and one-command rollback.">
+    <title>Hostveil: security checks and fixes for self-hosted Linux servers</title>
+    <meta name="description" content="Hostveil finds insecure settings on a Linux home server (Docker Compose, SSH, firewall, updates), explains them, and fixes them with a preview, a backup and rollback.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-    <meta property="og:title" content="Hostveil; guided hardening for self-hosters">
-    <meta property="og:description" content="One local binary that finds the security mistakes on your Linux home server, explains them in plain language, and fixes them safely with preview, backup, and rollback. Optional CVE scan and local AI.">
+    <meta property="og:title" content="Hostveil: security checks for self-hosted servers">
+    <meta property="og:description" content="A local program that finds insecure settings on your Linux home server, explains them, and fixes them with a preview, a backup and rollback.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://hostveil.seolcu.com/">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -28,17 +28,8 @@
     <script src="script.js" defer></script>
     <script src="lang-suggest.js" defer></script>
     <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
+      // Send a reader whose browser prefers Korean to the Korean page, unless
+      // they have already chosen a language with the switcher.
       (function () {
         try {
           if (localStorage.getItem("hostveil.lang")) return;
@@ -49,9 +40,9 @@
               location.replace("/ko/" + location.search + location.hash);
               return;
             }
-            if (tag.indexOf("en") === 0) return; // English first: stay
+            if (tag.indexOf("en") === 0) return;
           }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
+        } catch (e) { /* no storage: stay on the English page */ }
       })();
     </script>
   </head>
@@ -82,7 +73,7 @@
           <div class="hero-copy">
             <p class="eyebrow">Guided security hardening for self-hosters</p>
             <h1>Security checks and safe fixes for self-hosted servers</h1>
-            <p class="lede">Hostveil finds the misconfigurations that get self-hosted Linux servers hacked, explains them in plain language, and fixes them with a preview, a backup, and one-command rollback.</p>
+            <p class="lede">Hostveil finds insecure settings on a self-hosted Linux server and explains each one. You see every change before it is made, and file changes can be rolled back.</p>
             <div class="hero-actions" aria-label="Primary actions">
               <a class="button primary" href="#install">Install</a>
               <a class="button secondary" href="https://github.com/seolcu/hostveil">Source</a>
@@ -110,10 +101,10 @@
 
       <section class="trust-strip" aria-label="Project facts">
         <div class="container stats-grid">
-          <div><strong>1 binary</strong><span>Runs on the host you control, with no external service or account.</span></div>
-          <div><strong>Native checks</strong><span>SSH, firewall, and updates without extra tools</span></div>
-          <div><strong>Signed releases</strong><span>An SBOM and build provenance on every archive</span></div>
-          <div><strong>Rollback ready</strong><span>Every fix backs up first and can be undone</span></div>
+          <div><strong>1 binary</strong><span>Runs on your own server and needs no account</span></div>
+          <div><strong>Native checks</strong><span>SSH, firewall and updates without extra tools</span></div>
+          <div><strong>Signed releases</strong><span>An SBOM and build provenance for every archive</span></div>
+          <div><strong>Rollback</strong><span>Files are backed up before a fix changes them</span></div>
         </div>
       </section>
 
@@ -121,29 +112,29 @@
         <div class="container">
           <div class="section-heading">
             <p class="eyebrow">Features</p>
-            <h2>Guided fixes from scan to rollback</h2>
-            <p>Hostveil lists the problems on a host by severity, in plain language, and walks you through fixing each one safely.</p>
+            <h2>Checks, explanations and fixes</h2>
+            <p>Hostveil sorts what it finds by severity and shows how to fix each problem.</p>
           </div>
           <div class="feature-grid">
             <article class="feature-card">
-              <span class="card-kicker">Plain language</span>
-              <h3>Risk explained in plain language</h3>
-              <p>Each finding says who could do what if it stays, and how to fix it. Every checked area combines into one 0–100 weighted geometric mean.</p>
+              <span class="card-kicker">Explanations</span>
+              <h3>What each problem means</h3>
+              <p>Each finding says what an attacker could do with it and how to fix it. A score from 0 to 100 shows how the whole host is doing.</p>
             </article>
             <article class="feature-card">
               <span class="card-kicker">Reversible fixes</span>
               <h3>Fixes with a preview and a backup</h3>
-              <p>Every automated fix shows the exact change first and backs up the file before writing it. <code>hostveil rollback</code> restores the original.</p>
+              <p>Hostveil shows the exact change and backs up the file before writing it. <code>hostveil rollback</code> restores the original. A fix that runs a command, such as a package upgrade, cannot be rolled back, and Hostveil says so.</p>
             </article>
             <article class="feature-card">
               <span class="card-kicker">Runs locally</span>
               <h3>Checks that stay on your server</h3>
-              <p>Reads your Compose files and host configuration locally. Native checks mean nothing extra to install for SSH, firewall, and update hardening.</p>
+              <p>Hostveil reads your Compose files and system configuration on the server itself. Most checks need nothing else installed.</p>
             </article>
             <article class="feature-card accent-card">
               <span class="card-kicker">Optional</span>
-              <h3>Image CVE scanning and local AI explanations</h3>
-              <p>Trivy image scanning is used if present and skipped if not. AI explanations are opt-in and default to a local model, so by default nothing leaves the host.</p>
+              <h3>CVE scanning and AI explanations</h3>
+              <p>If Trivy is installed, Hostveil also looks for known vulnerabilities in container images and host packages. AI explanations are off until you ask for them, and use a model on your own machine by default.</p>
             </article>
           </div>
         </div>
@@ -154,20 +145,20 @@
           <div>
             <p class="eyebrow">Coverage</p>
             <h2>Misconfigurations that lead to break-ins</h2>
-            <p>Exposed databases, a Docker socket handed to a container, root SSH login, no firewall, unpatched packages. Hostveil checks these paths in one scan.</p>
+            <p>One scan covers problems such as a database open to the network, root login over SSH, a missing firewall and packages without security updates.</p>
           </div>
           <div class="check-stack">
             <article>
               <strong>Docker &amp; Compose</strong>
-              <p>Privileged mode, host networking, Docker socket mounts, exposed datastores and admin panels, missing no-new-privileges, unsafe bind mounts, and hardcoded secrets, found by a native audit of your Compose files.</p>
+              <p>Exposed databases and admin panels, privileged containers, Docker socket mounts, unsafe bind mounts and passwords written into Compose files.</p>
             </article>
             <article>
               <strong>SSH, firewall &amp; updates</strong>
-              <p>Native checks for root login and password auth in sshd_config, whether a firewall is active, and whether automatic security updates are enabled. No external audit tool required.</p>
+              <p>Root and password login over SSH, whether a firewall is active, and whether security updates install automatically.</p>
             </article>
             <article>
-              <strong>Image CVEs (optional)</strong>
-              <p>When Trivy is installed, Hostveil scans the images your Compose services run and models "no patch available yet" as a first-class state. An image it could not scan never gets a perfect score.</p>
+              <strong>Vulnerabilities (optional)</strong>
+              <p>With Trivy installed, Hostveil scans your container images and host packages, and shows which vulnerabilities have an update and which do not yet.</p>
             </article>
           </div>
         </div>
@@ -178,16 +169,16 @@
           <div class="section-heading">
             <p class="eyebrow">Product</p>
             <h2>Terminal UI and web dashboard</h2>
-            <p>Run the TUI by default, or serve the same scan over localhost when a browser is better for review. Both drive the exact same fix-and-rollback engine, and both ship the same six color themes.</p>
+            <p>Work in the terminal, or open the dashboard in a browser. Both show the same findings and can apply and roll back the same fixes.</p>
           </div>
           <div class="screens-grid">
             <figure class="screenshot-card" data-lightbox="tui" role="button" tabindex="0" aria-label="Enlarge TUI screenshot">
               <img src="assets/tui.png" alt="Hostveil terminal UI: findings with severity filters and multi-select" width="1194" height="609" loading="lazy">
-              <figcaption><strong>TUI</strong><span>Keyboard-driven findings with severity and domain filters, multi-select, plain-language detail, and fix preview.</span></figcaption>
+              <figcaption><strong>TUI</strong><span>Findings with severity and domain filters, multi-select, details and a fix preview. Runs in any terminal, including over SSH.</span></figcaption>
             </figure>
             <figure class="screenshot-card" data-lightbox="web" role="button" tabindex="0" aria-label="Enlarge Web UI screenshot">
               <img src="assets/web.png" alt="Hostveil web dashboard: score, coverage notice, filter chips, and the overview of the scan" width="1500" height="760" loading="lazy">
-              <figcaption><strong>Web UI</strong><span>Localhost dashboard: score and per-domain axes, what changed since the last scan, filter chips, and an overview that reads the scan back to you.</span></figcaption>
+              <figcaption><strong>Web UI</strong><span>The score of each domain, what changed since the last scan, and an overview. Reachable only from the server itself or through SSH port forwarding.</span></figcaption>
             </figure>
           </div>
         </div>
@@ -197,8 +188,8 @@
         <div class="container">
           <div class="section-heading">
             <p class="eyebrow">Measured</p>
-            <h2>Before and after, measured with outside tools</h2>
-            <p>Hostveil's own score cannot show whether its fixes worked, so a seeded server was measured with tools unrelated to Hostveil: Lynis, Docker's CIS benchmark, and a TCP scan from a container on the Docker bridge. The September 11, 2026 run compares the seeded host with the state after Auto and Review fixes and service restarts.</p>
+            <h2>Measurements with other tools</h2>
+            <p>To check the fixes independently, a test server was measured with Lynis, Docker's CIS benchmark and a TCP port scan from a container on the Docker bridge. "Before" is the server set up with insecure settings, and "Reviewed" is the same server after the Auto and Review fixes and service restarts, on September 11, 2026.</p>
           </div>
           <div class="ledger-chart-grid">
             <div class="ledger-bar-group">
@@ -254,7 +245,7 @@
               </div>
             </div>
           </div>
-          <p class="measured-note">One seeded Ubuntu VM running Nextcloud, Jellyfin, Portainer and their datastores, with services published on <code>0.0.0.0</code>, root SSH login allowed and no firewall. Rollback restored <span data-measured="rollback.paths_restored_exactly">25</span> of <span data-measured="rollback.paths_changed_by_fixes">28</span> changed paths (<span data-measured="rollback.fidelity">89</span>%). Irreversible actions left changes behind; the external scan and socket list also differed. <a href="docs/measurements">How this was measured, and what did not move &rarr;</a></p>
+          <p class="measured-note">The server was one Ubuntu VM running Nextcloud, Jellyfin, Portainer and their datastores, with services published on <code>0.0.0.0</code>, root SSH login allowed and no firewall. Rollback restored <span data-measured="rollback.paths_restored_exactly">25</span> of <span data-measured="rollback.paths_changed_by_fixes">28</span> changed paths (<span data-measured="rollback.fidelity">89</span>%). Fixes that run commands left changes behind, and the port scan and list of open sockets also differed after rollback. <a href="docs/measurements">Method and full results</a></p>
         </div>
       </section>
 
@@ -263,7 +254,7 @@
           <div class="section-heading">
             <p class="eyebrow">Roadmap</p>
             <h2>Planned coverage</h2>
-            <p>Eight detection domains have shipped as named releases so far, from AI agent runtimes in 3.1.0 through forensic readiness in 3.36.0. More are next, and a few things are ruled out.</p>
+            <p>These are some of the domains added since version 3.0, and what is planned next.</p>
           </div>
           <ol class="rt-track">
             <li><span class="rt-version">3.22.0</span><span class="rt-label">Reverse proxy</span></li>
@@ -273,7 +264,7 @@
             <li class="rt-more"><span class="rt-version">Next</span><span class="rt-label">More agent runtimes, more proxies, wider distro coverage</span></li>
           </ol>
           <div class="button-row">
-            <a class="button primary" href="docs/roadmap">Full roadmap →</a>
+            <a class="button primary" href="docs/roadmap">Full roadmap</a>
           </div>
         </div>
       </section>
@@ -285,10 +276,10 @@
             <h2>Four steps from scan to rollback</h2>
           </div>
           <ol class="flow-list">
-            <li><div class="flow-step-head"><span>01</span><strong>Scan locally</strong></div><p>Run <code>hostveil</code> on your Linux server. Areas that need Docker or Trivy are skipped when those are absent.</p></li>
-            <li><div class="flow-step-head"><span>02</span><strong>Understand</strong></div><p>Findings are prioritized by severity with a plain-language explanation of what and why. A host with nothing to report is marked Clean.</p></li>
-            <li><div class="flow-step-head"><span>03</span><strong>Apply fixes</strong></div><p>Auto for the safe unattended fix, Review when you choose an alternative or confirm a warning, Manual when the change is yours to make, with the steps written out.</p></li>
-            <li><div class="flow-step-head"><span>04</span><strong>Roll back anytime</strong></div><p>Every applied fix is backed up first and reversible through <code>hostveil rollback</code>.</p></li>
+            <li><div class="flow-step-head"><span>01</span><strong>Scan locally</strong></div><p>Run <code>hostveil</code> on your Linux server. Checks that need Docker or Trivy are skipped if those are not installed.</p></li>
+            <li><div class="flow-step-head"><span>02</span><strong>Read the findings</strong></div><p>They are sorted by severity, and each one explains the problem and its risk.</p></li>
+            <li><div class="flow-step-head"><span>03</span><strong>Apply fixes</strong></div><p><strong>Auto</strong> fixes can be applied together. A <strong>Review</strong> fix asks you to choose an option or confirm a warning. For a <strong>Manual</strong> finding, Hostveil lists the steps and you make the change.</p></li>
+            <li><div class="flow-step-head"><span>04</span><strong>Roll back</strong></div><p>If a file change causes trouble, <code>hostveil rollback</code> restores the earlier version.</p></li>
           </ol>
         </div>
       </section>
@@ -298,7 +289,7 @@
           <div>
             <p class="eyebrow">Install</p>
             <h2>One-line install</h2>
-            <p>The installer downloads the release binary, verifies checksums, and installs Hostveil. Trivy is optional. Install it later if you want image CVE scanning.</p>
+            <p>The installer downloads the latest release, verifies its checksum and installs it. Trivy is optional and can be added later.</p>
             <div class="button-row">
               <a class="button primary" href="https://github.com/seolcu/hostveil/releases/latest">Latest release</a>
               <a class="button secondary" href="/docs/">Docs</a>
@@ -314,7 +305,7 @@ hostveil
 # Web UI on localhost
 hostveil serve
 
-# Scan, then fix everything safe
+# Scan, then apply the Auto fixes
 hostveil scan
 hostveil fix --all</code></pre>
           </div>
@@ -330,19 +321,19 @@ hostveil fix --all</code></pre>
           <div class="faq-grid">
             <article>
               <h3>Does it upload my data?</h3>
-              <p>No. Hostveil runs locally. Even the optional AI explanations default to a model on your own machine.</p>
+              <p>No. Findings stay on your server unless you set up a webhook or an external AI service yourself.</p>
             </article>
             <article>
               <h3>Will a fix break my server?</h3>
-              <p>You see the exact change before it applies, the original is backed up first, and <code>hostveil rollback</code> undoes it.</p>
+              <p>It can, so you see the exact change first. A Review fix warns you about what may stop working. File changes are backed up, and <code>hostveil rollback</code> restores them.</p>
             </article>
             <article>
-              <h3>What if a fix has tradeoffs?</h3>
-              <p>It becomes a Review fix. Hostveil shows the alternatives or a warning naming what can break, and applies it only after you confirm.</p>
+              <h3>Can Hostveil lock me out over SSH?</h3>
+              <p>Auto fixes cannot. Some Review fixes can, such as turning password login off before you have added an SSH key. Read the warning, and keep a second session open.</p>
             </article>
             <article>
               <h3>Do I need Docker or Trivy?</h3>
-              <p>No. SSH, firewall, and update checks run natively. Docker and Trivy checks are used when present and skipped if not.</p>
+              <p>No. Their checks are skipped if they are not installed, and the rest still run.</p>
             </article>
           </div>
         </div>
