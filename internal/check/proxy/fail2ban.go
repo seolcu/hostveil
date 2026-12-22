@@ -88,7 +88,8 @@ func unitLoaded(ctx context.Context, r platform.CommandRunner, unit string) (loa
 }
 
 // nginxJailEnabled reads jail.d/*.conf, jail.local and jail.d/*.local in
-// fail2ban's precedence order, so a later file overrides an earlier one.
+// fail2ban's precedence order, so a later file overrides an earlier one. A value in
+// the jail's own section beats [DEFAULT] whichever file comes last.
 func (c *Checker) nginxJailEnabled() (enabled bool, unread []string) {
 	dir := c.fail2banDir()
 	jailD := filepath.Join(dir, "jail.d")
@@ -115,6 +116,7 @@ func (c *Checker) nginxJailEnabled() (enabled bool, unread []string) {
 		}
 	}
 
+	jailSet, byDefault := false, false
 	for _, f := range files {
 		b, err := platform.ReadFileBounded(f, 1<<20)
 		if err != nil {
@@ -122,8 +124,14 @@ func (c *Checker) nginxJailEnabled() (enabled bool, unread []string) {
 			continue
 		}
 		if v, set := jailEnabledIn(string(b), "nginx-botsearch"); set {
-			enabled = v
+			enabled, jailSet = v, true
 		}
+		if v, set := jailEnabledIn(string(b), "DEFAULT"); set {
+			byDefault = v
+		}
+	}
+	if !jailSet {
+		enabled = byDefault
 	}
 	return enabled, unread
 }
