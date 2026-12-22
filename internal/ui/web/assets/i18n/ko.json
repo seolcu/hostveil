@@ -101,6 +101,7 @@
 "Scanning": "스캔하는 중",
 "Scanning the host…": "호스트를 스캔하는 중…",
 "Score over {n} scans": "최근 {n}번 스캔의 점수",
+"Score: N/A": "점수: N/A",
 "Score: {n}/100": "점수: {n}/100",
 "Security": "보안",
 "Select all Auto": "Auto 항목 모두 선택",

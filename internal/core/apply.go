@@ -250,7 +250,11 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		return model.FixOutcome{}, e.undoAfterFailedFollowUp(ctx, a, saved.ID, err)
 	}
 
-	return model.FixOutcome{Diff: d, CheckpointID: saved.ID, RestartHint: f.Service}, nil
+	out := model.FixOutcome{Diff: d, RestartHint: f.Service}
+	if saved.Reversible() {
+		out.CheckpointID = saved.ID
+	}
+	return out, nil
 }
 
 // discardAfter discards the checkpoint of a fix that changed nothing, and

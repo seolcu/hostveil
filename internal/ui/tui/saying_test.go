@@ -34,6 +34,15 @@ func TestEverySummaryDrawsItsTickFromTheGlyphTable(t *testing.T) {
 	}
 }
 
+func TestASummaryWithNoScoreSaysNA(t *testing.T) {
+	m := &appModel{gl: glyph.Plain}
+	for _, got := range []string{m.applySummary(model.FixOutcome{Success: true}), m.rollbackSummary(model.RollbackOutcome{})} {
+		if !strings.Contains(got, "New score: N/A") || strings.Contains(got, "/100") {
+			t.Errorf("summary = %q", got)
+		}
+	}
+}
+
 // A summary is several facts on separate lines, and the message screen keeps them
 // apart. textwidth.Wrap treats a newline as a space, so wrapping the whole status
 // at once would join them.

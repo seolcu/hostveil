@@ -1249,9 +1249,16 @@ func clamp(v, lo, hi int) int {
 // cost, how to undo it, what to restart. Joined into a paragraph they would be
 // word-wrapped wherever the column fell.
 
+func newScoreLine(s model.ScoreBreakdown) string {
+	if !s.Applicable {
+		return "New score: N/A"
+	}
+	return fmt.Sprintf("New score: %d/100", s.Overall)
+}
+
 func (m *appModel) applySummary(o model.FixOutcome) string {
 	lines := []string{m.gl.Of(glyph.OK) + " Fix applied.", ""}
-	lines = append(lines, fmt.Sprintf("New score: %d/100", o.NewScore.Overall))
+	lines = append(lines, newScoreLine(o.NewScore))
 	if o.CheckpointID != "" {
 		lines = append(lines, "Press h to undo it.")
 	}
@@ -1272,7 +1279,7 @@ func (m *appModel) rollbackSummary(o model.RollbackOutcome) string {
 	lines := []string{
 		m.gl.Of(glyph.OK) + " Rolled back.", "",
 		fmt.Sprintf("Restored %d %s", len(o.RestoredFiles), files),
-		fmt.Sprintf("New score: %d/100", o.NewScore.Overall),
+		newScoreLine(o.NewScore),
 	}
 	if o.RestartService != "" {
 		lines = append(lines, "", m.gl.Of(glyph.Warning)+" "+model.RestartNote(o.RestartService))

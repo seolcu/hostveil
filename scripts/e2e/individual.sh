@@ -666,8 +666,18 @@ scenario_reboot_preview() {
 scenario_fedora_updates() {
     command -v dnf5 >/dev/null || fail "this scenario is for a dnf5 host (Fedora 41 or later)"
 
+    step "dnf metadata is downloaded"
+    # A slow mirror can take longer than the scan's own limit on dnf, so the
+    # download happens here, where it can be retried.
+    local try
+    for try in 1 2 3; do
+        timeout 300 dnf makecache -q && break
+        ((try < 3)) || fail "dnf could not download its metadata in $try attempts"
+        sleep 10
+    done
+
     step "updates.pending-security: Hostveil counts what dnf lists"
-    # Scan first, so both read the metadata the scan refreshed.
+    # Scan first: it may refresh the metadata, which the count then reads with -C.
     local reported listed
     reported=$(count updates.pending-security)
     listed=$(dnf -q -C updateinfo list --security 2>/dev/null | awk '$2 == "security"' | wc -l)

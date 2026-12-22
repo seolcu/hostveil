@@ -267,7 +267,10 @@ func TestAnIrreversibleEditHasNoRollback(t *testing.T) {
 	if len(cps) != 1 || cps[0].Reversible {
 		t.Fatalf("checkpoints = %+v; want one record that is not reversible", cps)
 	}
-	if _, err := e.Rollback(out.CheckpointID); err == nil {
+	if out.CheckpointID != "" {
+		t.Errorf("the outcome offers rollback of %q", out.CheckpointID)
+	}
+	if _, err := e.Rollback(cps[0].ID); err == nil {
 		t.Error("an irreversible edit was rolled back")
 	}
 	if _, err := os.Stat(path); err != nil {
