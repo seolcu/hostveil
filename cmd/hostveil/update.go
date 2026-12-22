@@ -8,6 +8,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/seolcu/hostveil/internal/addon"
 	"github.com/seolcu/hostveil/internal/history"
 	"github.com/seolcu/hostveil/internal/platform"
 	"github.com/seolcu/hostveil/internal/selfupdate"
@@ -70,11 +71,11 @@ func cmdUpdate(ctx context.Context, args []string) int {
 	}
 	if selfupdate.SameVersion(version, rel.Version) {
 		fmt.Printf("Hostveil %s is the latest version.\n", version)
-		return 0
+		return addonUpdateCode(ctx, runner, check)
 	}
 	if selfupdate.IsNewer(version, rel.Version) {
 		fmt.Printf("Hostveil %s is already newer than the latest release (%s).\n", version, rel.Version)
-		return 0
+		return addonUpdateCode(ctx, runner, check)
 	}
 	fmt.Printf("Hostveil %s is installed; %s is available.\n", version, rel.Version)
 	if check {
@@ -110,7 +111,16 @@ func cmdUpdate(ctx context.Context, args []string) int {
 	}
 	selfupdate.SaveCache(stateDir(), selfupdate.Cache{CheckedAt: time.Now(), Latest: rel.Version})
 	fmt.Printf("✓ Hostveil %s installed.\n", rel.Version)
-	return 0
+	return addonUpdateCode(ctx, runner, false)
+}
+
+// addonUpdateCode updates the installed add-ons unless this is only a check,
+// and returns the exit code.
+func addonUpdateCode(ctx context.Context, r platform.CommandRunner, check bool) int {
+	if check || updateAddons(ctx, r) {
+		return 0
+	}
+	return 1
 }
 
 // runUpdate does the origin's own kind of update. Each path verifies before it
@@ -121,10 +131,9 @@ func runUpdate(ctx context.Context, r platform.CommandRunner, o selfupdate.Origi
 		return selfupdate.Rebuild(ctx, r)
 	}
 
-	asset := rel.Asset
 	if o == selfupdate.OriginDeb || o == selfupdate.OriginRPM {
-		var err error
-		if asset, err = selfupdate.PackageAsset(o, rel.Version); err != nil {
+		asset, err := selfupdate.PackageAsset(o, rel.Version)
+		if err != nil {
 			return err
 		}
 		if rel, err = rel.WithAsset(asset); err != nil {
@@ -132,38 +141,48 @@ func runUpdate(ctx context.Context, r platform.CommandRunner, o selfupdate.Origi
 		}
 	}
 
-	fmt.Printf("  · downloading %s\n", asset)
-	data, err := selfupdate.Download(ctx, downloadClient(), rel)
-	if err != nil {
-		return err
-	}
-	fmt.Println("  ✓ checksum matches the release")
-
-	path, cleanup, err := selfupdate.WriteTemp(asset, data)
+	data, path, cleanup, err := fetchVerified(ctx, r, selfupdate.Hostveil, rel)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 
-	switch checked, err := selfupdate.Provenance(ctx, r, path); {
-	case err != nil:
-		return err
-	case checked:
-		fmt.Println("  ✓ build provenance verified")
-	default:
-		fmt.Println("  · provenance not checked (install the GitHub CLI to enable it)")
-	}
-
 	switch o {
 	case selfupdate.OriginDeb, selfupdate.OriginRPM:
 		return selfupdate.InstallPackage(ctx, r, o, path)
 	default:
-		bin, err := selfupdate.BinaryFromArchive(data)
+		bin, err := selfupdate.BinaryFromArchive(selfupdate.Hostveil, data)
 		if err != nil {
 			return err
 		}
 		return selfupdate.Replace(exe, bin)
 	}
+}
+
+// fetchVerified downloads a release file, checks it against the release's
+// checksums and, where gh is available, its build provenance. The file is also
+// left at path, for a package tool, until cleanup is called.
+func fetchVerified(ctx context.Context, r platform.CommandRunner, p selfupdate.Product, rel selfupdate.Release) (data []byte, path string, cleanup func(), err error) {
+	fmt.Printf("  · downloading %s\n", rel.Asset)
+	data, err = selfupdate.Download(ctx, downloadClient(), rel)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	fmt.Println("  ✓ checksum matches the release")
+	path, cleanup, err = selfupdate.WriteTemp(rel.Asset, data)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	switch checked, err := selfupdate.Provenance(ctx, r, p, path); {
+	case err != nil:
+		cleanup()
+		return nil, "", nil, err
+	case checked:
+		fmt.Println("  ✓ build provenance verified")
+	default:
+		fmt.Println("  · provenance not checked (install the GitHub CLI to enable it)")
+	}
+	return data, path, cleanup, nil
 }
 
 func cmdUninstall(ctx context.Context, args []string) int {
@@ -207,6 +226,15 @@ func cmdUninstall(ctx context.Context, args []string) int {
 		return 1
 	}
 	fmt.Println("✓ Hostveil removed.")
+	for _, a := range addon.All {
+		switch removed, err := addon.Remove(a); {
+		case err != nil:
+			fmt.Fprintf(os.Stderr, "hostveil: the %s add-on was not removed: %v\n", a.Name, err)
+			return 1
+		case removed:
+			fmt.Printf("✓ The %s add-on removed.\n", a.Name)
+		}
+	}
 	return 0
 }
 

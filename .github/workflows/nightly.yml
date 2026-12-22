@@ -8,7 +8,7 @@ name: Nightly
 # to open a pull request. For a tool whose entire job is telling operators
 # about vulnerabilities, that is the wrong way round.
 #
-# Fuzzing is the other half. Six targets exist and CI has only ever
+# Fuzzing is the other half. Five targets exist and CI has only ever
 # executed their committed seeds, which is the one thing a seed corpus
 # already guarantees. Time is the input fuzzing needs and a pull request
 # cannot afford to give it.
@@ -59,8 +59,6 @@ jobs:
             target: FuzzUnified
           - package: ./internal/json5
             target: FuzzJSON5Edit
-          - package: ./internal/triage
-            target: FuzzParseTimestamp
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7

@@ -13,7 +13,7 @@ import (
 func needsRoot(cmd string) bool {
 	switch cmd {
 	case "scan", "tui", "fix", "serve", "web", "explain", "export", "ai-context", "rollback", "history",
-		"diagnostics", "update", "uninstall", "triage":
+		"diagnostics", "update", "uninstall", "addon":
 		return true
 	}
 	return false

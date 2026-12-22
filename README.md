@@ -120,7 +120,7 @@ hostveil fix --all --review  # and the Review ones too, after reading what they 
 hostveil rollback <id>   # undo a previously applied fix
 hostveil history         # list applied fixes and their rollback IDs
 hostveil history --scans # the score of every saved scan, oldest first
-hostveil triage          # collect a compromise triage bundle and inspect it
+hostveil addon install triage   # add-on: check whether this host was compromised
 hostveil diagnostics     # collect version/OS/crash/scan info locally for a bug report (never uploaded)
 hostveil explain <id>    # explain a finding (add --ai for an AI second opinion)
 hostveil export --format markdown --output report.md  # or json, sarif
@@ -352,7 +352,7 @@ on. These checks stand behind it:
   drifts from the code. Every domain table, every finding ID in a screenshot
   and every figure on the measured-results page is checked against the
   program.
-- 6 fuzz targets run nightly, five minutes each, over the config editors and
+- 5 fuzz targets run nightly, five minutes each, over the config editors and
   parsers that rewrite your files.
 - Every pull request runs the real binary through scan, fix, history, rollback
   and rescan inside a seeded Debian container.

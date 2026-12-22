@@ -123,7 +123,9 @@ func run(ctx context.Context, args []string) (code int) {
 	case "history":
 		return cmdHistory(ctx, args)
 	case "triage":
-		return cmdTriage(ctx, args)
+		return cmdTriage(args)
+	case "addon":
+		return cmdAddon(ctx, args)
 	case "diagnostics":
 		return cmdDiagnostics(ctx, args)
 	case "update":
@@ -194,13 +196,16 @@ Usage:
   hostveil rollback <id> [flags] Undo a previously applied fix
   hostveil history [--scans]     List applied fixes and their rollback IDs;
                                  --scans lists the score of every saved scan
-  hostveil triage [flags]        Collect a read-only evidence bundle and say
-                                 whether it shows a compromise; "triage verify
-                                 DIR" re-hashes a bundle
+  hostveil addon [list]          List add-ons and whether they are installed
+  hostveil addon install <name>  Install or update an add-on (--yes to not ask)
+  hostveil addon remove <name>   Remove an add-on
+  hostveil triage [args]         Check whether this host has been compromised;
+                                 needs the triage add-on
   hostveil diagnostics [flags]   Collect version/OS/crash/scan info into one
                                  file to attach to a bug report by hand
-  hostveil update [flags]        Update Hostveil to the latest release
-  hostveil uninstall [--yes]     Remove Hostveil, keeping its saved state
+  hostveil update [flags]        Update Hostveil and its installed add-ons
+  hostveil uninstall [--yes]     Remove Hostveil and its add-ons, keeping its
+                                 saved state
   hostveil version               Print the version (also: --version, -V)
   hostveil help                  Show this help (also: --help, -h)
 
@@ -272,18 +277,6 @@ Diagnostics flags:
                   use only)
   --output FILE   Write the report to FILE instead of printing it
 
-Triage flags:
-  --out DIR       Write the evidence bundle to DIR (default
-                  ./hostveil-triage-<host>-<time>); another disk if you can
-  --since SPAN    How far back to read logs and file changes (default 30d)
-  --sign-key FILE Ed25519 private key PEM to sign manifest.json (writes manifest.sig)
-  --pub-key FILE  Ed25519 public key PEM for "triage verify" to check manifest.sig
-  --tsa URL       RFC 3161 TSA URL to timestamp manifest.json (writes manifest.tsr)
-  --tsa-ca FILE   PEM root certificate "triage verify" requires the timestamp
-                  to be issued under (default: the system's roots)
-  "triage seal --sign-key FILE --tsa URL DIR" signs and timestamps a bundle
-  after it was copied to another machine, so the key never touches this host.
-
 TUI and dashboard flags:
   --theme NAME    Color theme: hostveil (default), onedark, gruvbox,
                   nord, catppuccin, tokyonight. The TUI's picker (press t) remembers
@@ -310,8 +303,6 @@ Exit status:
        host than it should have; a clean-looking result you cannot trust
   A domain skipped for a missing dependency, or degraded to partial coverage,
   does not change the status; both are reported in the output instead.
-  hostveil triage exits 3 when the bundle shows a sign of compromise, 0 when
-  it does not, and 1 on a collection or analysis error.
   hostveil update --check adds 10: a newer release is available. Without
   --check, update and every other command exit 0 on success, 1 on failure,
   and 2 on a usage error. fix --all exits 1 if any fix failed or the batch
