@@ -41,10 +41,9 @@ func registerFilePerms(r *Registry) {
 
 // filePermsBenefit is the Benefit of each finding buildTightenMode serves.
 var filePermsBenefit = map[string]string{
-	"agent.config-perms": "Stops other local accounts on this host reading the agent runtime's own " +
-		"configuration, which can carry API keys and tool permissions.",
-	"agent.secret-exposed": "Stops other local accounts reading a secret file the agent runtime keeps " +
-		"in its state directory.",
+	"agent.config-perms": "Other accounts on this host can no longer open the agent's settings or " +
+		"data.",
+	"agent.secret-exposed": "Other accounts on this host can no longer read the agent's keys.",
 	"fileperms.shadow": "Only root and the shadow group can read the password hashes, so other " +
 		"accounts can no longer copy them and guess the passwords.",
 	"fileperms.passwd": "Only root can change the account list, so no other account can add a user " +

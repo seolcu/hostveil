@@ -135,62 +135,87 @@ func DefaultRuntimes() []Runtime {
 			Danger: []DangerRule{
 				{
 					ID: "agent.exec-unrestricted", Key: "tools.exec.security", Bad: []string{"full"},
-					Good:     []any{"deny", "ask"},
-					Sev:      model.SeverityHigh,
-					Title:    "Agent can run shell commands without approval",
-					Desc:     "The agent is allowed to execute shell commands on this host with no approval step. Anything that can steer the agent (a malicious web page it reads, a poisoned document, a message from an untrusted contact) can run commands as the user it runs as.",
-					HowToFix: "Set `tools.exec.security` to `deny` (or `ask`) and `tools.exec.ask` to `always`, so command execution requires an explicit approval.",
+					Good:  []any{"deny", "ask"},
+					Sev:   model.SeverityHigh,
+					Title: "Agent can run shell commands without approval",
+					Desc: "The agent runs shell commands on this host without asking you. A " +
+						"web page, document or message it reads can contain instructions that trick " +
+						"it, and the commands then run with the rights of the agent's account.",
+					HowToFix: "Set `tools.exec.ask` to `always` so that you approve each shell " +
+						"command. Also set `tools.exec.security` to `deny` to block shell commands " +
+						"entirely, or to `ask`.",
 				},
 				{
 					ID: "agent.exec-unrestricted", Key: "tools.exec.ask", Bad: []string{"off"},
-					Good:     []any{"always"},
-					Sev:      model.SeverityHigh,
-					Title:    "Agent can run shell commands without approval",
-					Desc:     "The agent is allowed to execute shell commands on this host with no approval step. Anything that can steer the agent (a malicious web page it reads, a poisoned document, a message from an untrusted contact) can run commands as the user it runs as.",
-					HowToFix: "Set `tools.exec.ask` to `always` so command execution requires an explicit approval.",
+					Good:  []any{"always"},
+					Sev:   model.SeverityHigh,
+					Title: "Agent can run shell commands without approval",
+					Desc: "The agent runs shell commands on this host without asking you. A " +
+						"web page, document or message it reads can contain instructions that trick " +
+						"it, and the commands then run with the rights of the agent's account.",
+					HowToFix: "Set `tools.exec.ask` to `always` so that you approve each shell " +
+						"command.",
 				},
 				{
 					ID: "agent.elevated-enabled", Key: "tools.elevated.enabled", Bad: []string{"true"},
-					Good:     []any{false},
-					Sev:      model.SeverityHigh,
-					Title:    "Agent is permitted to run elevated commands",
-					Desc:     "Elevated mode is the documented escape hatch out of the agent's sandbox and onto the host. Combined with any path by which an attacker can influence the agent's input, it turns prompt injection into host compromise.",
-					HowToFix: "Set `tools.elevated.enabled` to `false`. If some workflow needs it, restrict `tools.elevated.allowFrom` to a single trusted channel.",
+					Good:  []any{false},
+					Sev:   model.SeverityHigh,
+					Title: "Agent can run commands outside its sandbox",
+					Desc: "In elevated mode, the agent runs commands directly on this host, " +
+						"outside its sandbox. If a web page or a message tricks the agent, the " +
+						"attacker's commands run on the host too.",
+					HowToFix: "Set `tools.elevated.enabled` to `false`. If you need elevated " +
+						"mode, allow it from one trusted channel only with " +
+						"`tools.elevated.allowFrom`.",
 				},
 				{
 					ID: "agent.sandbox-off", Key: "agents.defaults.sandbox.mode", Bad: []string{"off"},
 					// docs.openclaw.ai/gateway/config-agents/sandbox: non-main
 					// leaves the operator's own session on the host and
 					// sandboxes group and channel sessions.
-					Good:     []any{"non-main", "all"},
-					Sev:      model.SeverityHigh,
-					Title:    "Agent tools run unsandboxed on the host",
-					Desc:     "With the sandbox off, the agent's tools run directly on the gateway host with no isolated container, so a tool call that goes wrong reaches your real filesystem and network.",
-					HowToFix: "Enable the sandbox (`agents.defaults.sandbox.mode`) and keep `workspaceAccess` at `none` or `ro` unless the agent needs to write.",
+					Good:  []any{"non-main", "all"},
+					Sev:   model.SeverityHigh,
+					Title: "Agent tools run on the host without a sandbox",
+					Desc: "With the sandbox off, the agent's tools work directly on this " +
+						"host. A mistake or a trick can change your real files and reach your " +
+						"network.",
+					HowToFix: "Set `agents.defaults.sandbox.mode` to `non-main`, or to `all` to " +
+						"include your own chats. Keep `workspaceAccess` at `none` or `ro` unless the " +
+						"agent needs to write files.",
 				},
 				{
 					ID: "agent.control-ui-insecure", Key: "gateway.controlUi.allowInsecureAuth", Bad: []string{"true"},
-					Good:     []any{false},
-					Sev:      model.SeverityHigh,
-					Title:    "Agent control UI has its auth safeguards disabled",
-					Desc:     "The control UI drives the agent. With its authentication safeguards switched off, anyone who can reach the UI (including anything running locally on this host) can operate the agent.",
-					HowToFix: "Remove `gateway.controlUi.allowInsecureAuth` (and `dangerouslyDisableDeviceAuth`) from the config and reach the UI over an SSH tunnel or a tailnet instead.",
+					Good:  []any{false},
+					Sev:   model.SeverityHigh,
+					Title: "Login checks are off in the agent's control UI",
+					Desc: "Whoever uses the control UI controls the agent. With its login " +
+						"checks off, anyone who can open it can do that, including other programs on " +
+						"this host.",
+					HowToFix: "Remove `gateway.controlUi.allowInsecureAuth` and " +
+						"`dangerouslyDisableDeviceAuth` from the config, and open the UI through an " +
+						"SSH tunnel or Tailscale Serve.",
 				},
 				{
 					ID: "agent.control-ui-insecure", Key: "gateway.controlUi.dangerouslyDisableDeviceAuth", Bad: []string{"true"},
-					Good:     []any{false},
-					Sev:      model.SeverityHigh,
-					Title:    "Agent control UI has its auth safeguards disabled",
-					Desc:     "Device-identity checks are what stop an unknown client from pairing with the gateway. Disabled, any client that reaches the UI can act as an approved device.",
-					HowToFix: "Remove `gateway.controlUi.dangerouslyDisableDeviceAuth` from the config and reach the UI over an SSH tunnel or a tailnet instead.",
+					Good:  []any{false},
+					Sev:   model.SeverityHigh,
+					Title: "Login checks are off in the agent's control UI",
+					Desc: "The gateway normally accepts only devices you have approved. With " +
+						"that check off, any device that can open the control UI can control the " +
+						"agent.",
+					HowToFix: "Remove `gateway.controlUi.dangerouslyDisableDeviceAuth` from the " +
+						"config, and open the UI through an SSH tunnel or Tailscale Serve.",
 				},
 				{
 					ID: "agent.ssrf-private-network", Key: "browser.ssrfPolicy.dangerouslyAllowPrivateNetwork", Bad: []string{"true"},
-					Good:     []any{false},
-					Sev:      model.SeverityMedium,
-					Title:    "Agent browser may reach private network addresses",
-					Desc:     "The agent's browser is permitted to fetch private and link-local addresses, so a page it visits can steer it into your LAN or a cloud metadata endpoint and read back the response; a server-side request forgery with an LLM driving it.",
-					HowToFix: "Remove `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork` so the default private-network block applies.",
+					Good:  []any{false},
+					Sev:   model.SeverityMedium,
+					Title: "Agent browser can open private network addresses",
+					Desc: "A web page the agent visits can make its browser open addresses " +
+						"inside your home network, or a cloud provider's metadata service, and read " +
+						"the answers.",
+					HowToFix: "Remove `browser.ssrfPolicy.dangerouslyAllowPrivateNetwork`. The " +
+						"browser then blocks private addresses, which is the default.",
 				},
 			},
 		},
@@ -249,10 +274,16 @@ func DefaultRuntimes() []Runtime {
 					Good:  []any{"approve", "smart_approve"},
 					Sev:   model.SeverityHigh,
 					Title: "Agent can run shell commands without approval",
-					Desc: "Goose is in `auto` mode, which approves every tool call (shell commands and file edits included) without asking. It is also what Goose does when `GOOSE_MODE` is not set at all. " +
-						"Anything that can steer the agent (a malicious web page it reads, a poisoned document, an instruction hidden in a repository it opens) can run commands as the user it runs as. " +
-						"A `GOOSE_MODE` environment variable overrides this file and is not something Hostveil can see.",
-					HowToFix: "Set `GOOSE_MODE: approve` (ask before every tool call) or `GOOSE_MODE: smart_approve` (ask only for the ones judged risky) in ~/.config/goose/config.yaml, and make sure no `GOOSE_MODE=auto` is exported where Goose is started.",
+					Desc: "Goose is in `auto` mode, which runs shell commands and edits files " +
+						"without asking you. This is also the default when `GOOSE_MODE` is not set. " +
+						"A web page, document or repository it reads can contain instructions that " +
+						"trick it, and the commands then run with the rights of the agent's account. " +
+						"A `GOOSE_MODE` environment variable overrides this file, and Hostveil " +
+						"cannot see it.",
+					HowToFix: "Set `GOOSE_MODE: approve` in ~/.config/goose/config.yaml to be " +
+						"asked before every action, or `GOOSE_MODE: smart_approve` to be asked only " +
+						"before the ones Goose considers risky. Check that nothing sets " +
+						"`GOOSE_MODE=auto` where Goose is started.",
 				},
 			},
 		},
