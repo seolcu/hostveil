@@ -11,8 +11,6 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// alicePasswd is the shape every test here starts from: root, a service
-// account that cannot log in, and one ordinary user.
 const aliceShadow = "root:$6$abc:19000:0:99999:7:::\nalice:$6$def:19000:0:99999:7:::\n"
 
 func sudoChecker(t *testing.T) *Checker {
@@ -23,9 +21,6 @@ func sudoChecker(t *testing.T) *Checker {
 	}
 }
 
-// The finding this domain gained, in the form the overwhelming majority of
-// hosts carry it: a cloud or VM image that shipped NOPASSWD so the first login
-// would work, still there years later.
 func TestPasswordlessSudoIsFound(t *testing.T) {
 	c := sudoChecker(t)
 	fs, err := c.Check(context.Background(), withSudo(map[string]string{
@@ -52,11 +47,7 @@ func TestPasswordlessSudoIsFound(t *testing.T) {
 	}
 }
 
-// The command spec is what separates a real finding from noise. A NOPASSWD
-// rule on one named command is ordinary administration (a backup script, a
-// monitoring hook) and it is a path to root only if that command happens to
-// be exploitable, which nothing reading a config can decide. Flagging those
-// would bury the unambiguous case under rules that are working as intended.
+// A NOPASSWD rule on a named command is ordinary administration.
 func TestNarrowNopasswdRuleIsNotAFinding(t *testing.T) {
 	c := sudoChecker(t)
 	fs, err := c.Check(context.Background(), withSudo(map[string]string{
@@ -71,11 +62,8 @@ func TestNarrowNopasswdRuleIsNotAFinding(t *testing.T) {
 	}
 }
 
-// Within one privilege line NOPASSWD applies from where it appears until a
-// later PASSWD turns the prompt back on. Reading the line as "contains
-// NOPASSWD and contains ALL" (the obvious implementation) reports
-// unrestricted passwordless root about a rule that asks for a password before
-// doing anything unrestricted.
+// NOPASSWD applies until a later PASSWD, so this line asks for a password
+// before ALL.
 func TestPasswdTagLaterInTheLineTurnsThePromptBackOn(t *testing.T) {
 	c := sudoChecker(t)
 	fs, err := c.Check(context.Background(), withSudo(map[string]string{
@@ -90,7 +78,6 @@ func TestPasswdTagLaterInTheLineTurnsThePromptBackOn(t *testing.T) {
 	}
 }
 
-// And the mirror: tags stack, so the command has to be read past all of them.
 func TestStackedTagsStillReachTheCommand(t *testing.T) {
 	c := sudoChecker(t)
 	fs, err := c.Check(context.Background(), withSudo(map[string]string{
@@ -105,11 +92,7 @@ func TestStackedTagsStillReachTheCommand(t *testing.T) {
 	}
 }
 
-// Defaults !authenticate turns the password off for every rule on the host,
-// and the privilege lines below it carry no tag saying so. A checker reading
-// only the tags calls this host clean while it is the most passwordless
-// arrangement sudoers can express: a false negative about something
-// visible, which is the failure this domain exists to avoid.
+// The privilege lines below Defaults !authenticate carry no tag.
 func TestGlobalNoAuthenticateIsFound(t *testing.T) {
 	c := sudoChecker(t)
 	fs, err := c.Check(context.Background(), withSudo(map[string]string{
@@ -125,10 +108,6 @@ func TestGlobalNoAuthenticateIsFound(t *testing.T) {
 	}
 }
 
-// root running anything without a password grants root nothing it did not
-// already have. Reporting it would put a finding on every host that has sudo
-// installed, which is every host, and an account that is root under another
-// name is accounts.uid0's finding.
 func TestRootIsNotReportedAsItsOwnRisk(t *testing.T) {
 	c := sudoChecker(t)
 	fs, err := c.Check(context.Background(), withSudo(map[string]string{
@@ -143,14 +122,8 @@ func TestRootIsNotReportedAsItsOwnRisk(t *testing.T) {
 	}
 }
 
-// The one that matters most, and the reason for the control run.
-//
-// `sudo -l -U alice` exits non-zero both for an account with no sudo rights
-// (the ordinary case) and for "a non-root user cannot use -U". Without the
-// control run the second reads as the first, and a non-root scan reports that
-// no account on the host can become root without a password, having never been
-// allowed to ask. That is "I couldn't look" scoring as "nothing there", which
-// is the same lie that once produced a perfect CVE score on an unscanned host.
+// `sudo -l -U alice` fails the same way for an account with no rights and for a
+// caller that is not root. The second must be reported as a gap.
 func TestNonRootScanReportsAGapRatherThanAClean(t *testing.T) {
 	c := sudoChecker(t)
 	denied := checktest.New().
@@ -172,9 +145,6 @@ func TestNonRootScanReportsAGapRatherThanAClean(t *testing.T) {
 	}
 }
 
-// An account with no sudo rights at all is the ordinary case and must not
-// degrade anything: the control run succeeded, so the failure below it is an
-// answer.
 func TestAccountWithNoSudoRightsIsCleanNotDegraded(t *testing.T) {
 	c := sudoChecker(t)
 	env := checktest.New().
@@ -191,11 +161,6 @@ func TestAccountWithNoSudoRightsIsCleanNotDegraded(t *testing.T) {
 	}
 }
 
-// A host with no sudo binary has an answer: no sudo rule can be
-// granting anyone anything. Calling it a gap would mark every sudo-less host
-// Degraded: the direction dockerd's config merge got wrong, where an absent
-// file was treated as a blind spot when it was a complete answer about
-// that file.
 func TestNoSudoInstalledIsAnAnswerNotAGap(t *testing.T) {
 	c := sudoChecker(t)
 	fs, err := c.Check(context.Background(), noSudo())
@@ -207,10 +172,6 @@ func TestNoSudoInstalledIsAnAnswerNotAGap(t *testing.T) {
 	}
 }
 
-// Two blind spots at once, which is the ordinary non-root scan: /etc/shadow
-// unreadable and sudo refusing to answer. Keeping one and discarding the other
-// is what check.Coverage exists to prevent, and both container checkers did it
-// before it existed.
 func TestBothGapsAreReportedTogether(t *testing.T) {
 	c := &Checker{
 		PasswdPath: writeFile(t, "passwd", cleanPasswd),
@@ -236,15 +197,10 @@ func TestBothGapsAreReportedTogether(t *testing.T) {
 	}
 }
 
-// A non-login account cannot use sudo interactively and is not what this
-// finding is about; asking about every /etc/passwd entry on a host with two
-// hundred service accounts is also two hundred subprocesses.
 func TestNonLoginAccountsAreNotAsked(t *testing.T) {
 	c := sudoChecker(t)
-	// daemon is in cleanPasswd with /usr/sbin/nologin. Only root and alice are
-	// scripted, so an ask about daemon would fall through to the fake's
-	// unscripted-command error and simply return no finding, which is why the
-	// assertion is on the finding for daemon.
+	// Only root and alice are scripted, so asking about daemon would return no
+	// finding and pass the length check. Hence the check on the name.
 	fs, err := c.Check(context.Background(), withSudo(map[string]string{
 		"root":   rootMayRunAnything,
 		"alice":  "User alice may run the following commands on host:\n    (ALL) ALL\n",

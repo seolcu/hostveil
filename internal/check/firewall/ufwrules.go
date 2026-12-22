@@ -8,13 +8,10 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// UFWView is what `ufw status verbose` says about inbound TCP, read the way
-// ufw applies it: the first rule that matches a port decides it, and the
-// default incoming policy decides a port no rule names.
+// UFWView is what `ufw status verbose` says about inbound TCP. The first rule that
+// matches a port decides it, and the default policy decides the rest.
 type UFWView struct {
-	// Active is false when ufw is not installed, not running, or its status
-	// could not be read, in every one of those cases nothing here can say a
-	// port is blocked.
+	// Active is false when ufw is absent, stopped or unreadable.
 	Active bool
 
 	defaultDeny bool
@@ -28,9 +25,8 @@ type ufwRule struct {
 	action string // "allow", "limit", "deny", "reject"
 }
 
-// ReadUFW asks ufw for its rules. It runs the same `ufw status verbose` the
-// firewall domain runs for the default policy, so under the scan cache the
-// two cost one command.
+// ReadUFW asks ufw for its rules, with the command the firewall domain also runs,
+// so the scan cache answers one of them.
 func ReadUFW(ctx context.Context, r platform.CommandRunner) UFWView {
 	if !platform.Has(r, "ufw") {
 		return UFWView{}
@@ -42,9 +38,8 @@ func ReadUFW(ctx context.Context, r platform.CommandRunner) UFWView {
 	return parseUFWStatus(string(out))
 }
 
-// Blocks reports whether inbound TCP to port is refused for both address
-// families. Any allow that comes first (from anywhere or from one subnet)
-// means somebody can reach it, so the answer is no.
+// Blocks reports whether inbound TCP to port is refused for both address families.
+// An allow that matches first, even for one subnet, means it is not.
 func (v UFWView) Blocks(port int) bool {
 	if !v.Active || v.unclear {
 		return false
@@ -93,7 +88,7 @@ func parseUFWStatus(out string) UFWView {
 		to, action, from := cols[0], strings.ToLower(cols[1]), cols[2]
 		verb, dir, _ := strings.Cut(action, " ")
 		if dir != "" && dir != "in" {
-			continue // FWD and OUT rules do not decide inbound traffic
+			continue // FWD and OUT rules
 		}
 		v6 := strings.Contains(to, "(v6)") || strings.Contains(from, "(v6)")
 		toClean := strings.TrimSpace(strings.Replace(to, "(v6)", "", 1))
@@ -118,8 +113,8 @@ func parseUFWStatus(out string) UFWView {
 	return v
 }
 
-// splitColumns splits ufw's table on runs of two or more spaces, which is
-// how it separates To, Action and From while keeping "ALLOW IN" whole.
+// splitColumns splits ufw's table on runs of two or more spaces, which keeps
+// "ALLOW IN" whole.
 func splitColumns(s string) []string {
 	var out []string
 	for _, f := range strings.Split(s, "  ") {
@@ -138,11 +133,9 @@ const (
 	portMatchNonTCP
 )
 
-// portMatcher reads the port part of a To column: "Anywhere", "6379",
-// "6379/tcp", "80,443/tcp", "6000:6007/tcp". UDP-only port rules return
-// portMatchNonTCP; rules bound to an address, interface, or named app profile
-// return portMatchUnclear so an inbound allow/limit rule never hides an
-// exposed port.
+// portMatcher reads the port part of a To column: "Anywhere", "6379", "6379/tcp",
+// "80,443/tcp", "6000:6007/tcp". Rules bound to an address, an interface or an app
+// profile are portMatchUnclear.
 func portMatcher(to string) (func(int) bool, portMatchState) {
 	if strings.EqualFold(to, "anywhere") {
 		return func(int) bool { return true }, portMatchTCP

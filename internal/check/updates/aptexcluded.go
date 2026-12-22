@@ -14,32 +14,19 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// This file answers a question the rest of the domain cannot: unattended-
-// upgrades is switched on, but which of the waiting upgrades will it ever
-// install?
+// This file finds waiting upgrades that unattended-upgrades will never install.
+// It installs only from repositories its origin patterns allow, and the default
+// allows the distribution alone. A repository added by hand (Docker, Tailscale, a
+// Raspberry Pi's kernel archive) waits forever, and nothing reports it.
 //
-// It installs only from repositories its origin patterns allow, and the
-// distribution's default allows the distribution and nothing else. Every
-// repository added by hand (Tailscale, Docker, a web server's own repo, and
-// on a Raspberry Pi the archive that ships the kernel, libc and openssl)
-// is left out unless someone writes a pattern for it. Nothing reports that:
-// the timer runs, the log says it found nothing to do, and the packages wait.
-// A Pi measured for this sat 55 packages and one kernel line behind for 96
-// days while `updates.pending-security` counted one, because its count only
-// reads suites ending in -security and the Pi archive has no such suite.
-//
-// The rule is unattended-upgrades' own, reproduced exactly:
-// a pattern is a comma-separated list of key=value tests on the release
-// record apt keeps for each source, every test must pass, values are
-// fnmatch globs after ${distro_id} and ${distro_codename} are substituted,
-// and the legacy Allowed-Origins form "origin:archive" means o=…,a=….
-// apt itself is asked for every input (the patterns through apt-config, the
-// release records and each package's candidate source through apt-cache)
-// so the answer follows the layered configuration the same way
-// aptorigin.go's does.
+// The matching is unattended-upgrades' own. A pattern is a comma-separated list of
+// key=value tests on the release record apt keeps for each source, every test must
+// pass, and values are fnmatch globs after ${distro_id} and ${distro_codename} are
+// substituted. The legacy Allowed-Origins form "origin:archive" means o=…,a=….
+// apt-config and apt-cache supply every input, so layered configuration is
+// already resolved.
 
-// Keys apt-config is asked for. Both lists are read: Allowed-Origins is the
-// legacy form Ubuntu still ships, Origins-Pattern the one everything else uses.
+// Both keys are read: Ubuntu still ships the legacy Allowed-Origins.
 const (
 	originsPatternKey = "Unattended-Upgrade::Origins-Pattern"
 	allowedOriginsKey = "Unattended-Upgrade::Allowed-Origins"
@@ -57,12 +44,9 @@ type excludedGroup struct {
 }
 
 // excludedOrigins returns the repositories holding upgrades that
-// unattended-upgrades will not install, given `apt list --upgradable`'s
-// output. distroID is os-release's ID and codename its VERSION_CODENAME;
-// both are what ${distro_id} and ${distro_codename} stand for.
-//
-// An error means the question could not be answered, never that the answer
-// is "none".
+// unattended-upgrades will not install. upgradable is the output of
+// `apt list --upgradable`; distroID and codename are os-release's ID and
+// VERSION_CODENAME. An error means the question could not be answered.
 func excludedOrigins(ctx context.Context, r platform.CommandRunner, upgradable, distroID, codename string) ([]excludedGroup, error) {
 	names := upgradableNames(upgradable)
 	if len(names) == 0 {
@@ -102,15 +86,13 @@ func excludedOrigins(ctx context.Context, r platform.CommandRunner, upgradable, 
 		if len(rels) == 0 || anyAllowed(rels, patterns) {
 			continue
 		}
-		// unattended-upgrades installs a version when any of the sources
-		// carrying it is allowed, so the first is as good a name as any for
-		// the repository it is waiting in.
+		// unattended-upgrades installs a version when any source carrying it is
+		// allowed, and here none is, so the first one names the repository.
 		rel := rels[0]
 		if distroOwn(rel.Origin, distroIDName(distroID)) {
-			// The distribution's own pockets outside the default (Ubuntu's
-			// -updates, Debian's stable-updates) are left out by
-			// the distribution, and only security fixes are this domain's
-			// business; updates.pending-security counts those.
+			// The distribution itself leaves these pockets out (Ubuntu's -updates,
+			// Debian's stable-updates), and updates.pending-security counts the
+			// security ones.
 			continue
 		}
 		byOrigin[rel] = append(byOrigin[rel], pkg)
@@ -146,9 +128,8 @@ func upgradableNames(out string) []string {
 	return names
 }
 
-// uuPatterns turns apt-config's dump of both keys into normalized patterns,
-// each a list of key/value tests. Allowed-Origins entries are converted the
-// way unattended-upgrades converts them, to o=<before the colon>,a=<after>.
+// uuPatterns turns apt-config's dump of both keys into patterns, each a list of
+// key/value tests. An Allowed-Origins entry becomes o=<before the colon>,a=<after>.
 func uuPatterns(dump, distroID, codename string) [][][2]string {
 	subst := strings.NewReplacer("${distro_id}", distroID, "${distro_codename}", codename)
 	var out [][][2]string
@@ -193,8 +174,8 @@ func uuPatterns(dump, distroID, codename string) [][][2]string {
 	return out
 }
 
-// quoted returns the value between the first pair of double quotes, which is
-// how apt-config dump prints every value.
+// quoted returns the value between a line's double quotes, the way apt-config dump
+// prints one.
 func quoted(line string) (string, bool) {
 	a := strings.Index(line, `"`)
 	if a < 0 {
@@ -217,8 +198,7 @@ func splitUnescaped(s string, sep byte) (string, string, bool) {
 	return "", "", false
 }
 
-// splitEscapedCommas splits a pattern on commas, keeping "\," as a literal
-// comma inside a value.
+// splitEscapedCommas splits a pattern on commas, keeping "\," as a literal comma.
 func splitEscapedCommas(s string) []string {
 	var parts []string
 	var cur strings.Builder
@@ -238,7 +218,6 @@ func splitEscapedCommas(s string) []string {
 	return append(parts, cur.String())
 }
 
-// anyAllowed reports whether any of the releases passes any pattern.
 func anyAllowed(rels []aptRelease, patterns [][][2]string) bool {
 	for _, rel := range rels {
 		for _, p := range patterns {
@@ -250,9 +229,8 @@ func anyAllowed(rels []aptRelease, patterns [][][2]string) bool {
 	return false
 }
 
-// patternMatches applies one pattern to one release: every test must pass.
-// A key unattended-upgrades does not know makes it reject the whole config,
-// so it is treated here as a test that fails.
+// patternMatches applies one pattern to one release. unattended-upgrades rejects
+// the whole config over a key it does not know, so an unknown key fails.
 func patternMatches(tests [][2]string, rel aptRelease) bool {
 	for _, t := range tests {
 		var field string
@@ -279,9 +257,8 @@ func patternMatches(tests [][2]string, rel aptRelease) bool {
 	return true
 }
 
-// fnmatch is Python's fnmatch.fnmatchcase, which is what unattended-upgrades
-// calls: * and ? match any character including '/', unlike path.Match, and an
-// origin such as "cloudsmith/caddy/stable" depends on that.
+// fnmatch is Python's fnmatch.fnmatchcase, which unattended-upgrades calls. Unlike
+// path.Match, * and ? also match '/', as in "cloudsmith/caddy/stable".
 func fnmatch(pattern, s string) bool {
 	var b strings.Builder
 	b.WriteString("^")
@@ -315,9 +292,8 @@ func fnmatch(pattern, s string) bool {
 	return re.MatchString(s)
 }
 
-// policyReleases maps each source line of `apt-cache policy` ("URL dist/comp
-// arch Packages", the same text a package's version table prints) to the
-// release record printed under it.
+// policyReleases maps each source line of `apt-cache policy` ("URL dist/comp arch
+// Packages", also printed in a package's version table) to its release record.
 func policyReleases(out string) map[string]aptRelease {
 	rels := map[string]aptRelease{}
 	var current string
@@ -372,8 +348,8 @@ func policyReleases(out string) map[string]aptRelease {
 	return rels
 }
 
-// sourceLine reads "<priority> <source>" and returns the source, which is a
-// URL line or a local path.
+// sourceLine reads "<priority> <source>" and returns the source, a URL line or a
+// local path.
 func sourceLine(t string) (string, bool) {
 	prio, rest, ok := strings.Cut(t, " ")
 	if !ok || prio == "" {
@@ -391,9 +367,8 @@ func sourceLine(t string) (string, bool) {
 	return rest, true
 }
 
-// candidateSources reads `apt-cache policy <pkg>…` and returns, for each
-// package whose candidate differs from what is installed, the sources that
-// carry the candidate version.
+// candidateSources reads `apt-cache policy <pkg>…` and returns the sources that
+// carry each candidate version differing from the installed one.
 func candidateSources(out string) map[string][]string {
 	res := map[string][]string{}
 	var pkg, installed, candidate string
@@ -418,10 +393,8 @@ func candidateSources(out string) map[string][]string {
 			candidate = strings.TrimSpace(strings.TrimPrefix(t, "Candidate:"))
 		case t == "Version table:":
 		case strings.HasPrefix(line, "        "):
-			// A source row, indented eight: "<priority> <URL or path>". Told
-			// apart from a version row by its indent,
-			// because a version can be all digits (20260626) and read as a
-			// priority.
+			// A source row, "<priority> <URL or path>". The indent of eight tells it
+			// apart from a version row, because a version can be all digits.
 			if !inCandidate || pkg == "" || candidate == "" || candidate == "(none)" || candidate == installed {
 				continue
 			}
@@ -429,8 +402,8 @@ func candidateSources(out string) map[string][]string {
 				res[pkg] = append(res[pkg], src)
 			}
 		default:
-			// A version row, "     <version> <priority>", or " *** " for the
-			// installed one.
+			// A version row, "<version> <priority>", with "*** " before the installed
+			// one.
 			if fields := strings.Fields(strings.TrimPrefix(t, "*** ")); len(fields) == 2 {
 				inCandidate = fields[0] == candidate
 			}
@@ -439,9 +412,8 @@ func candidateSources(out string) map[string][]string {
 	return res
 }
 
-// distroIDName is what unattended-upgrades substitutes for ${distro_id}: the
-// distributor name lsb_release prints, "Ubuntu" or "Debian", which os-release
-// spells in lower case.
+// distroIDName is what unattended-upgrades substitutes for ${distro_id}: lsb_release's
+// "Ubuntu" or "Debian", which os-release spells in lower case.
 func distroIDName(id string) string {
 	if id == "" {
 		return ""
@@ -449,13 +421,12 @@ func distroIDName(id string) string {
 	return strings.ToUpper(id[:1]) + id[1:]
 }
 
-// distroOwn reports whether an origin is the distribution itself: "Ubuntu",
-// "Debian", and Ubuntu's ESM pockets, which are named after it.
+// distroOwn reports whether an origin is the distribution itself. Ubuntu's ESM
+// pockets are named after it.
 func distroOwn(origin, distroID string) bool {
 	return distroID != "" && strings.HasPrefix(origin, distroID)
 }
 
-// osReleaseCodename reads VERSION_CODENAME from an os-release file.
 func osReleaseCodename(path string) string {
 	data, err := os.ReadFile(path) //nolint:gosec // os-release, a fixed system path or a test fixture
 	if err != nil {
@@ -469,11 +440,9 @@ func osReleaseCodename(path string) string {
 	return ""
 }
 
-// originPattern renders the Origins-Pattern line that allows rel: origin and
-// codename (archive where there is no codename), and the label when it is a
-// plain value. A label such as cloudsmith's "source=none" carries an '='
-// that unattended-upgrades' parser would split on, and origin plus codename
-// already name the repository.
+// originPattern renders the Origins-Pattern line that allows rel. A label with an
+// '=' in it, such as cloudsmith's "source=none", is left out because
+// unattended-upgrades' parser would split on it.
 func originPattern(rel aptRelease) string {
 	esc := func(v string) string { return strings.ReplaceAll(v, ",", `\,`) }
 	p := "origin=" + esc(rel.Origin)
@@ -489,8 +458,8 @@ func originPattern(rel aptRelease) string {
 	return p
 }
 
-// excludedFinding reports every skipped repository in one finding: the fix is
-// one config file whichever of them the operator decides to trust.
+// excludedFinding reports every skipped repository in one finding, because the fix
+// is one config file.
 func excludedFinding(groups []excludedGroup) model.Finding {
 	var desc, patterns []string
 	total := 0

@@ -2,42 +2,26 @@ package sysctl
 
 import (
 	"bufio"
+	"maps"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-// This file answers a question the running value alone cannot: *which file*
-// put it there.
+// This file finds which configuration file set a running value. The fix's own
+// drop-in, /etc/sysctl.d/60-hostveil-<id>.conf, loses to any file applied after
+// it, so in that case the fix has to edit the file that wins.
 //
-// It matters because the obvious remediation is wrong on a common host. The
-// fix's persistent alternative writes /etc/sysctl.d/60-hostveil-<id>.conf,
-// and a drop-in only takes effect if nothing read later assigns the same key.
-// systemd-sysctl merges every sysctl.d directory into one list sorted by
-// *filename* and applies them in order, so the last assignment wins, and
-// Ubuntu ships /etc/sysctl.d/99-sysctl.conf as a symlink to /etc/sysctl.conf,
-// which is where operators have been told to put kernel settings for thirty
-// years. On such a host systemd says so out loud and Hostveil did not:
-//
-//	Overwriting earlier assignment of kernel/dmesg_restrict
-//	  at '/etc/sysctl.d/99-sysctl.conf:65'.
-//
-// The drop-in was written, the fix reported success, and the value came back
-// at the next boot. So the checker resolves the winner and names it, and the
-// fix edits that file instead of writing one that cannot win.
-//
-// procps' `sysctl --system` orders differently (whole directories in a fixed
-// sequence) but agrees on the case
-// that matters, reading /etc/sysctl.conf last. The model below follows
-// systemd and then puts /etc/sysctl.conf last unconditionally, which is the
-// conservative direction: naming a real assignment of the observed value is
-// never worse advice than naming none.
+// systemd-sysctl merges every sysctl.d directory into one list sorted by file
+// name, and the last assignment wins. Ubuntu ships /etc/sysctl.d/99-sysctl.conf
+// as a symlink to /etc/sysctl.conf. procps' `sysctl --system` orders the
+// directories differently but also reads /etc/sysctl.conf last, so confFiles
+// always puts it there.
 
-// defaultConfDirs is systemd-sysctl's search path, most authoritative first.
-// A file in an earlier directory *masks* a same-named file in a later one,
-// which is how a distribution's drop-in is disabled by placing an empty file of the same name in /etc.
+// defaultConfDirs is systemd-sysctl's search path, most authoritative first. A
+// file in an earlier directory masks a same-named file in a later one.
 func defaultConfDirs() []string {
 	return []string{
 		"/etc/sysctl.d",
@@ -51,8 +35,8 @@ func defaultConfDirs() []string {
 // defaultConfFile is the legacy single file, applied after every drop-in.
 const defaultConfFile = "/etc/sysctl.conf"
 
-// assignment is one `key = value` line in a sysctl configuration file, with
-// the rank it was applied at. Higher rank wins: it was read later.
+// assignment is one `key = value` line of a sysctl configuration file. A higher
+// rank was applied later and wins.
 type assignment struct {
 	Path  string
 	Line  int
@@ -60,18 +44,13 @@ type assignment struct {
 	rank  int
 }
 
-// String renders the assignment as the file:line an operator can open. It is
-// the whole content of the finding's "set-by" evidence, and the fix parses it
-// back: keep the two in step.
+// String renders the assignment as file:line. It is the finding's "set-by"
+// evidence, and internal/fix parses it back.
 func (a assignment) String() string { return a.Path + ":" + strconv.Itoa(a.Line) }
 
-// origins resolves, for every key any configuration file assigns, the
-// assignment that decides it.
-//
-// Unreadable files are skipped. A missing origin costs
-// only the sharper remediation (the fix falls back to the drop-in it wrote
-// before) whereas treating it as a coverage gap would degrade the whole
-// domain over a file that has nothing to do with the parameters audited.
+// origins resolves, for every key a configuration file assigns, the assignment
+// that decides it. Unreadable files are skipped: a missing origin costs only the
+// more specific remediation, and the parameters themselves were still audited.
 func origins(dirs []string, confFile string) map[string]assignment {
 	out := map[string]assignment{}
 	rank := 0
@@ -82,9 +61,8 @@ func origins(dirs []string, confFile string) map[string]assignment {
 	return out
 }
 
-// confFiles lists the configuration files in the order they are applied:
-// every *.conf across the search path sorted by base name with earlier
-// directories masking later ones, then confFile last.
+// confFiles lists the configuration files in the order they are applied: *.conf
+// across the search path by base name, then confFile.
 func confFiles(dirs []string, confFile string) []string {
 	byName := map[string]string{}
 	for _, dir := range dirs {
@@ -102,14 +80,8 @@ func confFiles(dirs []string, confFile string) []string {
 			}
 		}
 	}
-	names := make([]string, 0, len(byName))
-	for name := range byName {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-
-	paths := make([]string, 0, len(names)+1)
-	for _, name := range names {
+	paths := make([]string, 0, len(byName)+1)
+	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		paths = append(paths, byName[name])
 	}
 	if confFile != "" {
@@ -121,11 +93,8 @@ func confFiles(dirs []string, confFile string) []string {
 }
 
 // parseConf reads one file's assignments into out, later lines overwriting
-// earlier ones exactly as systemd-sysctl does.
-//
-// Only plain integer values are recorded, because those are the only ones
-// the rules audit: readKey rejects anything else as unreadable, so an
-// assignment this cannot parse could never match an observed value anyway.
+// earlier ones. Only integers are recorded, because readKey rejects any other
+// running value.
 func parseConf(path string, rank int, out map[string]assignment) {
 	f, err := os.Open(path) //nolint:gosec // paths come from the fixed sysctl.d search path
 	if err != nil {
@@ -143,12 +112,8 @@ func parseConf(path string, rank int, out map[string]assignment) {
 	}
 }
 
-// parseAssignment splits one configuration line.
-//
-// The leading "-" is systemd's "apply this but do not complain if it fails"
-// marker; it is part of the syntax. Slashes are accepted as
-// separators because sysctl.d permits kernel/dmesg_restrict for the same
-// parameter as kernel.dmesg_restrict, and a rule keyed on dots would miss it.
+// parseAssignment splits one configuration line. A leading "-" tells systemd to
+// ignore a failure to apply it, and sysctl.d accepts slashes as separators.
 func parseAssignment(line string) (key string, value int64, ok bool) {
 	line = strings.TrimSpace(line)
 	if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, ";") {
@@ -169,12 +134,9 @@ func parseAssignment(line string) (key string, value int64, ok bool) {
 	return strings.ReplaceAll(k, "/", "."), n, true
 }
 
-// originOf returns the assignment responsible for the values a rule flagged.
-//
-// It only accepts an assignment whose value is the one running. A
-// file that sets a *different* value is not why the parameter is weak
-// (something set it at runtime instead) and naming it would send the operator
-// to edit a line that already says the right thing.
+// originOf returns the assignment responsible for the values a rule flagged. A
+// file that sets a value other than the running one did not cause it: something
+// changed the parameter at runtime.
 func originOf(keys []string, vals []Reading, byKey map[string]assignment) (assignment, bool) {
 	var best assignment
 	found := false

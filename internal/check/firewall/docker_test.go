@@ -12,8 +12,7 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// dockerHost builds a runner for a host with ufw active and Docker reachable.
-// Callers override or add entries to shape the specific scenario.
+// dockerHost is a host with ufw active and Docker reachable.
 func dockerHost(ps, dockerUser string) *checktest.Runner {
 	return checktest.New().Only("ufw", "iptables", "docker").Outputs(map[string]string{
 		"ufw status":         "Status: active\n",
@@ -23,8 +22,7 @@ func dockerHost(ps, dockerUser string) *checktest.Runner {
 	})
 }
 
-// emptyDockerUser is what Docker installs by default: the chain exists and
-// unconditionally returns, so it filters nothing.
+// emptyDockerUser is Docker's default chain, which filters nothing.
 const emptyDockerUser = "-N DOCKER-USER\n-A DOCKER-USER -j RETURN\n"
 
 func checkWith(t *testing.T, r *checktest.Runner) ([]model.Finding, error) {
@@ -33,8 +31,6 @@ func checkWith(t *testing.T, r *checktest.Runner) ([]model.Finding, error) {
 	return c.Check(context.Background(), r.Env())
 }
 
-// The headline case: ufw reports active, so every axis scored this host
-// clean, while Redis and Postgres were reachable from the internet.
 func TestPublishedPortsBypassingUFWAreHigh(t *testing.T) {
 	r := dockerHost("cache\t0.0.0.0:6379->6379/tcp, :::6379->6379/tcp\ndb\t0.0.0.0:5432->5432/tcp\n", emptyDockerUser)
 
@@ -52,15 +48,12 @@ func TestPublishedPortsBypassingUFWAreHigh(t *testing.T) {
 	if f.Severity != model.SeverityHigh {
 		t.Errorf("severity = %v, want high", f.Severity)
 	}
-	// Both containers listed, IPv4+IPv6 of the same port collapsed to one,
-	// and ordered by port so repeat scans produce no spurious delta.
+	// IPv4 and IPv6 of one port are one entry, ordered by port.
 	if got, want := f.Evidence["published"], "5432 (db), 6379 (cache)"; got != want {
 		t.Errorf("published = %q, want %q", got, want)
 	}
 }
 
-// Loopback publishing is the recommended remediation, so it must never be
-// reported as the problem it solves.
 func TestLoopbackPublishedPortIsNotABypass(t *testing.T) {
 	r := dockerHost("cache\t127.0.0.1:6379->6379/tcp\n", emptyDockerUser)
 
@@ -73,7 +66,6 @@ func TestLoopbackPublishedPortIsNotABypass(t *testing.T) {
 	}
 }
 
-// A container with no published ports at all.
 func TestUnpublishedPortIsNotABypass(t *testing.T) {
 	r := dockerHost("cache\t6379/tcp\n", emptyDockerUser)
 
@@ -86,8 +78,6 @@ func TestUnpublishedPortIsNotABypass(t *testing.T) {
 	}
 }
 
-// An operator who already installed the ufw-docker rules has fixed this.
-// Flagging them would be the false positive that discredits the finding.
 func TestFilteredDockerUserChainSuppressesTheFinding(t *testing.T) {
 	filtered := "-N DOCKER-USER\n-A DOCKER-USER -s 10.0.0.0/8 -j RETURN\n-A DOCKER-USER -j DROP\n"
 	r := dockerHost("cache\t0.0.0.0:6379->6379/tcp\n", filtered)
@@ -101,7 +91,6 @@ func TestFilteredDockerUserChainSuppressesTheFinding(t *testing.T) {
 	}
 }
 
-// With "iptables": false Docker writes no rules, so ufw governs normally.
 func TestDockerNotManagingIptablesSuppressesTheFinding(t *testing.T) {
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "daemon.json")
@@ -120,8 +109,6 @@ func TestDockerNotManagingIptablesSuppressesTheFinding(t *testing.T) {
 	}
 }
 
-// The inverse: an explicit "iptables": true, and any other daemon.json
-// content, leaves the check armed.
 func TestDaemonConfigWithoutIptablesKeyStillFlags(t *testing.T) {
 	cfg := filepath.Join(t.TempDir(), "daemon.json")
 	if err := os.WriteFile(cfg, []byte(`{"log-driver": "json-file"}`), 0o600); err != nil {
@@ -139,7 +126,6 @@ func TestDaemonConfigWithoutIptablesKeyStillFlags(t *testing.T) {
 	}
 }
 
-// No Docker means no Docker rules to jump the queue.
 func TestNoDockerNoBypass(t *testing.T) {
 	r := checktest.New().Only("ufw").Outputs(map[string]string{"ufw status": "Status: active\n", "ufw status verbose": "Status: active\nDefault: deny (incoming), allow (outgoing), disabled (routed)\n"})
 	fs, err := checkWith(t, r)
@@ -151,8 +137,6 @@ func TestNoDockerNoBypass(t *testing.T) {
 	}
 }
 
-// firewalld hosts also publish Docker ports ahead of host firewall rules, so
-// firewall.docker-bypass fires with firewall=firewalld evidence.
 func TestBypassOnFirewalld(t *testing.T) {
 	r := checktest.New().Only("firewall-cmd", "iptables", "docker").Outputs(map[string]string{
 		"firewall-cmd --state":            "running\n",
@@ -170,13 +154,11 @@ func TestBypassOnFirewalld(t *testing.T) {
 	}
 }
 
-// Whether the operator already closed the bypass is the one thing that
-// cannot be guessed. Unreadable means say so:
-// assuming closed hides a real exposure, assuming open accuses a host
-// that may be correctly configured.
+// Assuming closed would hide an exposure, and assuming open would accuse a host
+// that may be configured correctly.
 func TestUnreadableDockerUserChainIsPartial(t *testing.T) {
 	r := dockerHost("cache\t0.0.0.0:6379->6379/tcp\n", "")
-	r.Unscript("iptables", "-S", "DOCKER-USER") // installed, refuses to answer
+	r.Unscript("iptables", "-S", "DOCKER-USER")
 
 	fs, err := checkWith(t, r)
 	if len(fs) != 0 {

@@ -11,23 +11,22 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// AuditRulesPath is where the fix writes its rule; exported for the fix
-// package, which renders the rule from the finding's uid metadata.
+// AuditRulesPath is where the fix writes its exec rule.
 const AuditRulesPath = "/etc/audit/rules.d/90-hostveil-service-exec.rules"
 
-// AuditKey tags the records the fix's rule produces, so `ausearch -k` and
-// the triage add-on can find them.
+// AuditKey tags the records of the fix's exec rule, for `ausearch -k` and the
+// triage add-on.
 const AuditKey = "hostveil-svc-exec"
 
-// IdentityAuditRulesPath is where the fix writes watch rules for account,
-// sudoers, and SSH daemon configuration files.
+// IdentityAuditRulesPath is where the fix writes its watch rules for the identity
+// files.
 const IdentityAuditRulesPath = "/etc/audit/rules.d/91-hostveil-identity.rules"
 
 // IdentityAuditKey tags records produced by the identity watch rules.
 const IdentityAuditKey = "hostveil-identity"
 
-// identityWatchedPaths are the core identity and privilege files whose
-// modifications should always leave an audit record.
+// identityWatchedPaths are the account, privilege and SSH files whose changes
+// should leave an audit record.
 var identityWatchedPaths = []string{
 	"/etc/passwd",
 	"/etc/shadow",
@@ -39,19 +38,16 @@ var auditdShowArgv = []string{"systemctl", "show", "auditd.service", "--property
 
 var auditctlListArgv = []string{"auditctl", "-l"}
 
-// webServerUsers are the accounts web servers and PHP-FPM run as on the
-// distributions Hostveil supports. A web application served by one of them
-// has no reason to start programs, which is what makes recording every
-// execve under that uid both cheap and decisive: on a healthy host the log
-// stays empty, and a webshell's first command is a record.
+// webServerUsers are the accounts web servers and PHP-FPM run as on the supported
+// distributions. A web application rarely starts programs, so recording every
+// execve under these uids logs little on a healthy host.
 var webServerUsers = []string{"www-data", "apache", "nginx", "http"}
 
-// webServerBinaries are what shows a web server is installed at all. Debian
-// ships www-data on every host whether or not anything runs as it, so the
-// account alone proves nothing.
+// webServerBinaries show that a web server is installed. The account alone does
+// not: Debian ships www-data on every host.
 var webServerBinaries = []string{
 	"/usr/sbin/apache2", "/usr/sbin/httpd", "/usr/sbin/nginx",
-	"/usr/sbin/php-fpm*", "/usr/sbin/php-fpm[0-9]*",
+	"/usr/sbin/php-fpm*",
 }
 
 type serviceUser struct{ name, uid string }
@@ -92,9 +88,8 @@ var (
 	auditUIDFilter = regexp.MustCompile(`-F\s+(?:e|a|s|fs)?uid(?:=|!=|<|>|<=|>=)`)
 )
 
-// execRuleFor reports whether an auditctl -l listing records execve for
-// the given user, by uid or by name (as auid, uid or euid), or via an
-// unfiltered execve rule. Suppression rules (-a never,exit) are excluded.
+// execRuleFor reports whether an `auditctl -l` listing records execve for the
+// given user, by uid or name, or with an unfiltered rule.
 func execRuleFor(listing string, u serviceUser) bool {
 	who := regexp.MustCompile(`-F\s+(?:e|a)?uid=(?:` + regexp.QuoteMeta(u.uid) + `|` + regexp.QuoteMeta(u.name) + `)(?:\s|$)`)
 	for _, line := range strings.Split(listing, "\n") {
@@ -108,8 +103,8 @@ func execRuleFor(listing string, u serviceUser) bool {
 	return false
 }
 
-// identityWatchFor reports whether an auditctl -l listing watches path for
-// write or attribute changes (-w <path> -p ...w... or -F path=<path>).
+// identityWatchFor reports whether an `auditctl -l` listing watches path for write
+// or attribute changes.
 func identityWatchFor(listing, path string) bool {
 	q := regexp.QuoteMeta(path)
 	watchRe := regexp.MustCompile(`(?:-w\s+|-F\s+path=)` + q + `(?:\s|$)`)
@@ -155,7 +150,7 @@ func (c *Checker) checkAudit(ctx context.Context, env platform.Env) ([]model.Fin
 
 	listing, err := env.Runner.Run(ctx, auditctlListArgv[0], auditctlListArgv[1:]...)
 	if err != nil {
-		// auditctl needs root; a non-root scan cannot see the rules.
+		// auditctl needs root.
 		return nil, false
 	}
 	listingText := string(listing)

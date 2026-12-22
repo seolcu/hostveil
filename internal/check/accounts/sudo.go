@@ -10,65 +10,36 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// sudoListArgv asks sudo what one user may run.
+// sudoListArgv asks sudo what one user may run. sudoers has aliases, groups
+// resolved through nsswitch or LDAP, and include rules, so the effective answer
+// comes from sudo itself.
 //
-// The alternative is parsing /etc/sudoers and /etc/sudoers.d ourselves, and
-// this domain is exactly where that goes wrong. sudoers is a layered
-// configuration with an owner: it has User_Alias, Cmnd_Alias and Runas_Alias
-// indirection, group specs (%sudo, %wheel) that resolve through nsswitch and
-// can come from LDAP, netgroups, #includedir ordering,
-// and per-file skip rules for names containing a dot. Re-deriving the
-// effective answer through all of that is the mistake internal/compose.Discover
-// exists to demonstrate: ask the tool that owns the configuration, and take
-// its answer.
-//
-// -U names the user, which needs root and is why the gap is reported when
-// Hostveil is not. -n never prompts: sudo as root does not ask, and a scanner
-// that could block on a password prompt is a scanner that hangs.
+// -U needs root. -n makes sudo fail where it would prompt.
 func sudoListArgv(user string) []string {
 	return []string{"sudo", "-n", "-l", "-U", user}
 }
 
-// sudoTags are the per-command tags sudoers allows in front of a command spec.
-//
-// They matter because the command has to be read past them, and because two of
-// them switch the very thing being looked for: within one privilege line
-// NOPASSWD applies from where it appears until a later PASSWD turns it back
-// on, so `NOPASSWD: /bin/ls, PASSWD: ALL` grants unrestricted sudo *with* a
-// password and must not be flagged.
-//
-// The list is sudoers' own vocabulary, and it is not translated, which is the
-// reason this reads tags. sudo's prose is
-// gettext-translated in dozens of locales; platform.DefaultRunner pins LC_ALL=C
-// so the prose would hold, but a parser that does not depend on it cannot be
-// broken by a host that reaches this code another way.
+// sudoTags are the tags sudoers allows in front of a command. NOPASSWD applies
+// from where it appears until a later PASSWD, so `NOPASSWD: /bin/ls, PASSWD: ALL`
+// asks for a password before unrestricted use.
 var sudoTags = []string{
 	"NOPASSWD", "PASSWD", "NOEXEC", "EXEC", "SETENV", "NOSETENV",
 	"LOG_INPUT", "NOLOG_INPUT", "LOG_OUTPUT", "NOLOG_OUTPUT",
 	"FOLLOW", "NOFOLLOW", "MAIL", "NOMAIL", "INTERCEPT", "NOINTERCEPT",
 }
 
-// grantsPasswordlessRoot reports whether `sudo -l` output for one user says
-// that user can run anything, as anyone, without being asked for a password.
-//
-// Only the unrestricted case. A NOPASSWD rule on a named command
-// is ordinary administration (a backup script, a monitoring hook) and it is
-// not a path to root unless that command happens to be exploitable, which is a
-// question a config reader cannot answer. Flagging every one of them would bury
-// the case that is unambiguous: a password prompt standing between an account
-// and root, removed.
+// grantsPasswordlessRoot reports whether `sudo -l` output for one user says that
+// user can run anything as root without a password. A NOPASSWD rule on a named
+// command is ordinary administration and is not reported.
 func grantsPasswordlessRoot(out string) bool {
-	// Defaults !authenticate turns the password off for every rule on the
-	// host, and the privilege lines below carry no tag saying so. Reading only
-	// the tags would call such a host clean while it is the most passwordless
-	// arrangement sudoers can express. The token can come from nowhere else.
+	// Defaults !authenticate turns the password off for every rule, and the
+	// privilege lines then carry no tag.
 	noAuth := strings.Contains(out, "!authenticate")
 
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		// A privilege line begins with the runas spec. That is also what
-		// separates it from the Defaults block above it, whose entries are a
-		// comma-separated list with no parenthesised prefix.
+		// A privilege line begins with the runas spec. The Defaults block above
+		// has no parenthesised prefix.
 		if !strings.HasPrefix(line, "(") {
 			continue
 		}
@@ -115,13 +86,12 @@ func runasAllowsRoot(spec string) bool {
 }
 
 // commandsAreUnrestricted walks one privilege line's command list, carrying the
-// NOPASSWD state across the commas the way sudoers does, and reports whether
-// ALL is reachable without a password.
+// NOPASSWD state across commas as sudoers does, and reports whether ALL is
+// reachable without a password.
 func commandsAreUnrestricted(spec string, nopasswd bool) bool {
 	for _, entry := range strings.Split(spec, ",") {
 		cmd := strings.TrimSpace(entry)
-		// Strip every leading tag, updating the state as it goes. More than
-		// one may stack: `NOPASSWD: SETENV: ALL` is a real spelling.
+		// Tags stack: `NOPASSWD: SETENV: ALL` is valid.
 		for {
 			tag, rest, found := strings.Cut(cmd, ":")
 			tag = strings.TrimSpace(tag)
@@ -145,10 +115,8 @@ func commandsAreUnrestricted(spec string, nopasswd bool) bool {
 
 func isSudoTag(s string) bool { return slices.Contains(sudoTags, s) }
 
-// errNoSudo and errNotRoot are the two ways this half of the domain goes
-// unexamined. They are values because Check turns each
-// into a different coverage reason, and a checker that could not tell them
-// apart would have to write one sentence covering both.
+// errNoSudo and errNotRoot are values because Check treats the first as covered
+// and the second as a coverage gap.
 var (
 	errNoSudo  = errors.New("sudo is not installed")
 	errNotRoot = errors.New("sudo will not answer for another user unless Hostveil is root")
@@ -160,30 +128,14 @@ func askSudo(ctx context.Context, r platform.CommandRunner, user string) ([]byte
 	return r.Run(ctx, argv[0], argv[1:]...)
 }
 
-// passwordlessSudoers returns the login accounts sudo says can become root
-// without a password.
+// passwordlessSudoers returns the login accounts that can become root without a
+// password, according to sudo. root is skipped.
 //
-// root is skipped: it is already root, so a rule letting it run anything
-// without a password grants nothing it did not have, and reporting it would put
-// a finding on every host that has sudo installed. An account that is root
-// under another name is accounts.uid0's finding.
-//
-// The control run is the whole design of this function. `sudo -l -U someone`
-// exits non-zero both for an account with no sudo rights (the ordinary case,
-// and the answer we wanted) and for "a non-root user cannot use -U", and
-// nothing in the status distinguishes them. Reading the message instead would
-// mean parsing translated prose. So root is asked first, where the answer is
-// known: on a host where Hostveil can use -U at all, root can run anything.
-// A failure there means the question was refused, and
-// every later failure would have been the same refusal, which is the
-// difference between "no account has passwordless sudo" and "I never got to
-// look", the two this domain exists to keep apart.
-//
-// The one host this misreads is one whose sudoers grants root nothing, where
-// Hostveil reports a coverage gap it does not have. That is the safe
-// direction: a domain wrongly marked Degraded is visible, and a domain wrongly
-// marked clean is the failure that produced a perfect CVE score on an
-// unscanned host.
+// `sudo -l -U someone` exits non-zero both for an account with no sudo rights and
+// when a non-root caller may not use -U, and only translated prose tells them
+// apart. Asking about root first settles it: a failure there means every later
+// failure would be a refusal. A host whose sudoers grants root nothing is
+// reported as a gap, which is the safe error.
 func passwordlessSudoers(ctx context.Context, r platform.CommandRunner, users []string) ([]string, error) {
 	if _, err := r.LookPath("sudo"); err != nil {
 		return nil, errNoSudo
@@ -198,7 +150,7 @@ func passwordlessSudoers(ctx context.Context, r platform.CommandRunner, users []
 		}
 		out, err := askSudo(ctx, r, u)
 		if err != nil {
-			continue // no sudo rights at all
+			continue // no sudo rights
 		}
 		if grantsPasswordlessRoot(string(out)) {
 			found = append(found, u)

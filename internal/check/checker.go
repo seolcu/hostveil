@@ -1,7 +1,5 @@
-// Package check defines the Checker abstraction and the concurrent
-// orchestrator that runs every detection domain. Adding a domain means
-// writing one package that implements Checker and registering it; nothing
-// else changes.
+// Package check defines the Checker interface and the registry that runs every
+// domain's checker concurrently.
 package check
 
 import (
@@ -20,43 +18,28 @@ import (
 type Checker interface {
 	// Source is the domain this checker owns; also the finding-ID prefix.
 	Source() model.Source
-	// Available reports whether the checker can run here. When a
-	// dependency is absent (e.g. Docker or Trivy not installed) it returns
-	// (false, reason) and the orchestrator records the domain as Skipped:
-	// never an error.
+	// Available reports whether the checker can run here. A missing
+	// dependency is (false, reason), which marks the domain Skipped.
 	Available(ctx context.Context, env platform.Env) (ok bool, reason string)
-	// Check runs detection and returns findings. "Nothing found" is
-	// (nil, nil); an error signals a genuine failure. To report findings
-	// that cover only part of the domain, return them alongside a
-	// *PartialError: the orchestrator records Degraded and keeps them.
+	// Check runs detection. "Nothing found" is (nil, nil). Findings that
+	// cover only part of the domain are returned with a *PartialError; any
+	// other error means the domain failed.
 	Check(ctx context.Context, env platform.Env) ([]model.Finding, error)
 }
 
-// PartialError is returned by a Checker that ran and produced usable
-// findings but could not cover everything it should have, for example a CVE
-// scan where some images were unreadable. The orchestrator maps it to
-// model.ScanDegraded and keeps the findings.
-//
-// It is for *partial* coverage only. A checker that could not run at all
-// reports (false, reason) from Available (→ Skipped), and one whose work
-// failed completely returns an ordinary error (→ Error). Both leave the domain
-// out of scoring; a Degraded domain is still scored, so returning this when
-// nothing was covered would hand back a falsely perfect axis.
+// PartialError is returned by a Checker that produced usable findings but could
+// not cover everything it should have. It maps to model.ScanDegraded, which is
+// still scored, so a checker that covered nothing must return an ordinary error
+// instead: this would give it a perfect axis.
 type PartialError struct {
-	Reason  string // plain-language explanation, shown in every UI
-	Covered int    // units successfully examined
+	Reason  string // shown in every UI
+	Covered int    // units examined
 	Total   int    // units that should have been examined
 }
 
-// Error appends the coverage fraction only when it says something the reason
-// does not: that some countable unit went unexamined.
-//
-// The test is Covered < Total. A gap with no unit of its own:
-// "cannot enumerate the containers started outside Compose", where the units
-// missed are by definition the ones that could not be counted: leaves the
-// two equal, and the domain reported "audited compose projects only (covered
-// 1 of 1)" in every UI: a claim of partial coverage and a claim of complete
-// coverage in one sentence.
+// Error appends the coverage fraction only when Covered < Total. A gap that
+// cannot be counted leaves the two equal, and "covered 1 of 1" would contradict
+// the reason.
 func (e *PartialError) Error() string {
 	if e.Covered < e.Total {
 		return fmt.Sprintf("%s (covered %d of %d)", e.Reason, e.Covered, e.Total)
@@ -83,17 +66,13 @@ type Result struct {
 	State    model.ScanState
 	Reason   string
 	Findings []model.Finding
-	// Stack is set only when State is ScanError because the checker panicked,
-	// so core.ScanWith can hand it to internal/diagnostics without re-parsing
-	// Reason, which stays the short "panic: %v" summary every UI already
-	// renders and must not grow a multi-line trace inside.
+	// Stack is set only when the checker panicked. Reason stays short because
+	// every UI renders it.
 	Stack string
 }
 
-// Run executes every checker concurrently. One checker erroring or
-// panicking never aborts the others: it is recovered and recorded as an
-// Error result while the rest continue. Progress is streamed to events
-// (which may be nil) as each checker starts and finishes.
+// Run executes every checker concurrently. A checker that errors or panics does
+// not stop the others. Progress goes to events, which may be nil.
 func (r *Registry) Run(ctx context.Context, env platform.Env, events chan<- model.ScanEvent) []Result {
 	results := make([]Result, len(r.checkers))
 	var wg sync.WaitGroup
@@ -113,9 +92,8 @@ func runOne(ctx context.Context, c Checker, env platform.Env, events chan<- mode
 	res = Result{Source: src, State: model.ScanRunning}
 	emit(events, model.ScanEvent{Source: src, State: model.ScanRunning})
 
-	// A panic in one checker degrades only that domain. debug.Stack() is
-	// called right here, in the recover: a stack captured anywhere else would show that caller's
-	// frames instead of the ones that panicked.
+	// debug.Stack has to be called inside the recover to show the frames that
+	// panicked.
 	defer func() {
 		if r := recover(); r != nil {
 			res = Result{
@@ -133,8 +111,7 @@ func runOne(ctx context.Context, c Checker, env platform.Env, events chan<- mode
 	}
 
 	findings, err := c.Check(ctx, env)
-	// Checked before the plain error case: a PartialError carries findings
-	// worth keeping, so it must not be swallowed as a complete failure.
+	// Checked before the plain error, because a PartialError carries findings.
 	var partial *PartialError
 	if errors.As(err, &partial) {
 		res = Result{Source: src, State: model.ScanDegraded, Reason: partial.Error(), Findings: findings}

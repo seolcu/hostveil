@@ -21,27 +21,20 @@ func (c *Checker) fail2banDir() string {
 	return defaultFail2banConfDir
 }
 
-// auditScanProtection reports whether fail2ban is installed but not
-// configured to watch this proxy for URL/path scanning. It only runs once
-// nginx itself has been found (the caller calls it from inside the same
-// block that already runs auditNginx) because there is nothing for it to
-// say about a host with no nginx config to protect.
-//
-// "Could not tell whether fail2ban is installed" degrades the domain's
-// coverage, the same discipline the nginx
-// directive walk right above it already holds to. "fail2ban is not
-// installed" is a real answer (systemd loaded no such unit):
-// updates.fail2ban already reports that case, so this stays silent instead
-// of duplicating it.
+// auditScanProtection reports whether CrowdSec or fail2ban is installed without
+// acting on scans of this proxy. A host with neither gets no finding here,
+// because updates.fail2ban reports it. An unanswered systemctl is a coverage gap.
 func (c *Checker) auditScanProtection(ctx context.Context, r platform.CommandRunner, cov *check.Coverage) []model.Finding {
-	if crowdsecLoaded(ctx, r) {
-		if crowdsecHasBouncer(ctx, r) {
-			return nil
+	if loaded, _ := unitLoaded(ctx, r, "crowdsec.service"); loaded {
+		for _, unit := range crowdsecBouncerUnits {
+			if active, _ := unitLoaded(ctx, r, unit); active {
+				return nil
+			}
 		}
 		return []model.Finding{crowdsecNoBouncerFinding()}
 	}
 
-	installed, ok := fail2banInstalled(ctx, r)
+	installed, ok := unitLoaded(ctx, r, "fail2ban.service")
 	if !ok {
 		cov.Missed(0, "cannot tell whether fail2ban is installed; systemctl did not answer")
 		return nil
@@ -71,21 +64,6 @@ var crowdsecBouncerUnits = []string{
 	"crowdsec-nginx-bouncer.service",
 }
 
-func crowdsecLoaded(ctx context.Context, r platform.CommandRunner) bool {
-	out, err := r.Run(ctx, "systemctl", "show", "crowdsec.service", "--property=LoadState")
-	return err == nil && strings.Contains(string(out), "LoadState=loaded")
-}
-
-func crowdsecHasBouncer(ctx context.Context, r platform.CommandRunner) bool {
-	for _, unit := range crowdsecBouncerUnits {
-		out, err := r.Run(ctx, "systemctl", "show", unit, "--property=LoadState")
-		if err == nil && strings.Contains(string(out), "LoadState=loaded") {
-			return true
-		}
-	}
-	return false
-}
-
 func crowdsecNoBouncerFinding() model.Finding {
 	return model.NewFinding(
 		"proxy.crowdsec-no-bouncer",
@@ -99,26 +77,18 @@ func crowdsecNoBouncerFinding() model.Finding {
 	)
 }
 
-// fail2banInstalled reports whether fail2ban.service exists as a systemd
-// unit, and whether the question could be answered at all.
-//
-// LoadState: an installed-but-not-
-// running service is still something the fix this finding offers can act
-// on, and asking systemd whether the unit was loaded is the same idiom
-// internal/check/updates uses for dnf-automatic.timer; a unit systemd has
-// never heard of answers with no error and an empty property, which is a
-// real "not installed".
-func fail2banInstalled(ctx context.Context, r platform.CommandRunner) (installed, ok bool) {
-	out, err := r.Run(ctx, "systemctl", "show", "fail2ban.service", "--property=LoadState")
+// unitLoaded reports whether systemd has loaded the unit, and whether it answered
+// at all. For a unit it does not know, systemctl exits 0 with another LoadState.
+func unitLoaded(ctx context.Context, r platform.CommandRunner, unit string) (loaded, ok bool) {
+	out, err := r.Run(ctx, "systemctl", "show", unit, "--property=LoadState")
 	if err != nil {
 		return false, false
 	}
 	return strings.Contains(string(out), "LoadState=loaded"), true
 }
 
-// nginxJailEnabled reads fail2ban's jail.d/*.conf, jail.local, and
-// jail.d/*.local in fail2ban's precedence order, honoring enabled = false
-// overrides in later files.
+// nginxJailEnabled reads jail.d/*.conf, jail.local and jail.d/*.local in
+// fail2ban's precedence order, so a later file overrides an earlier one.
 func (c *Checker) nginxJailEnabled() (enabled bool, unread []string) {
 	dir := c.fail2banDir()
 	jailD := filepath.Join(dir, "jail.d")
@@ -158,8 +128,8 @@ func (c *Checker) nginxJailEnabled() (enabled bool, unread []string) {
 	return enabled, unread
 }
 
-// jailEnabledIn reports the last `enabled = ...` assignment inside section
-// and whether section assigned `enabled` at all.
+// jailEnabledIn returns the last `enabled` value in section, and whether section
+// sets it at all.
 func jailEnabledIn(body, section string) (val, set bool) {
 	inSection := false
 	for _, line := range strings.Split(body, "\n") {
@@ -183,12 +153,8 @@ func jailEnabledIn(body, section string) (val, set bool) {
 	return val, set
 }
 
-// nginxLogDirectives collects every access_log/error_log directive's target
-// path from the nginx configuration, skipping "off" and syslog targets.
-// Used only to decide whether the fix needs an explicit logpath override:
-// fail2ban's own packaged paths-*.conf already resolves its jails' default
-// logpath to the compiled-in location, so this only has something to say on
-// a host that changed it.
+// nginxLogDirectives collects every access_log and error_log path. The fix needs
+// them because fail2ban's packaged logpath covers only the default location.
 func nginxLogDirectives(root string) (access, errorLog []string) {
 	files, _ := nginxFiles(root)
 	seenA, seenE := map[string]bool{}, map[string]bool{}

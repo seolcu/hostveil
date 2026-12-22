@@ -1,59 +1,24 @@
-// Package dockerd audits the Docker daemon itself: the process that runs
-// every container the compose and CVE domains have opinions about, and the
-// one part of that stack Hostveil could not see.
+// Package dockerd audits the Docker daemon's own configuration. Anyone who can
+// use the daemon's API can become root on the host, so its sockets and the group
+// that holds them matter most.
 //
-// The worst finding here is the worst finding Hostveil has. A daemon
-// listening on a TCP socket without TLS client verification is root on the
-// host for anyone who can reach the port: no credentials, no exploit, one
-// HTTP request that creates a container with / bind-mounted into it.
-// Membership in the socket's group is the same authority from a local
-// account, and unlike sudo it prompts for nothing and records nothing.
+// Each rule reads one source:
 //
-// # Three sources that disagree
+//   - `docker info` reports the state the running daemon loaded. The default
+//     hardening rules use it, because daemon.json may have been edited since the
+//     last restart or be overridden by a flag.
+//   - daemon.json and the unit's ExecStart are merged for the listening addresses
+//     and TLS settings, which `docker info` does not report.
+//   - `ss` only adds evidence. It cannot tell whether a socket requires TLS.
 //
-// The hardest part of this domain is not the rules, it is deciding what to
-// believe. Docker's configuration lives in three places that routinely
-// contradict each other, so each rule names one of them and the package doc
-// is where that reasoning lives.
-//
-//   - `docker info` is the truth for effective daemon state. It reports what
-//     the daemon loaded, after the file and the flags were merged.
-//     The three default-hardening rules (no-new-privileges, userns-remap,
-//     live-restore) read only from here. Reading daemon.json for them would
-//     report the operator's intention as though it were the machine's
-//     behaviour: the file may have been edited since the last restart, and a
-//     flag on the unit may be overriding it completely.
-//
-//   - daemon.json and the service unit's ExecStart are the truth for what
-//     `docker info` does not report at all, and for where a human goes to
-//     change it. `docker info` carries no listening addresses and no TLS
-//     settings whatsoever, so the socket rules have nowhere else to read
-//     from. Both are consulted and unioned: the packaged unit puts `-H fd://`
-//     on ExecStart while an operator adding a TCP socket may reach for
-//     either, and a checker that read only one would miss the other
-//     configuration style completely.
-//
-//   - `ss` is the truth for what is listening. It turns a socket
-//     finding from a reading of intent into an observed fact and supplies the
-//     endpoint an operator can go and verify. It does not gate any finding:
-//     it can see the door but not the lock, so it can neither confirm nor
-//     deny the TLS half, and its absence is not lost ground.
-//
-// # What is not audited
-//
-// The logging driver and its rotation options. It is the one candidate rule
-// that is about availability (a full disk is no way in) and
-// more decisively it cannot be answered accurately from here: `docker info`
-// reports the driver but never its log-opts, so `json-file` with a max-size
-// is indistinguishable from `json-file` without one, and a per-service
-// `logging:` block in a compose file overrides both. A rule blind to two of
-// the three places the answer lives would fire on correctly configured hosts,
-// which is the same objection the sysctl domain records for ip_forward.
+// The logging driver is not audited: `docker info` omits its options, and a compose
+// file can override them, so a rule would fire on correctly configured hosts.
 package dockerd
 
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -66,15 +31,12 @@ import (
 type Checker struct {
 	// DaemonConfig is the daemon's JSON configuration file.
 	DaemonConfig string
-	// SocketPath is the unix socket the daemon listens on locally. Its mode
-	// and owning group are both findings in their own right.
+	// SocketPath is the unix socket the daemon listens on locally.
 	SocketPath string
-	// GroupPath and PasswdPath resolve the socket's owning group to the
-	// accounts that hold it.
+	// GroupPath and PasswdPath resolve the accounts in the socket's group.
 	GroupPath  string
 	PasswdPath string
-	// Unit is the systemd service whose ExecStart may carry daemon flags
-	// that daemon.json never mentions.
+	// Unit is the systemd service whose ExecStart may carry daemon flags.
 	Unit string
 }
 
@@ -92,11 +54,8 @@ func New() *Checker {
 // Source identifies the dockerd domain.
 func (*Checker) Source() model.Source { return model.SourceDockerd }
 
-// Available requires a daemon that answers. A `docker` binary on PATH
-// is not enough. The distinction matters: a client that cannot
-// reach the socket reports no daemon configuration at all, and a domain that
-// accepted that would score a perfect Docker-daemon axis on the
-// host whose daemon could not be examined.
+// Available requires a daemon that answers. A `docker` binary on PATH is not
+// enough.
 func (*Checker) Available(ctx context.Context, env platform.Env) (bool, string) {
 	if ok, reason := platform.DockerReachable(ctx, env.Runner); !ok {
 		return false, reason + "; the daemon's configuration cannot be read"
@@ -104,15 +63,8 @@ func (*Checker) Available(ctx context.Context, env platform.Env) (bool, string) 
 	return true, ""
 }
 
-// Check gathers the daemon's configuration from every source that has part
-// of it, then runs the rules that source supports.
-//
-// Coverage is counted in rules, because that is the unit a
-// user loses when something cannot be read: losing `docker info` costs the
-// three default-hardening rules and leaves the four socket and group rules
-// (including two of the three Criticals) answered. Reporting that
-// as a complete error would exclude the axis *and discard those findings*,
-// which is strictly worse than reporting it degraded.
+// Check gathers the configuration and runs the rules. Coverage is counted in
+// rules, so losing one source keeps the findings from the others.
 func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding, error) {
 	f := c.gather(ctx, env)
 
@@ -122,18 +74,14 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	findings = append(findings, f.groupFindings()...)
 	findings = append(findings, f.defaultsFindings()...)
 
-	cov := f.coverage()
-	return findings, cov.Err()
+	return findings, f.coverage().Err()
 }
 
-// facts is everything the checker managed to learn, plus what it could not.
-// Each "known" flag is what separates "the answer is no" from "there was no
-// answer": the distinction this whole domain turns on.
+// facts is everything the checker learned. Each "known" flag separates "the
+// answer is no" from "there was no answer".
 type facts struct {
-	cfg      config
-	cfgKnown bool
-	// cfgReason explains a config that could not be determined from either
-	// daemon.json or the unit.
+	cfg       config
+	cfgKnown  bool
 	cfgReason string
 
 	info       info
@@ -142,20 +90,18 @@ type facts struct {
 
 	sock       socket
 	sockKnown  bool
-	sockAbsent bool // reachable daemon, no local socket: DOCKER_HOST elsewhere
+	sockAbsent bool // no local socket: the daemon is reached over DOCKER_HOST
 	sockReason string
 
 	members       []member
 	membersKnown  bool
 	membersReason string
 
-	// listeners corroborates the config. Never gates a finding.
+	// listeners only adds evidence.
 	listeners []platform.Listener
 }
 
-// gather reads every source. Nothing here fails the scan: each source
-// records what it learned or why it could not, and the rules decide what
-// that costs.
+// gather reads every source and records why any of them could not be read.
 func (c *Checker) gather(ctx context.Context, env platform.Env) *facts {
 	f := &facts{}
 
@@ -163,29 +109,23 @@ func (c *Checker) gather(ctx context.Context, env platform.Env) *facts {
 	f.info, f.infoKnown, f.infoReason = readInfo(ctx, env.Runner)
 	f.sock, f.sockKnown, f.sockAbsent, f.sockReason = c.readSocket()
 
-	// The group is only resolvable once the socket has named it: the owning
-	// group is whatever daemon.json's "group" key or the socket unit set, so
-	// it is not necessarily called "docker" at all.
+	// The group is whichever one owns the socket, so the socket comes first.
 	if f.sockKnown {
 		f.members, f.membersKnown, f.membersReason = c.readMembers(f.sock.gid)
 	}
 
-	// A missing or failing `ss` is not partial coverage. The configuration is
-	// the authoritative statement of what the daemon was asked to do; the
-	// listener only corroborates it and supplies an endpoint a human can go
-	// and check. Losing a confidence booster is not losing ground.
+	// A failing `ss` is not partial coverage, because it only adds evidence.
 	f.listeners, _ = platform.Listeners(ctx, env.Runner)
 
 	return f
 }
 
-// rootless reports whether this is a rootless daemon, which changes what two
-// rules mean.
+// rootless reports whether this is a rootless daemon.
 func (f *facts) rootless() bool { return f.infoKnown && f.info.rootless }
 
-// coverage translates what could not be read into the rule count it cost.
-func (f *facts) coverage() check.Coverage {
-	var cov check.Coverage
+// coverage counts the rules that ran and the rules each missing source cost.
+func (f *facts) coverage() *check.Coverage {
+	cov := &check.Coverage{}
 
 	// The two socket-configuration rules.
 	if f.cfgKnown {
@@ -201,9 +141,7 @@ func (f *facts) coverage() check.Coverage {
 		cov.Missed(3, f.infoReason)
 	}
 
-	// The socket mode rule. A daemon reached over DOCKER_HOST with no local
-	// socket has nothing to judge. That is not applicable,
-	// so it leaves the denominator.
+	// Without a local socket the mode rule does not apply.
 	if !f.sockAbsent {
 		if f.sockKnown {
 			cov.Covered(1)
@@ -212,8 +150,7 @@ func (f *facts) coverage() check.Coverage {
 		}
 	}
 
-	// The group-membership rule. A rootless daemon's socket confers only that
-	// user's own containers, so there is no root-equivalent group to audit.
+	// A rootless daemon's socket gives access only to that user's containers.
 	if !f.sockAbsent && !f.rootless() {
 		switch {
 		case f.membersKnown:
@@ -221,24 +158,16 @@ func (f *facts) coverage() check.Coverage {
 		case f.sockKnown:
 			cov.Missed(1, f.membersReason)
 		default:
-			// Already reported by the socket rule; the group could not be
-			// resolved because the socket could not be, and saying so twice
-			// tells the operator nothing new. The rule is still uncovered.
+			// The socket's own entry already states the reason.
 			cov.Missed(1, "")
 		}
 	}
 	return cov
 }
 
-// apiFindings judges the daemon's network-facing sockets.
-//
-// The ordering is the argument: TLS with client verification is a correctly
-// secured remote daemon and produces nothing at all. Anything less is graded
-// by what an attacker who reaches the port can do. Both remaining cases are
-// High (an endpoint anyone can reach is reachable now either way) but they
-// are separate findings with separate remediations, because TLS without
-// client verification means the operator has demonstrably thought about the
-// socket and the remaining work is incremental.
+// apiFindings judges the daemon's network-facing sockets. TLS with client
+// verification is clean. TLS without it and plain TCP are both High, but have
+// separate findings because the remediations differ.
 func (f *facts) apiFindings() []model.Finding {
 	if !f.cfgKnown {
 		return nil
@@ -247,9 +176,6 @@ func (f *facts) apiFindings() []model.Finding {
 	if len(exposed) == 0 {
 		return nil
 	}
-	// Mutual TLS: reaching the port is not enough, a client certificate the
-	// daemon's CA signed is required. This is the supported way to run a
-	// remote daemon and it is not a finding.
 	if f.cfg.tlsVerify {
 		return nil
 	}
@@ -263,8 +189,7 @@ func (f *facts) apiFindings() []model.Finding {
 		model.WithMetadata("unit_endpoints", strings.Join(intersect(exposed, f.cfg.unitHosts), model.EvidenceSeparator)),
 		model.WithMetadata("file_hosts", strings.Join(f.cfg.fileHosts, model.EvidenceSeparator)),
 	}
-	// Only a single ExecStart can be rewritten: several mean a drop-in is
-	// already layering them, and which one runs is not this fix's to decide.
+	// With several ExecStart lines, which one to rewrite is not known.
 	if len(f.cfg.unitArgv) == 1 {
 		ev = append(ev, model.WithMetadata("execstart", f.cfg.unitArgv[0]))
 	}
@@ -284,23 +209,14 @@ func (f *facts) apiFindings() []model.Finding {
 		)}
 	}
 
-	// Rootless no longer changes the level, and that is the taxonomy working
-	// as designed. Under Critical/High the split was
-	// about blast radius (host root against one user's containers) which is
-	// a guess at how bad. It says nothing about how urgent. On the urgency
-	// scale both answers are the same one: an unauthenticated API on a TCP
-	// port is reachable now, by anyone who can route to it, with nothing to
-	// break first. The difference it does make is still reported, in the
-	// description and the evidence, where a reader can weigh it.
 	desc := "The Docker daemon accepts API requests over TCP with no TLS client verification. The API has no authentication of its own, so anyone who can reach this port is root on this host: a single request can create a container with the host filesystem mounted inside it. This is not an escalation path that needs a vulnerability: it is the daemon working as documented, exposed to the network."
 	if f.rootless() {
 		desc = "The rootless Docker daemon accepts API requests over TCP with no TLS client verification. The API has no authentication of its own, so anyone who can reach this port gets full control of this user's containers and any file the user can read. Rootless keeps it from being immediate root on the host, which bounds the damage without making the port any harder to reach."
 	}
-	sev := model.SeverityHigh
 	return []model.Finding{model.NewFinding(
 		"dockerd.api-unauthenticated",
 		"Docker API is exposed over TCP without authentication",
-		sev, model.SourceDockerd, model.RemediationReview,
+		model.SeverityHigh, model.SourceDockerd, model.RemediationReview,
 		append(ev,
 			model.WithDescription(desc),
 			model.WithHowToFix("Remove the `tcp://` endpoint and administer the daemon over SSH instead (`DOCKER_HOST=ssh://user@host`), which is the supported remote path and needs no new listening port. If the socket must stay, put it behind mutual TLS: `\"tlsverify\": true` with `\"tlscacert\"`, `\"tlscert\"`, and `\"tlskey\"`, and restrict the port at the firewall as well."),
@@ -308,10 +224,7 @@ func (f *facts) apiFindings() []model.Finding {
 	)}
 }
 
-// observed renders the endpoints `ss` confirms are listening. It is
-// evidence only: a daemon that was configured for a socket it failed to
-// open is still misconfigured, so this never decides whether a finding
-// exists.
+// observed renders the endpoints `ss` confirms are listening. It is evidence only.
 func (f *facts) observed(exposed []string) string {
 	want := map[int]bool{}
 	for _, e := range exposed {
@@ -329,11 +242,8 @@ func (f *facts) observed(exposed []string) string {
 	return strings.Join(seen, model.EvidenceSeparator)
 }
 
-// socketFindings judges the local unix socket's permissions.
-//
-// The trigger is the world-*write* bit and nothing else. Connecting to a unix
-// socket requires write permission on it, so a world-readable socket grants
-// no one anything and flagging it would be noise on a host that is fine.
+// socketFindings judges the local unix socket's permissions. Connecting requires
+// write permission, so only the world-write bit matters.
 func (f *facts) socketFindings() []model.Finding {
 	if !f.sockKnown || f.sock.perm&0o002 == 0 {
 		return nil
@@ -349,18 +259,9 @@ func (f *facts) socketFindings() []model.Finding {
 	)}
 }
 
-// groupFindings reports the accounts that hold the socket's group, which is
-// root-equivalent authority on this host.
-//
-// This finding lives in the dockerd domain for
-// three reasons, in ascending order of weight. The account checker gates on a
-// readable /etc/passwd and has no way to ask whether Docker is even here, so
-// it would report root-equivalence on a host where the group is a leftover of
-// a package that has been removed. Behind a reachable daemon the claim is
-// exactly true, and a host with no Docker gets the axis excluded. And the group is not necessarily named "docker" at all: it is
-// whichever group owns the socket, which daemon.json's "group" key can set to
-// anything, so answering correctly needs a daemon fact that account hygiene
-// has no business knowing.
+// groupFindings reports the accounts in the socket's group, which gives them root
+// on this host. It is in this domain because the group is whichever one owns the
+// socket, and because without Docker the membership grants nothing.
 func (f *facts) groupFindings() []model.Finding {
 	if !f.membersKnown || len(f.members) == 0 || f.rootless() {
 		return nil
@@ -374,16 +275,8 @@ func (f *facts) groupFindings() []model.Finding {
 		}
 	}
 
-	// A human administrator in the docker group is the ordinary shape of a
-	// self-hosted server, and a High that fires on almost every correctly-run
-	// host teaches people to ignore the domain. It stays a finding because
-	// most operators do not know the membership is equivalent to
-	// passwordless sudo that leaves no audit record, but the severity says
-	// "know this", not "you are breached".
-	//
-	// A service account is a different claim. An administrator does not grant a CI
-	// runner or a monitoring agent the ability to become root, and a
-	// credential that never logs in is unmonitored.
+	// An administrator in this group is common and gets Medium. A service account
+	// with no login is High, because nobody monitors that credential.
 	sev, extra := model.SeverityMedium, ""
 	if len(service) > 0 {
 		sev = model.SeverityHigh
@@ -403,9 +296,8 @@ func (f *facts) groupFindings() []model.Finding {
 	)}
 }
 
-// defaultsFindings covers the daemon-wide defaults that harden every
-// container ever started on this host. All three are read from `docker info`
-// because all three are questions about the running daemon.
+// defaultsFindings covers the daemon-wide container defaults, read from
+// `docker info`.
 func (f *facts) defaultsFindings() []model.Finding {
 	if !f.infoKnown {
 		return nil
@@ -436,9 +328,7 @@ func (f *facts) defaultsFindings() []model.Finding {
 		))
 	}
 
-	// Swarm mode does not support live restore, so on a swarm node this is
-	// not a setting the operator declined: it is one Docker refuses. Flagging
-	// it there would be a guaranteed false positive.
+	// Docker does not support live restore in swarm mode.
 	if !f.info.liveRestore && !f.info.swarmActive {
 		out = append(out, model.NewFinding(
 			"dockerd.live-restore",
@@ -453,9 +343,7 @@ func (f *facts) defaultsFindings() []model.Finding {
 	return out
 }
 
-// plural picks between a singular and a plural form. The findings here count
-// accounts, and "1 accounts can control the Docker daemon" is the kind of
-// detail that makes a reader trust the rest of the report less.
+// plural picks between a singular and a plural form.
 func plural(n int, one, many string) string {
 	if n == 1 {
 		return one
@@ -479,11 +367,8 @@ func joinNames(names []string) string {
 func intersect(a, b []string) []string {
 	var out []string
 	for _, x := range a {
-		for _, y := range b {
-			if x == y {
-				out = append(out, x)
-				break
-			}
+		if slices.Contains(b, x) {
+			out = append(out, x)
 		}
 	}
 	return out

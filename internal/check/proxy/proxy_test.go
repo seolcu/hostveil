@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/check"
@@ -14,8 +15,7 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// nginxRoot lays out a fake /etc/nginx. Files are named relative to the root
-// and directories are created as needed.
+// nginxRoot lays out a fake /etc/nginx.
 func nginxRoot(t *testing.T, files map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -31,12 +31,8 @@ func nginxRoot(t *testing.T, files map[string]string) string {
 	return root
 }
 
-// noDocker is a host with no Docker at all, which is the arrangement every
-// nginx test wants: the Traefik half then has nothing to say and cannot
-// degrade the domain. fail2ban is scripted as not installed for the same
-// reason: a test about TLS versions or directory listing has nothing to
-// say about scan protection either, and without this every one of them
-// would degrade on an unscripted systemctl call.
+// noDocker is a host with neither Docker nor fail2ban, so only the packaged-proxy
+// audit has anything to report.
 func noDocker() platform.Env {
 	return scriptFail2ban(checktest.New().Without("docker"), false).Env()
 }
@@ -76,10 +72,8 @@ func TestDeprecatedTLSVersionsAreFound(t *testing.T) {
 	}
 }
 
-// The trap the whole rule turns on. "tlsv1" is a prefix of "tlsv1.2" and
-// "tlsv1.3", so a substring or prefix test flags the *recommended*
-// configuration, and the finding would then be on every correctly configured
-// nginx there is, which is worse than not having the rule.
+// "tlsv1" is a prefix of "tlsv1.2", so a prefix match would flag the recommended
+// configuration.
 func TestModernTLSIsNotFlagged(t *testing.T) {
 	for _, line := range []string{
 		"ssl_protocols TLSv1.2 TLSv1.3;",
@@ -97,9 +91,6 @@ func TestModernTLSIsNotFlagged(t *testing.T) {
 	}
 }
 
-// A commented-out directive is not a directive. nginx configs are full of the
-// distribution's own examples left in place with a # in front, and a rule that
-// read them would fire on a stock install that has changed nothing.
 func TestCommentedDirectivesAreIgnored(t *testing.T) {
 	root := nginxRoot(t, map[string]string{
 		"nginx.conf": "# ssl_protocols TLSv1 TLSv1.1;\n#autoindex on;\n",
@@ -141,11 +132,7 @@ func TestAutoindexOffIsNotAFinding(t *testing.T) {
 	}
 }
 
-// Following include is the whole reason this reads more than one file.
-// Debian's nginx.conf is almost empty (the configuration lives in conf.d and
-// sites-enabled) so a checker that read only the top-level file would audit
-// an empty shell on the distribution most of this program's users run. That is
-// the mistake internal/check/ssh was fixed for with sshd_config's Include.
+// Debian's nginx.conf is almost empty; the settings are in the included files.
 func TestIncludesAreFollowed(t *testing.T) {
 	root := nginxRoot(t, map[string]string{
 		"nginx.conf":           "user www-data;\ninclude conf.d/*.conf;\ninclude sites-enabled/*;\n",
@@ -160,15 +147,12 @@ func TestIncludesAreFollowed(t *testing.T) {
 	if has(fs, "proxy.tls-deprecated-protocols") == nil || has(fs, "proxy.directory-listing") == nil {
 		t.Fatalf("both included files must be read, got %v", fs)
 	}
-	// sites-available is the staging area on Debian: a vhost there is not
-	// served, and reporting it would be a finding about a file nginx never
-	// loads.
+	// Debian stages unserved vhosts in sites-available.
 	if f := has(fs, "proxy.tls-deprecated-protocols"); f.Evidence["protocols"] == "TLSv1, TLSv1.1" {
 		t.Error("a file nginx does not include was read; sites-available is not served")
 	}
 }
 
-// Traefik's insecure API, in the three spellings people write.
 func TestTraefikInsecureAPIIsFound(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -207,8 +191,6 @@ func TestTraefikInsecureAPIIsFound(t *testing.T) {
 	}
 }
 
-// A Traefik that does not turn the insecure API on is not a finding, and
-// neither is a service that merely has "traefik" somewhere in it.
 func TestTraefikWithoutTheInsecureAPIIsClean(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -217,8 +199,7 @@ func TestTraefikWithoutTheInsecureAPIIsClean(t *testing.T) {
 		{"api without insecure", compose.Service{Image: "traefik:v3.1", Command: []string{"--api=true", "--providers.docker"}}},
 		{"explicitly off", compose.Service{Image: "traefik:v3.1", Command: []string{"--api.insecure=false"}}},
 		{"env explicitly off", compose.Service{Image: "traefik", Environment: compose.Environment{"TRAEFIK_API_INSECURE": "false"}}},
-		// The image decides which program reads the flag. A service named
-		// "traefik" running something else would not.
+		// The image decides which program reads the flag.
 		{"not traefik", compose.Service{Image: "nginx:alpine", Command: []string{"--api.insecure=true"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -239,10 +220,6 @@ func TestTraefikWithoutTheInsecureAPIIsClean(t *testing.T) {
 	}
 }
 
-// A host with neither surface has no proxy to have an opinion about, and the
-// axis is renormalized away. This is the
-// opposite of the firewall domain, where absence *is* the finding: no host is
-// insecure for not running a reverse proxy.
 func TestAHostWithNoProxyIsSkipped(t *testing.T) {
 	c := &Checker{NginxRoot: filepath.Join(t.TempDir(), "nope")}
 	ok, why := c.Available(context.Background(), noDocker())
@@ -254,8 +231,6 @@ func TestAHostWithNoProxyIsSkipped(t *testing.T) {
 	}
 }
 
-// An unreadable config is a gap: the ordinary non-root
-// scan, and the case this whole codebase is most insistent about.
 func TestUnreadableConfigDegradesRatherThanPassing(t *testing.T) {
 	root := nginxRoot(t, map[string]string{"nginx.conf": "include conf.d/*.conf;\n"})
 	secret := filepath.Join(root, "conf.d", "ssl.conf")
@@ -274,23 +249,9 @@ func TestUnreadableConfigDegradesRatherThanPassing(t *testing.T) {
 	if !errors.As(err, &partial) {
 		t.Fatalf("an unreadable include must degrade the domain, got %v", err)
 	}
-	if !contains(partial.Reason, "ssl.conf") {
+	if !strings.Contains(partial.Reason, "ssl.conf") {
 		t.Errorf("the reason must name what went unread, got %q", partial.Reason)
 	}
-}
-
-func contains(haystack, needle string) bool {
-	return len(haystack) >= len(needle) && (haystack == needle ||
-		len(needle) == 0 || indexOf(haystack, needle) >= 0)
-}
-
-func indexOf(h, n string) int {
-	for i := 0; i+len(n) <= len(h); i++ {
-		if h[i:i+len(n)] == n {
-			return i
-		}
-	}
-	return -1
 }
 
 func TestImageBaseRegistryPortAndTraefikShellCommand(t *testing.T) {

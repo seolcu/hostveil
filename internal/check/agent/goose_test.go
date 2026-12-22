@@ -15,7 +15,7 @@ const gooseConfig = ".config/goose/config.yaml"
 
 func gooseScan(t *testing.T, h *host, ss string) []model.Finding {
 	t.Helper()
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(ss))
+	fs, err := h.checker().Check(context.Background(), envListening(ss))
 	if err != nil {
 		t.Fatalf("nothing went unexamined: %v", err)
 	}
@@ -44,9 +44,7 @@ func TestGooseModeAutoIsExecUnrestricted(t *testing.T) {
 	}
 }
 
-// The case the rule exists for. Goose's default is auto, so the host where
-// no one chose a mode is running the one that approves everything, and a
-// rule that fired only on an explicit value would call it clean.
+// Goose's default is auto, so an absent key is as dangerous as an explicit one.
 func TestGooseModeUnsetIsTheDefaultAuto(t *testing.T) {
 	for name, write := range map[string]func(h *host){
 		"key absent":  func(h *host) { h.write("alice", gooseConfig, "GOOSE_PROVIDER: openai\n", 0o600) },
@@ -77,9 +75,7 @@ func TestGooseSaferModesAreClean(t *testing.T) {
 	}
 }
 
-// "I could not look" is not "the default applies". An unreadable config
-// might say approve; inventing the default's finding for it would be a
-// finding about a guess.
+// An unreadable config might say approve.
 func TestGooseUnreadableConfigDegradesWithoutAFinding(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a 0000 file")
@@ -87,7 +83,7 @@ func TestGooseUnreadableConfigDegradesWithoutAFinding(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", gooseConfig, "GOOSE_MODE: approve\n", 0)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	var pe *check.PartialError
 	if !errors.As(err, &pe) {
 		t.Fatalf("an unreadable config must degrade the domain, got %v", err)
@@ -97,9 +93,7 @@ func TestGooseUnreadableConfigDegradesWithoutAFinding(t *testing.T) {
 	}
 }
 
-// Goose writes its keyring fallback as YAML; reading it with
-// the env parser would see no keys and pass a world-readable file of API
-// keys as empty.
+// The env parser would find no keys here and pass a readable file of API keys.
 func TestGooseSecretsYAMLIsReadAsYAML(t *testing.T) {
 	const secrets = "OPENAI_API_KEY: sk-notarealkeybutlongenough\nGOOSE_PROVIDER__HOST: https://api.openai.com\n"
 
@@ -129,8 +123,6 @@ func TestGooseSecretsYAMLIsReadAsYAML(t *testing.T) {
 	}
 }
 
-// goose web's bind is a flag, so the listener is the whole answer, and it
-// is attributed by process name, on whatever port it chose.
 func TestGooseWebListenerIsAttributedByProcess(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", gooseConfig, "GOOSE_MODE: approve\n", 0o600)
@@ -144,7 +136,7 @@ func TestGooseWebListenerIsAttributedByProcess(t *testing.T) {
 	}
 }
 
-// Port 3000 is Grafana's as often as anybody's.
+// Port 3000 is Grafana's default too.
 func TestGooseDoesNotClaimSomeoneElsesPort(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", gooseConfig, "GOOSE_MODE: approve\n", 0o600)

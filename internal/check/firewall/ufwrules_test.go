@@ -25,7 +25,7 @@ func TestUFWBlocksFollowsFirstMatchThenDefault(t *testing.T) {
 	}
 	for port, want := range map[int]bool{
 		6379:  true,  // denied in both families
-		5432:  false, // allowed from a subnet: somebody can reach it
+		5432:  false, // allowed from a subnet
 		22:    false,
 		443:   false,
 		6003:  false,
@@ -39,9 +39,7 @@ func TestUFWBlocksFollowsFirstMatchThenDefault(t *testing.T) {
 
 func TestUFWWithDefaultAllowBlocksOnlyWhatItDenies(t *testing.T) {
 	v := parseUFWStatus("Status: active\nDefault: allow (incoming), allow (outgoing)\n\nTo  Action  From\n--  ------  ----\n3306/tcp  DENY IN  Anywhere\n")
-	// The deny covers IPv4 only. IPv6 falls through to the default, which
-	// here is allow, so the port is still reachable and must not read as
-	// blocked.
+	// The deny covers IPv4 only, and IPv6 falls through to the default allow.
 	if v.Blocks(3306) {
 		t.Error("a v4-only deny under a default of allow leaves v6 open")
 	}
@@ -86,7 +84,6 @@ To                         Action      From
 		t.Error("an unparsed inbound ALLOW rule must prevent Blocks from returning true")
 	}
 
-	// Cleanly parsed UDP-only allow rule must NOT make the view unclear.
 	udpOnly := `Status: active
 Default: deny (incoming), allow (outgoing), disabled (routed)
 

@@ -10,18 +10,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The host cloud images and several hardening guides produce: the conventional
-// file turns unattended upgrades on, and a later fragment turns them off.
-//
-// apt reads every file in apt.conf.d in lexical order and the last assignment
-// wins, so this host does NOT run unattended upgrades. Hostveil read
-// 20auto-upgrades alone, saw "1", and reported the domain clean, while the
-// fix for the finding it was not reporting would have written "1" into the
-// same losing file.
-//
-// This is the failure mode the fix round-trip cannot catch, and the reason it
-// says so in its own doc comment: checker and fix shared one wrong oracle, so
-// closing the loop over the checker confirms the wrong answer twice.
+// apt reads every fragment in lexical order and the last assignment wins, so
+// 20auto-upgrades enabling the option does not decide it here.
 func TestAptReadsTheOptionAptWouldRead(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "20auto-upgrades"), `APT::Periodic::Update-Package-Lists "1";
@@ -34,13 +24,11 @@ APT::Periodic::Unattended-Upgrade "1";
 		AptConfigPath:  filepath.Join(dir, "20auto-upgrades"),
 		AptConfDirPath: dir,
 	}
-	// apt answers what apt resolves.
 	env := checktest.New().Also("apt-config", "unattended-upgrade", "apt").
 		Script(`APT::Periodic::Unattended-Upgrade "0";`+"\n",
 			"apt-config", "dump", "APT::Periodic::Unattended-Upgrade").Env()
 
-	// A coverage gap on the *other* half of the domain (pending updates) is
-	// not a failure of the half under test.
+	// The unlisted pending updates are a gap in the other half of the domain.
 	fs, _ := c.auditApt(context.Background(), env)
 	var got model.Finding
 	for _, f := range fs {
@@ -60,8 +48,6 @@ APT::Periodic::Unattended-Upgrade "1";
 	}
 }
 
-// And the ordinary host, where nothing outranks the conventional file, is
-// unchanged: no set-by, and the fix edits 20auto-upgrades as it always has.
 func TestTheOrdinaryAptHostStillPointsAtTheConventionalFile(t *testing.T) {
 	dir := t.TempDir()
 	conf := filepath.Join(dir, "20auto-upgrades")
@@ -72,8 +58,7 @@ func TestTheOrdinaryAptHostStillPointsAtTheConventionalFile(t *testing.T) {
 		Script(`APT::Periodic::Unattended-Upgrade "0";`+"\n",
 			"apt-config", "dump", "APT::Periodic::Unattended-Upgrade").Env()
 
-	// A coverage gap on the *other* half of the domain (pending updates) is
-	// not a failure of the half under test.
+	// The unlisted pending updates are a gap in the other half of the domain.
 	fs, _ := c.auditApt(context.Background(), env)
 	for _, f := range fs {
 		if f.ID != "updates.disabled" {
@@ -87,9 +72,7 @@ func TestTheOrdinaryAptHostStillPointsAtTheConventionalFile(t *testing.T) {
 	t.Fatal("no updates.disabled finding on a host with unattended upgrades switched off")
 }
 
-// A host with no apt-config is not a host with the option unset. Falling back
-// to the single file is what Hostveil did before and is still the best
-// available answer; claiming to know the effective value is not.
+// A host with no apt-config is not a host with the option unset.
 func TestWithoutAptConfigTheSingleFileIsTheFallback(t *testing.T) {
 	dir := t.TempDir()
 	conf := filepath.Join(dir, "20auto-upgrades")
@@ -98,8 +81,7 @@ func TestWithoutAptConfigTheSingleFileIsTheFallback(t *testing.T) {
 	c := &Checker{AptConfigPath: conf, AptConfDirPath: dir}
 	env := checktest.New().Also("unattended-upgrade", "apt").Env() // no apt-config
 
-	// A coverage gap on the *other* half of the domain (pending updates) is
-	// not a failure of the half under test.
+	// The unlisted pending updates are a gap in the other half of the domain.
 	fs, _ := c.auditApt(context.Background(), env)
 	for _, f := range fs {
 		if f.ID == "updates.disabled" {
@@ -108,9 +90,7 @@ func TestWithoutAptConfigTheSingleFileIsTheFallback(t *testing.T) {
 	}
 }
 
-// apt ignores fragments whose extension is not .conf (dpkg's .dpkg-dist
-// leftovers, editor backups) so naming one as the winner would send the fix
-// to edit a file apt never opens.
+// Naming a file apt never opens would send the fix to edit it.
 func TestAFragmentAptIgnoresIsNotTheWinner(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "20auto-upgrades"), `APT::Periodic::Unattended-Upgrade "0";`+"\n")

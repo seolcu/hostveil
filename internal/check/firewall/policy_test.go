@@ -11,8 +11,7 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// denies is the fixture pair for a correctly-configured front-end, so a
-// test about something else does not have to restate it.
+// ufwOutputs scripts an active ufw with the given default line.
 func ufwOutputs(defaultLine string) map[string]string {
 	return map[string]string{
 		"ufw status":         "Status: active\n",
@@ -33,11 +32,6 @@ func checkFindings(t *testing.T, r *checktest.Runner) ([]model.Finding, error) {
 	return New().Check(context.Background(), r.Env())
 }
 
-// A firewall that runs and permits is the same posture as no firewall,
-// and it used to score the axis a perfect 100: the third-heaviest axis in
-// the model. nftables and iptables were always held to the default-policy
-// standard (hasHostFirewall and hasDropPolicy both require a drop or
-// reject on the input hook); ufw and firewalld were not.
 func TestDefaultAllowIsFlagged(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -60,10 +54,7 @@ func TestDefaultAllowIsFlagged(t *testing.T) {
 			true,
 		},
 		{
-			// Outgoing is allow on essentially every host and denying it is
-			// a deliberate, unusual choice. Reading the wrong half of the
-			// line would accuse the overwhelming majority of correct
-			// configurations.
+			// Outgoing is allowed on nearly every host.
 			"denying inbound while allowing outbound is clean",
 			checktest.New().Only("ufw").Outputs(ufwOutputs("Default: deny (incoming), allow (outgoing), allow (routed)\n")),
 			false,
@@ -102,13 +93,8 @@ func TestDefaultAllowIsFlagged(t *testing.T) {
 	}
 }
 
-// The same rule the probe itself follows, and the one this whole domain is
-// built on: "I could not look" is not "nothing there". `ufw status
-// verbose` needs root, and a non-root scan must degrade the axis rather
-// than accuse a host whose policy it never read.
 func TestUnreadablePolicyDegradesRatherThanAccuses(t *testing.T) {
-	// Active by `ufw status`, but the verbose query is not stubbed, so it
-	// errors: exactly what happens without root.
+	// The verbose query is unscripted, so it fails as it does without root.
 	r := checktest.New().Only("ufw").Outputs(map[string]string{"ufw status": "Status: active\n"})
 	fs, err := checkFindings(t, r)
 	for _, f := range fs {
@@ -122,12 +108,11 @@ func TestUnreadablePolicyDegradesRatherThanAccuses(t *testing.T) {
 	}
 }
 
-// firewalld reached through a zone that cannot be listed is the same case.
 func TestUnreadableFirewalldZoneDegrades(t *testing.T) {
 	r := checktest.New().Only("firewall-cmd").Outputs(map[string]string{
 		"firewall-cmd --state":            "running\n",
 		"firewall-cmd --get-default-zone": "public\n",
-		// --list-all is not stubbed: it errors.
+		// --list-all is unscripted, so it fails.
 	})
 	_, err := checkFindings(t, r)
 	var pe *check.PartialError
@@ -136,10 +121,6 @@ func TestUnreadableFirewalldZoneDegrades(t *testing.T) {
 	}
 }
 
-// nftables and iptables are never queried again: probe only reports them
-// active after seeing a drop or reject policy, so the question is already
-// answered. Asking twice could only produce a different answer by reading
-// something else.
 func TestNftablesNeedsNoSecondQuery(t *testing.T) {
 	r := checktest.New().Only("nft").Outputs(map[string]string{
 		"nft list ruleset": "table inet filter {\n chain input {\n type filter hook input priority 0; policy drop;\n }\n}\n",
@@ -153,10 +134,6 @@ func TestNftablesNeedsNoSecondQuery(t *testing.T) {
 	}
 }
 
-// The finding must name the front-end it found, because the remediation
-// differs entirely: `ufw default deny incoming` versus a firewalld zone
-// target. A finding that gave ufw's advice on a firewalld host would be
-// worse than none.
 func TestDefaultAllowFindingNamesItsFrontEnd(t *testing.T) {
 	for which, want := range map[string]string{"ufw": "ufw default deny incoming", "firewalld": "--set-target"} {
 		f := defaultAllowFinding(which)

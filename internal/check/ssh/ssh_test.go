@@ -13,9 +13,7 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// parseConfig parses a config from bytes with no Include resolution. The
-// rule tests below care about which directives win;
-// the Include tests use parseConfigFile against a real directory tree.
+// parseConfig parses a config from bytes with no Include resolution.
 func parseConfig(data []byte) sshdConfig {
 	p := &includeParser{
 		cfg:     sshdConfig{values: map[string]string{}, origin: map[string]string{}},
@@ -25,7 +23,6 @@ func parseConfig(data []byte) sshdConfig {
 	return p.cfg
 }
 
-// writeTree writes files (relative path → content) under dir.
 func writeTree(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, body := range files {
@@ -115,8 +112,6 @@ func TestUnlimitedGraceTimeIsFlagged(t *testing.T) {
 	}
 }
 
-// The finding exists for the contradiction only: an operator who left
-// PasswordAuthentication on has not been misled about what is in force.
 func TestKbdInteractiveFlaggedOnlyWhenPasswordsAreOff(t *testing.T) {
 	got := idsOf(auditConfig(parseConfig([]byte("PasswordAuthentication no\n")), "x"))
 	f, ok := got["ssh.kbdinteractive"]
@@ -133,10 +128,8 @@ func TestKbdInteractiveFlaggedOnlyWhenPasswordsAreOff(t *testing.T) {
 	}
 }
 
-// ChallengeResponseAuthentication is the pre-8.7 alias for the same option,
-// and sshd keeps the first value it sees for either keyword. The finding
-// must respect an alias-based opt-out, and when the alias is the keyword in
-// force, name it so the fix edits the directive that wins.
+// The finding must name the alias when the alias is in force, so the fix edits
+// the directive that wins.
 func TestChallengeResponseAliasIsRespected(t *testing.T) {
 	got := idsOf(auditConfig(parseConfig([]byte("PasswordAuthentication no\nChallengeResponseAuthentication no\n")), "x"))
 	if _, ok := got["ssh.kbdinteractive"]; ok {
@@ -177,8 +170,8 @@ func TestParseSSHDuration(t *testing.T) {
 }
 
 func TestSSHDefaultsApply(t *testing.T) {
-	// Empty config: sshd defaults mean PasswordAuthentication defaults to
-	// yes (flagged) but PermitRootLogin defaults to prohibit-password (ok).
+	// PasswordAuthentication defaults to yes, PermitRootLogin to
+	// prohibit-password.
 	got := idsOf(auditConfig(parseConfig(nil), "x"))
 	if _, ok := got["ssh.rootlogin"]; ok {
 		t.Error("default PermitRootLogin should not be flagged")
@@ -199,10 +192,7 @@ Match User backup
 	}
 }
 
-// TestIncludedFileWinsOverMainFile is the false-negative half of the
-// Include bug: Debian and Ubuntu put the Include at the top of
-// sshd_config, so a drop-in that loosens a setting beats the hardened line
-// below it. Reading only the top-level file reports the host as clean.
+// Debian and Ubuntu put the Include at the top of sshd_config.
 func TestIncludedFileWinsOverMainFile(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -222,17 +212,14 @@ func TestIncludedFileWinsOverMainFile(t *testing.T) {
 	if !ok {
 		t.Fatal("PermitRootLogin yes in a drop-in should be flagged")
 	}
-	// The fix edits Evidence["config"]; pointing it at the main file would
-	// write a directive the drop-in keeps overriding.
+	// The fix edits Evidence["config"], and an edit to the main file would stay
+	// overridden.
 	want := filepath.Join(dir, "sshd_config.d/90-lax.conf")
 	if f.Evidence["config"] != want {
 		t.Errorf("finding points at %q, want the drop-in %q", f.Evidence["config"], want)
 	}
 }
 
-// TestMainFileWinsWhenItComesFirst is the same mechanism in reverse: an
-// Include below a directive cannot override it, because sshd keeps the
-// first value it obtains.
 func TestMainFileWinsWhenItComesFirst(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -249,10 +236,8 @@ func TestMainFileWinsWhenItComesFirst(t *testing.T) {
 	}
 }
 
-// TestCloudImageDropInIsNotAFalsePositive is the false-positive half, and
-// the one that hits nearly every cloud VPS: the image ships
-// PasswordAuthentication no in a drop-in while the stock sshd_config below
-// still says yes.
+// Cloud images ship PasswordAuthentication no in a drop-in while the stock
+// sshd_config below still says yes.
 func TestCloudImageDropInIsNotAFalsePositive(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -269,8 +254,6 @@ func TestCloudImageDropInIsNotAFalsePositive(t *testing.T) {
 	}
 }
 
-// TestIncludeGlobOrderIsLexical pins the tie-break: sshd reads glob
-// matches in sorted order, so the lower-numbered file wins.
 func TestIncludeGlobOrderIsLexical(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -307,8 +290,6 @@ func TestIncludeHandlesCyclesAndMissingGlobs(t *testing.T) {
 	}
 }
 
-// TestUnreadableIncludeIsPartial: a file we cannot read may contain a
-// directive that overrides anything we did read, so the domain is Degraded.
 func TestUnreadableIncludeIsPartial(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read mode-000 files")
@@ -332,22 +313,13 @@ func TestUnreadableIncludeIsPartial(t *testing.T) {
 	if partial.Covered >= partial.Total {
 		t.Errorf("coverage %d/%d does not report a gap", partial.Covered, partial.Total)
 	}
-	// Findings are kept: PartialError means incomplete.
 	if _, ok := idsOf(fs)["ssh.rootlogin"]; !ok {
 		t.Error("a partial audit should still return the findings it did derive")
 	}
 }
 
-// TestAMatchBlockIsReportedAsAGapRatherThanScannedPast is the same rule as
-// the test above, for the blind spot this parser makes for itself.
-//
-// The parse stops at the first Match, and that is correct: sshd applies those
-// directives only to connections that match, so one under a Match does not
-// describe the host the way a global one does. What was wrong is that it
-// stopped in silence. `Match Address 0.0.0.0/0` matches every connection there
-// is, so the config below permits password authentication for everybody, and
-// the domain reported clean with a finding set that says
-// passwords are off.
+// `Match Address 0.0.0.0/0` matches every connection, so this config permits
+// password authentication for everybody while its global section says no.
 func TestAMatchBlockIsReportedAsAGapRatherThanScannedPast(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{
@@ -364,20 +336,11 @@ func TestAMatchBlockIsReportedAsAGapRatherThanScannedPast(t *testing.T) {
 	if !strings.Contains(partial.Reason, "Match") {
 		t.Errorf("the reason does not say what went unexamined: %q", partial.Reason)
 	}
-	// The findings derived before the Match are real and are kept, exactly as
-	// they are for an include that could not be read.
 	if _, ok := idsOf(fs)["ssh.passwordauth"]; ok {
 		t.Error("the global section disables password auth; the finding should come from the audit")
 	}
 }
 
-// And both at once, which is the case check.Coverage exists for.
-//
-// A checker with more than one possible blind spot has to report all of them:
-// deciding at the point a gap is discovered is how one gets kept and the other
-// discarded, and both container checkers did exactly that before Coverage. A
-// host with an unreadable include AND a Match block must hear about both, and
-// the counters must describe what was covered.
 func TestBothSSHGapsAreReportedTogether(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read mode-000 files")
@@ -431,11 +394,8 @@ func TestSSHAvailability(t *testing.T) {
 	}
 }
 
-// bufio.Scanner stops at a line over 64 KiB and reports it only through
-// Err(), which nothing checked. The parse ended silently partway, every
-// directive after that point read as unset, and the compiled-in default won
-// the audit, so PermitRootLogin's verdict depended on which side of the
-// long line it sat, with nothing saying the file had been truncated.
+// Directives after a line over 64 KiB are never read, so the file must be
+// reported as unread.
 func TestAnOverlongLineDegradesRatherThanTruncatingSilently(t *testing.T) {
 	dir := t.TempDir()
 	main := filepath.Join(dir, "sshd_config")
@@ -453,7 +413,6 @@ func TestAnOverlongLineDegradesRatherThanTruncatingSilently(t *testing.T) {
 	if len(gaps.unread) != 1 || gaps.unread[0] != main {
 		t.Errorf("a truncated parse must be reported as unread, got %v", gaps.unread)
 	}
-	// What was read before the long line is still valid and worth keeping.
 	if cfg.values["permitrootlogin"] != "no" {
 		t.Errorf("directives before the long line should survive, got %q", cfg.values["permitrootlogin"])
 	}
@@ -471,8 +430,6 @@ func TestAnOverlongLineDegradesRatherThanTruncatingSilently(t *testing.T) {
 	_ = findings
 }
 
-// The ordinary file must not be reported as truncated, or the flag means
-// nothing.
 func TestANormalConfigIsNotReportedAsUnread(t *testing.T) {
 	main := filepath.Join(t.TempDir(), "sshd_config")
 	if err := os.WriteFile(main, []byte("PermitRootLogin no\nPasswordAuthentication no\n"), 0o600); err != nil {
@@ -483,8 +440,6 @@ func TestANormalConfigIsNotReportedAsUnread(t *testing.T) {
 	}
 }
 
-// Root's password field decides whether ssh.rootlogin can be Auto: locked
-// ("!" or "*") means no password login as root works today.
 func TestRootLoginIsAutoWhenRootsPasswordIsLocked(t *testing.T) {
 	for _, tc := range []struct {
 		shadow string
@@ -537,13 +492,11 @@ func TestSplitDirectiveStripsDoubleQuotes(t *testing.T) {
 }
 
 func TestKbdInteractiveFirstSeenPrecedenceAcrossAliases(t *testing.T) {
-	// ChallengeResponseAuthentication no appears first, so later KbdInteractiveAuthentication yes loses.
 	cfg1 := parseConfig([]byte("PasswordAuthentication no\nChallengeResponseAuthentication no\nKbdInteractiveAuthentication yes\n"))
 	if _, ok := idsOf(auditConfig(cfg1, "x"))["ssh.kbdinteractive"]; ok {
 		t.Error("first-seen ChallengeResponseAuthentication no must win over later KbdInteractiveAuthentication yes")
 	}
 
-	// ChallengeResponseAuthentication yes appears first, so later KbdInteractiveAuthentication no loses.
 	cfg2 := parseConfig([]byte("PasswordAuthentication no\nChallengeResponseAuthentication yes\nKbdInteractiveAuthentication no\n"))
 	f, ok := idsOf(auditConfig(cfg2, "x"))["ssh.kbdinteractive"]
 	if !ok {

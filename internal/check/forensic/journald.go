@@ -12,18 +12,16 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// journaldCatConfigArgv prints journald's configuration with every drop-in,
-// in the order systemd applies them, each file under a "# <path>" header.
-// It is asked of systemd, so the precedence
-// rules are systemd's own.
+// journaldCatConfigArgv prints journald's configuration with every drop-in, in the
+// order systemd applies them, each under a "# <path>" header.
 var journaldCatConfigArgv = []string{"systemd-analyze", "cat-config", "systemd/journald.conf"}
 
-// JournaldDropInDir is where the fix writes; exported for the fix package.
+// JournaldDropInDir is where the fix writes.
 const JournaldDropInDir = "/etc/systemd/journald.conf.d/"
 
-// journaldConf is the effective [Journal] section, last assignment winning.
+// journaldConf is the effective [Journal] section, where the last assignment wins.
 type journaldConf struct {
-	storage      string // "" when no file sets it: journald's default, auto
+	storage      string // "" when no file sets it
 	maxRetention string
 	dropIns      []string // base names of drop-ins systemd loaded
 }
@@ -66,10 +64,9 @@ func parseJournaldCatConfig(out string) journaldConf {
 	return conf
 }
 
-// journaldDropIn picks a drop-in name that sorts after every one systemd
-// already loads, so what the fix writes is what takes effect. Drop-ins are
-// applied in filename order whatever directory they are in. Empty means no
-// candidate would win.
+// journaldDropIn picks a drop-in name that sorts after every loaded one. systemd
+// applies drop-ins in filename order across directories. Empty means no candidate
+// would win.
 func journaldDropIn(loaded []string) string {
 	last := ""
 	for _, b := range loaded {
@@ -90,7 +87,7 @@ func journaldDropIn(loaded []string) string {
 
 func (c *Checker) checkJournald(ctx context.Context, env platform.Env) ([]model.Finding, bool) {
 	if env.ServiceManager != platform.SMSystemd || !platform.Has(env.Runner, "systemd-analyze") {
-		// No journald to judge. Syslog-only hosts are covered by logrotate.
+		// Hosts with only syslog are covered by the logrotate check.
 		return nil, true
 	}
 	out, err := env.Runner.Run(ctx, journaldCatConfigArgv[0], journaldCatConfigArgv[1:]...)
@@ -160,9 +157,8 @@ func humanDays(d time.Duration) string {
 	return strconv.Itoa(days) + " days"
 }
 
-// parseTimespan reads a systemd time span ("2week", "30d", "1month 2d",
-// or bare seconds). ok is false for anything it does not understand, which
-// callers treat as "no finding".
+// parseTimespan reads a systemd time span ("2week", "30d", "1month 2d", or bare
+// seconds). ok is false for anything else.
 func parseTimespan(s string) (time.Duration, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {

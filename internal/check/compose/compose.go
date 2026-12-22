@@ -1,11 +1,11 @@
-// Package compose implements the Docker Compose static-audit checker:
-// Hostveil's crown jewel. It inspects each service in every discovered
-// compose project for the misconfigurations most likely to get a
-// self-hoster hacked, and emits plain-language findings.
+// Package compose audits every container on the host: Docker Compose services,
+// containers started with `docker run`, and Podman Quadlet units.
 package compose
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -36,10 +36,7 @@ func (c *Checker) quadletDirs() []string {
 // Source identifies the compose domain.
 func (*Checker) Source() model.Source { return model.SourceCompose }
 
-// Available requires a reachable Docker daemon or Podman Quadlet unit files;
-// without either there is nothing to audit. Probing the daemon turns an
-// unreachable socket into a clean skip with an actionable reason, instead of
-// a domain error reading "exit status 1".
+// Available requires a reachable Docker daemon or a Podman Quadlet unit file.
 func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string) {
 	if ok, reason := platform.DockerReachable(ctx, env.Runner); !ok {
 		if len(discoverQuadlets(c.quadletDirs())) > 0 {
@@ -50,14 +47,8 @@ func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string
 	return true, ""
 }
 
-// Check audits every container on the host: those described by a compose
-// file, those started directly with `docker run`, and Podman Quadlet units.
-//
-// Compose projects were the only thing this checker looked at, so a
-// hand-started container was invisible to all fifteen rules. Since compose
-// carries the largest single axis weight, that meant the most dangerous
-// object on the box could be published to 0.0.0.0, privileged, and mounting
-// the Docker socket while the axis scored it as if it were not there.
+// Check audits every container on the host. Any of them can be privileged or
+// publish a port, whether or not a compose file describes it.
 func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding, error) {
 	var findings []model.Finding
 	quadlets := discoverQuadlets(c.quadletDirs())
@@ -77,18 +68,14 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		for _, name := range p.ServiceNames() {
 			svc := p.Services[name]
 			for _, fnd := range auditService(svc) {
-				// The compose file is not the only place a healthcheck can
-				// come from. See imageDeclaresHealthcheck. If the compose
-				// service explicitly disables the healthcheck, the image's own
-				// HEALTHCHECK is overridden and does not run.
+				// The image can declare a healthcheck too, unless the compose
+				// service disables it.
 				if fnd.ID == "compose.ds012" && !svc.Healthcheck.Disabled() && imageDeclaresHealthcheck(ctx, env.Runner, svc.Image) {
 					continue
 				}
-				// Record where the fix layer should apply the change.
-				// "file" names the project; "files" is what a fix resolves
-				// against. On a layered project the merged state is what
-				// docker runs, so the file to edit is the one that decides
-				// this setting, which is not necessarily the first.
+				// Where the fix layer applies the change. "file" names the
+				// project. "files" is every layer, because the file that decides
+				// the setting may not be the first.
 				fnd.Metadata = mergeMeta(fnd.Metadata, map[string]string{
 					"file":    p.File,
 					"files":   strings.Join(p.Files, model.PathListSeparator),
@@ -99,30 +86,19 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		}
 	}
 
-	// Both halves of the domain can fail independently, so both are recorded
-	// and neither returns early. Returning at the first is what let a host
-	// with an unparsed stack *and* an unreachable daemon hear only about the
-	// daemon, while the stack it said nothing about went unmentioned.
 	var cov check.Coverage
 	cov.Covered(len(projects))
 
 	standalone, err := compose.DiscoverContainers(ctx, env.Runner)
 	if err != nil {
-		// The compose half of the domain was covered, so this is a partial
-		// result. Returning an ordinary error would discard
-		// findings already gathered and exclude the axis entirely. The
-		// containers it would have counted are the ones it cannot list, so
-		// the gap has no unit count of its own.
+		// The compose half was covered, so keep its findings. The containers
+		// that could not be listed have no count.
 		cov.Missed(0, "cannot inspect containers started outside Compose: audited compose projects only")
 	}
 	for _, c := range standalone {
 		findings = append(findings, auditContainer(c)...)
 	}
 
-	// A project docker knows about but whose file we could not parse is a
-	// stack this scan says nothing about. Reporting ScanDone over the rest
-	// would score the domain as if those services had been audited and found
-	// clean, which is the one thing a checker must never do.
 	if len(unparsed) > 0 {
 		cov.Missed(len(unparsed), "cannot parse compose file(s): "+strings.Join(unparsed, ", ")+
 			"; services defined there were not audited")
@@ -130,26 +106,11 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	return findings, cov.Err()
 }
 
-// runtimeOnlyRules are the rules that mean the same thing for a container
-// the daemon describes as they do for a service a compose file describes.
-//
-// Two rules are absent, both because the daemon's record
-// cannot support the claim the rule would make:
-//
-//   - dr005 (hardcoded secret in the environment); `docker inspect` reports
-//     the resolved environment, which merges the image's own ENV defaults and
-//     anything loaded from an env_file. Flagging that would accuse an
-//     operator who did exactly the right thing, and tell them to do the thing
-//     they already did.
-//   - dr004 (loads secrets from an env_file): a running container has no
-//     env_file; the values were resolved when it was created and the daemon
-//     keeps no record of where they came from.
-//
-// ds009 (runs as root) is kept, and is more accurate here than for compose:
-// Config.User reflects the effective user including an image's baked-in
-// USER, so a container reported as root really is running as root. The
-// compose rule has to guess from the file alone, which is part of why its
-// fix is declined.
+// runtimeOnlyRules are the rules that also hold for a container described by
+// `docker inspect` or a Quadlet unit. dr005 is excluded because the daemon reports
+// the environment merged with the image's defaults and any env_file, so a secret
+// there may not be hardcoded anywhere. dr004 is excluded because the daemon keeps
+// no record of an env_file.
 var runtimeOnlyRules = []rule{
 	rulePrivileged,
 	ruleDockerSocket,
@@ -172,21 +133,9 @@ var runtimeOnlyRules = []rule{
 	ruleHostUserNamespace,
 }
 
-// auditContainer audits a container with no compose file behind it.
-//
-// Every finding is forced to Manual. The remediations these rules describe
-// are all file edits: "bind the port to 127.0.0.1", "add security_opt",
-// and there is no file. Engine.classify takes whichever of the checker and
-// the registry demands more human involvement, so declaring Manual here
-// keeps the registry from offering a fix that would have nothing to edit.
-// Without it a UI would show a fix button leading nowhere, which is exactly
-// what the classify rule exists to prevent.
-//
-// That was the intent from the start and only became the mechanism later:
-// classify used to hand a Manual finding straight back to the registry, and
-// what stopped the button appearing was the compose builders
-// failing to find a file path. Correct by accident, from the layer that was
-// not making the claim.
+// auditContainer audits a container with no compose file behind it. Every
+// finding is Manual, so Engine.classify never offers a fix that has no file to
+// edit.
 func auditContainer(c compose.Container) []model.Finding {
 	var out []model.Finding
 	for _, rule := range runtimeOnlyRules {
@@ -195,11 +144,8 @@ func auditContainer(c compose.Container) []model.Finding {
 			continue
 		}
 		f.Remediation = model.RemediationManual
-		// The reason goes in WhyNoFix as well as the how-to-fix, because the
-		// interfaces have a place built for exactly this question and it was
-		// coming up empty here. fix.WhyNoFix answers from the declined list,
-		// and every one of these IDs *is* registered (it is the container
-		// that cannot be fixed) so nothing filled it in.
+		// fix.WhyNoFix has no answer for these IDs, because a compose service does
+		// have a fix for them.
 		f.WhyNoFix = "This container was started with `docker run`, so there is no Compose file for Hostveil to edit."
 		f.HowToFix = "This container was started with `docker run`, so there is no Compose file to edit. " +
 			"Recreate it with the corrected flag, or move it into a compose file where Hostveil can fix it for you. " + f.HowToFix
@@ -213,9 +159,7 @@ func mergeMeta(base, add map[string]string) map[string]string {
 	if base == nil {
 		base = map[string]string{}
 	}
-	for k, v := range add {
-		base[k] = v
-	}
+	maps.Copy(base, add)
 	return base
 }
 
@@ -232,34 +176,8 @@ func auditService(s compose.Service) []model.Finding {
 
 type rule func(compose.Service) (model.Finding, bool)
 
-// rules is the ordered set of compose checks. Each returns a finding when
-// the service trips it. IDs preserve the v2 ds/dr naming for continuity.
-// userns_mode is parsed but has no rule: `userns_mode: host` is
-// a no-op unless the daemon enables userns-remap, which a static file audit
-// cannot see, so flagging it would accuse configs that change nothing.
-var rules = []rule{
-	rulePrivileged,
-	ruleDockerSocket,
-	ruleExposedDatastore,
-	ruleExposedAdminPanel,
-	ruleHostNetwork,
-	ruleHostPid,
-	ruleHostIpc,
-	ruleSensitiveHostMount,
-	ruleDangerousCaps,
-	ruleNoNewPrivileges,
-	ruleRunsAsRoot,
-	rulePortAllInterfaces,
-	ruleNoRestart,
-	ruleNoHealthcheck,
-	ruleNoResourceLimits,
-	ruleWritableRootFS,
-	ruleSeccompUnconfined,
-	ruleAppArmorUnconfined,
-	ruleHostUserNamespace,
-	ruleInlineSecret,
-	ruleEnvFile,
-}
+// rules is the ordered set of compose checks.
+var rules = append(slices.Clone(runtimeOnlyRules), ruleInlineSecret, ruleEnvFile)
 
 func f(id, title string, sev model.Severity, rem model.RemediationKind, svc string, opts ...model.FindingOption) model.Finding {
 	base := []model.FindingOption{model.WithService(svc)}
@@ -293,9 +211,8 @@ func ruleDockerSocket(s compose.Service) (model.Finding, bool) {
 	return model.Finding{}, false
 }
 
-// socketProxyWriteEnv lists environment flags on tecnativa/docker-socket-proxy
-// (and compatible proxies) that enable mutating or secret-exposing Docker API
-// endpoints. A proxy with none of these enabled is read-only and accepted.
+// socketProxyWriteEnv lists the docker-socket-proxy environment flags that enable
+// mutating or secret-exposing Docker API endpoints.
 var socketProxyWriteEnv = map[string]bool{
 	"POST": true, "EXEC": true, "AUTH": true, "BUILD": true, "COMMIT": true,
 	"CONFIGS": true, "GRPC": true, "PLUGINS": true, "SECRETS": true,
@@ -344,15 +261,9 @@ func ruleExposedAdminPanel(s compose.Service) (model.Finding, bool) {
 		"Bind the port to 127.0.0.1 and reach it over a VPN or SSH tunnel, or put it behind an authenticating reverse proxy.")
 }
 
-// exposedImage is ds018 and ds019: this service runs an image from a set worth
-// naming, and it publishes a port on every interface.
-//
-// The two rules were written out twice and differed only in the set and the
-// prose, which left the one thing that is not prose in only one of the copies:
-// the port evidence below is required. buildBindLoopback needs the host
-// port, and without it the fix fails to build and classify silently demotes
-// the finding to Manual: a UI shows no button and nothing reports why. Stated
-// once now, for both.
+// exposedImage is ds018 and ds019: the service runs one of images and publishes a
+// port on every interface. The port evidence is required by buildBindLoopback;
+// without it the fix fails to build and classify demotes the finding to Manual.
 func exposedImage(s compose.Service, images map[string]bool, id, title, desc, howToFix string) (model.Finding, bool) {
 	if !images[imageBasename(s.Image)] {
 		return model.Finding{}, false
@@ -424,12 +335,7 @@ func ruleSensitiveHostMount(s compose.Service) (model.Finding, bool) {
 }
 
 func isSensitivePath(src string) bool {
-	for _, p := range sensitiveHostPaths {
-		if src == p {
-			return true
-		}
-	}
-	return strings.HasSuffix(src, "/.ssh")
+	return slices.Contains(sensitiveHostPaths, src) || strings.HasSuffix(src, "/.ssh")
 }
 
 var dangerousCaps = map[string]bool{
@@ -439,7 +345,7 @@ var dangerousCaps = map[string]bool{
 
 func ruleDangerousCaps(s compose.Service) (model.Finding, bool) {
 	for _, c := range s.CapAdd {
-		if dangerousCaps[strings.ToUpper(strings.TrimPrefix(strings.ToUpper(c), "CAP_"))] {
+		if dangerousCaps[strings.TrimPrefix(strings.ToUpper(c), "CAP_")] {
 			return f("ds005", "Container adds a dangerous Linux capability", model.SeverityHigh, model.RemediationReview, s.Name,
 				model.WithDescription("Capabilities like SYS_ADMIN or SYS_MODULE let a container manipulate the kernel or host devices, which can be escalated to a full container escape."),
 				model.WithHowToFix("Remove the capability from `cap_add` unless the service truly needs it. Prefer granting the narrowest capability that works."),
@@ -481,8 +387,7 @@ func ruleRunsAsRoot(s compose.Service) (model.Finding, bool) {
 }
 
 func rulePortAllInterfaces(s compose.Service) (model.Finding, bool) {
-	// Skip services already flagged by the datastore/admin-panel rules to
-	// avoid a duplicate, lower-severity finding for the same port.
+	// The datastore and admin-panel rules already report this port.
 	if datastoreImages[imageBasename(s.Image)] || adminPanelImages[imageBasename(s.Image)] {
 		return model.Finding{}, false
 	}
@@ -571,8 +476,8 @@ func ruleHostUserNamespace(s compose.Service) (model.Finding, bool) {
 }
 
 func ruleInlineSecret(s compose.Service) (model.Finding, bool) {
-	// The environment as written: a value docker compose substitutes from
-	// .env or inlines from an env_file is not in the compose file.
+	// The environment as written: a value substituted from .env or inlined from
+	// an env_file is not in the compose file.
 	env := s.Environment
 	if s.RawEnvironment != nil {
 		env = s.RawEnvironment
@@ -584,8 +489,6 @@ func ruleInlineSecret(s compose.Service) (model.Finding, bool) {
 	sort.Strings(keys)
 	for _, k := range keys {
 		v := env[k]
-		// The heuristic is shared with the agent checker; keeping one copy
-		// stops the two domains from drifting on what counts as a secret.
 		if !secretkey.Matches(k) || !secretkey.LooksLiteral(v) {
 			continue
 		}
@@ -609,8 +512,8 @@ func ruleEnvFile(s compose.Service) (model.Finding, bool) {
 	), true
 }
 
-// imageBasename returns the lowercase image name without registry, path,
-// or tag/digest (e.g. "docker.io/library/redis:7" -> "redis").
+// imageBasename returns the lowercase image name without registry, path, tag or
+// digest ("docker.io/library/redis:7" is "redis").
 func imageBasename(image string) string {
 	if image == "" {
 		return ""

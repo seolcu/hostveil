@@ -13,9 +13,7 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// runRunner scripts a host with no compose projects and one hand-started
-// container described by inspectJSON. ls overrides `docker compose ls` for
-// the tests that need a project alongside the standalone container.
+// runRunner scripts a host with one hand-started container described by inspect.
 type runRunner struct {
 	inspect string
 	psErr   bool
@@ -45,8 +43,8 @@ func (r runRunner) Run(_ context.Context, name string, args ...string) ([]byte, 
 	return nil, errors.New("unexpected command: " + name + " " + joined)
 }
 
-// The container the plan was written for: `docker run -d --privileged
-// -p 6379:6379 -v /var/run/docker.sock:/var/run/docker.sock redis`.
+// dangerousContainer is `docker run -d --privileged -p 6379:6379
+// -v /var/run/docker.sock:/var/run/docker.sock redis`.
 const dangerousContainer = `[{
  "Name": "/cache",
  "Config": {"Image": "redis:alpine", "User": "", "Labels": {}},
@@ -59,7 +57,7 @@ const dangerousContainer = `[{
  }
 }]`
 
-func check2(t *testing.T, r platform.CommandRunner) []model.Finding {
+func audit(t *testing.T, r platform.CommandRunner) []model.Finding {
 	t.Helper()
 	fs, err := New().Check(context.Background(), platform.Env{Runner: r})
 	if err != nil {
@@ -77,10 +75,8 @@ func has(fs []model.Finding, id string) (model.Finding, bool) {
 	return model.Finding{}, false
 }
 
-// Before this, every one of these produced nothing: the container is not in
-// any compose file, so the checker never looked at it.
 func TestStandaloneContainerIsAudited(t *testing.T) {
-	fs := check2(t, runRunner{inspect: dangerousContainer})
+	fs := audit(t, runRunner{inspect: dangerousContainer})
 
 	for _, id := range []string{
 		"compose.ds001", // privileged
@@ -101,11 +97,9 @@ func TestStandaloneContainerIsAudited(t *testing.T) {
 	}
 }
 
-// The rule that matters most: there is no file to edit, so no UI may offer a
-// fix. Engine.classify takes the stricter of checker and registry, so the
-// checker declaring Manual is what keeps a fix button from leading nowhere.
+// There is no file to edit, so no UI may offer a fix.
 func TestStandaloneFindingsAreAlwaysManual(t *testing.T) {
-	fs := check2(t, runRunner{inspect: dangerousContainer})
+	fs := audit(t, runRunner{inspect: dangerousContainer})
 	if len(fs) == 0 {
 		t.Fatal("expected findings")
 	}
@@ -122,11 +116,8 @@ func TestStandaloneFindingsAreAlwaysManual(t *testing.T) {
 	}
 }
 
-// ds018 is registered as an Auto fix that edits a compose file. If the
-// checker did not demote it, the registry would win and the fix would try to
-// edit the empty path.
 func TestExposedDatastoreIsNotAutoForAStandaloneContainer(t *testing.T) {
-	fs := check2(t, runRunner{inspect: dangerousContainer})
+	fs := audit(t, runRunner{inspect: dangerousContainer})
 	f, ok := has(fs, "compose.ds018")
 	if !ok {
 		t.Fatal("expected ds018")
@@ -139,16 +130,14 @@ func TestExposedDatastoreIsNotAutoForAStandaloneContainer(t *testing.T) {
 	}
 }
 
-// A resolved environment merges the image's own ENV and anything an env_file
-// supplied, so flagging it would accuse an operator who used a secrets file
-// correctly, and tell them to do what they already did.
+// The resolved environment includes the image's ENV and any env_file.
 func TestResolvedEnvironmentIsNotScannedForSecrets(t *testing.T) {
 	withSecret := `[{
 	 "Name": "/app",
 	 "Config": {"Image": "myapp", "Env": ["DB_PASSWORD=hunter2"], "Labels": {}},
 	 "HostConfig": {"RestartPolicy": {"Name": "always"}}
 	}]`
-	fs := check2(t, runRunner{inspect: withSecret})
+	fs := audit(t, runRunner{inspect: withSecret})
 	if _, ok := has(fs, "compose.dr005"); ok {
 		t.Error("dr005 must not fire on a resolved container environment")
 	}
@@ -157,9 +146,6 @@ func TestResolvedEnvironmentIsNotScannedForSecrets(t *testing.T) {
 	}
 }
 
-// The daemon reports namespace modes and the root-filesystem flag directly,
-// so `docker run --pid=host --ipc=host` is as visible as the compose keys,
-// and a `--read-only` container must not be accused of a writable rootfs.
 func TestHostNamespacesAuditedForStandaloneContainers(t *testing.T) {
 	shared := `[{
 	 "Name": "/monitor",
@@ -171,7 +157,7 @@ func TestHostNamespacesAuditedForStandaloneContainers(t *testing.T) {
 	   "RestartPolicy": {"Name": "always"}
 	 }
 	}]`
-	fs := check2(t, runRunner{inspect: shared})
+	fs := audit(t, runRunner{inspect: shared})
 	for _, id := range []string{"compose.ds020", "compose.ds021", "compose.ds022"} {
 		if _, ok := has(fs, id); !ok {
 			t.Errorf("%s not reported for a hand-started container", id)
@@ -188,7 +174,7 @@ func TestHostNamespacesAuditedForStandaloneContainers(t *testing.T) {
 	   "RestartPolicy": {"Name": "always"}
 	 }
 	}]`
-	fs = check2(t, runRunner{inspect: private})
+	fs = audit(t, runRunner{inspect: private})
 	for _, id := range []string{"compose.ds020", "compose.ds021", "compose.ds022"} {
 		if _, ok := has(fs, id); ok {
 			t.Errorf("%s reported for a container with private namespaces and a read-only rootfs", id)
@@ -196,9 +182,6 @@ func TestHostNamespacesAuditedForStandaloneContainers(t *testing.T) {
 	}
 }
 
-// Losing the ability to enumerate containers is a smaller blind spot than a
-// failed scan, but it is still one: the domain covered compose only and has
-// to say so.
 func TestUninspectableContainersAreDegraded(t *testing.T) {
 	_, err := New().Check(context.Background(), platform.Env{Runner: runRunner{psErr: true}})
 	var partial *check.PartialError
@@ -207,11 +190,6 @@ func TestUninspectableContainersAreDegraded(t *testing.T) {
 	}
 }
 
-// Two blind spots at once must both be reported. The checker returned at the
-// first one, so a host where container enumeration failed *and* a compose
-// file would not parse was told only about the containers, and the unparsed
-// stack, which the very next branch calls "the one thing a checker must never
-// do" to report clean, went unmentioned.
 func TestEveryCoverageGapIsReported(t *testing.T) {
 	r := runRunner{
 		psErr: true,
@@ -231,8 +209,6 @@ func TestEveryCoverageGapIsReported(t *testing.T) {
 	}
 }
 
-// A container that is fine produces nothing, so the new code path cannot
-// become a source of noise on a well-run host.
 func TestWellConfiguredStandaloneContainerIsClean(t *testing.T) {
 	good := `[{
 	 "Name": "/app",
@@ -253,15 +229,11 @@ func TestWellConfiguredStandaloneContainerIsClean(t *testing.T) {
 	   "RestartPolicy": {"Name": "unless-stopped"}
 	 }
 	}]`
-	if fs := check2(t, runRunner{inspect: good}); len(fs) != 0 {
+	if fs := audit(t, runRunner{inspect: good}); len(fs) != 0 {
 		t.Errorf("a correctly configured container should be clean, got %v", fs)
 	}
 }
 
-// The demotion has to fill the field the interfaces read. A
-// `docker run` container's findings are Manual for a reason that is specific
-// to that container, so the registry cannot answer it
-// and the checker has to.
 func TestAContainerDemotionSaysWhyInTheFieldTheUIReads(t *testing.T) {
 	fs := auditContainer(compose.Container{
 		Name:    "db",

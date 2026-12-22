@@ -14,33 +14,14 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// resultCache keeps Trivy's JSON report for one scan target on disk, so the
-// next scan of an unchanged target is a file read.
+// resultCache keeps Trivy's JSON report for one scan target on disk, so the next
+// scan of an unchanged target is a file read.
 //
-// Trivy is the slowest thing Hostveil runs. On the demo VM the CVE domain
-// took 41 of a scan's 42 seconds, every time, because each run analysed the
-// same seven images against the same database again.
-//
-// A report is a function of three inputs: the target's content, the
-// vulnerability database, and the Trivy release that matched one against
-// the other. The key hashes all three, plus the scan arguments and this
-// file's format version:
-//
-//   - an image is named by its ID, the digest of its configuration, so a
-//     re-pulled tag or a rebuilt image is a different key;
-//   - the host is named by the digest of its package database files, so
-//     installing or upgrading anything is a different key;
-//   - the database is named by its UpdatedAt stamp, read after warmCache
-//     has had the chance to refresh it.
-//
-// A hit is therefore the report Trivy would produce now. The database
-// refresh still runs on every scan (45ms when there is nothing new), so a
-// cached report never keeps an old database alive: a new one changes the
-// key, and every target is analysed against it once.
-//
-// Only a report that parsed is stored, and only a target that scanned in
-// full gets there, so a failure is never replayed. An unreadable or
-// malformed entry is a miss.
+// A key hashes everything the report depends on: the target's content (an image
+// ID, or the digest of the host's package databases), the Trivy release, the
+// vulnerability database's UpdatedAt stamp and the scan arguments. The database
+// is refreshed on every scan, so a cached report never outlives it. Only a report
+// that parsed is stored, and an unreadable entry is a miss.
 type resultCache struct {
 	store Store // nil disables the cache
 
@@ -49,22 +30,20 @@ type resultCache struct {
 	warm error  // warmCache's result, shared with scanAll
 }
 
-// Store is where reports are kept between scans. internal/resultcache
-// implements it in Hostveil's state directory; the checker only reads and
-// hands bytes over, which keeps it read-only.
+// Store is where reports are kept between scans. internal/resultcache implements
+// it in Hostveil's state directory.
 type Store interface {
 	Get(key string) ([]byte, bool)
 	Put(key string, data []byte)
 	Prune()
 }
 
-// cacheFormat is part of every key. Bump it when the stored bytes or the way
-// a key is built changes, and old entries stop matching.
+// cacheFormat is part of every key. Bump it when the stored bytes or the way a
+// key is built changes.
 const cacheFormat = "3"
 
-// prepare refreshes the database and records its identity. It runs once per
-// scan, before the first target, because the identity has to describe the
-// database the scans will use.
+// prepare refreshes the database and records its identity, once per scan and
+// before the first target, so the identity describes the database the scans use.
 func (c *resultCache) prepare(ctx context.Context, r platform.CommandRunner) {
 	c.once.Do(func() {
 		c.warm = warmCache(ctx, r)
@@ -74,8 +53,7 @@ func (c *resultCache) prepare(ctx context.Context, r platform.CommandRunner) {
 	})
 }
 
-// warmed reports whether the database download succeeded, running it if no
-// one has yet.
+// warmed reports whether the database download succeeded.
 func (c *resultCache) warmed(ctx context.Context, r platform.CommandRunner) bool {
 	c.prepare(ctx, r)
 	return c.warm == nil
@@ -83,7 +61,6 @@ func (c *resultCache) warmed(ctx context.Context, r platform.CommandRunner) bool
 
 func (c *resultCache) enabled() bool { return c != nil && c.store != nil && c.db != "" }
 
-// key names one report.
 func (c *resultCache) key(kind, subject string, args []string) string {
 	h := sha256.New()
 	for _, part := range append([]string{cacheFormat, kind, subject, c.db}, args...) {
@@ -93,7 +70,6 @@ func (c *resultCache) key(kind, subject string, args []string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// get returns a stored report. A malformed entry is a miss.
 func (c *resultCache) get(key string) ([]byte, bool) {
 	if !c.enabled() {
 		return nil, false
@@ -105,8 +81,7 @@ func (c *resultCache) get(key string) ([]byte, bool) {
 	return data, true
 }
 
-// put stores a report, reduced to the fields this package reads (see
-// compactReport).
+// put stores a report, reduced by compactReport.
 func (c *resultCache) put(key string, data []byte) {
 	if !c.enabled() {
 		return
@@ -124,10 +99,9 @@ func (c *resultCache) prune() {
 	}
 }
 
-// compactReport keeps the fields trivyReport declares and drops the rest.
-// Trivy's own report carries every advisory's description and references:
-// the Ubuntu 24.04 demo host's was 111MB, and reading it back cost more than
-// the scan it replaced. The same report through trivyReport is 3MB.
+// compactReport keeps the fields trivyReport declares. Trivy's full report
+// carries every advisory's text and can exceed 100 MB, which is slower to read
+// back than the scan it replaces.
 func compactReport(data []byte) ([]byte, error) {
 	var r trivyReport
 	if err := json.Unmarshal(data, &r); err != nil {
@@ -136,9 +110,8 @@ func compactReport(data []byte) ([]byte, error) {
 	return json.Marshal(r)
 }
 
-// dbIdentity names the vulnerability database Trivy will scan with, from
-// `trivy version --format json`. It is "" when there is no database yet or
-// the output cannot be read, which turns the cache off for this scan.
+// dbIdentity names the vulnerability database Trivy will scan with. "" turns the
+// cache off for this scan.
 func dbIdentity(ctx context.Context, r platform.CommandRunner) string {
 	out, err := r.Run(ctx, "trivy", "version", "--format", "json")
 	if err != nil {
@@ -164,9 +137,9 @@ func dbIdentity(ctx context.Context, r platform.CommandRunner) string {
 	return strings.Join(parts, "|")
 }
 
-// imageID returns the local image's ID, or "" when docker does not have it
-// (Trivy would then fetch it from a registry, and a tag there can move, so
-// that scan is not cached).
+// imageID returns the local image's ID, or "" when docker does not have it.
+// Trivy would then fetch it from a registry, where a tag can move, so that scan
+// is not cached.
 func imageID(ctx context.Context, r platform.CommandRunner, image string) string {
 	out, err := r.Run(ctx, "docker", "image", "inspect", "--format", "{{.Id}}", image)
 	if err != nil {
@@ -179,9 +152,8 @@ func imageID(ctx context.Context, r platform.CommandRunner, image string) string
 	return id
 }
 
-// hostPackageDBs are the files a package manager rewrites whenever anything is
-// installed, upgraded or removed, plus os-release for the distribution
-// version Trivy matches against. Missing files are skipped.
+// hostPackageDBs are the files a package manager rewrites on any change, plus
+// os-release for the distribution version. Missing files are skipped.
 var hostPackageDBs = []string{
 	"/etc/os-release",
 	"/var/lib/dpkg/status",
@@ -191,8 +163,8 @@ var hostPackageDBs = []string{
 	"/lib/apk/db/installed",
 }
 
-// hostDigest hashes the package database files that exist. It is "" when
-// none but os-release does, because then nothing names the installed set.
+// hostDigest hashes the files that exist. It is "" when only os-release does,
+// because then nothing identifies the installed packages.
 func hostDigest(paths []string) string {
 	h := sha256.New()
 	found := 0

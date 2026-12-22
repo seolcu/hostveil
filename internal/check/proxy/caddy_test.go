@@ -16,7 +16,6 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// caddyChecker audits a fake /etc/caddy and nothing else.
 func caddyChecker(t *testing.T, files map[string]string) *Checker {
 	t.Helper()
 	return &Checker{
@@ -42,7 +41,7 @@ func TestCaddyAdminAddresses(t *testing.T) {
 		{"[::1]:2019", false},
 		{"off", false},
 		{"unix//run/caddy-admin.sock", false},
-		// The value is not in the file; judging it would be judging a guess.
+		// The value is not in the file.
 		{"{env.CADDY_ADMIN_ADDR}", false},
 		{"", false},
 	} {
@@ -70,15 +69,13 @@ func TestCaddyAdminOnEveryInterfaceIsFound(t *testing.T) {
 	if f.Evidence["address"] != "0.0.0.0:2019" {
 		t.Errorf("address evidence = %q", f.Evidence["address"])
 	}
-	// A host Caddyfile is one line and a reload, so it is offered.
 	if f.Remediation != model.RemediationReview {
 		t.Errorf("remediation = %v, want Review", f.Remediation)
 	}
 }
 
-// admin is a global option. The same word inside a site block is a matcher
-// name, a path, a respond body (anything but the setting) and a heredoc body
-// is content the proxy serves.
+// admin is a global option. In a site block the same word can be a matcher name,
+// a path or a respond body, and a heredoc body is served content.
 func TestCaddyAdminOutsideTheGlobalBlockIsNotTheSetting(t *testing.T) {
 	c := caddyChecker(t, map[string]string{
 		"Caddyfile": "example.com {\n" +
@@ -138,7 +135,6 @@ func TestCaddyBrowseIsDirectoryListing(t *testing.T) {
 	}
 }
 
-// Only file_server's own browse. A route or matcher named browse is not it.
 func TestCaddyBrowseElsewhereIsNotListing(t *testing.T) {
 	c := caddyChecker(t, map[string]string{
 		"Caddyfile": "example.com {\n\t@browse path /browse/*\n\thandle @browse {\n\t\treverse_proxy app:8080\n\t}\n\tfile_server\n}\n",
@@ -152,9 +148,6 @@ func TestCaddyBrowseElsewhereIsNotListing(t *testing.T) {
 	}
 }
 
-// The Debian package's Caddyfile is a stub for exactly this reason: sites go
-// in files it imports, and a rule that read only the top-level file would
-// audit an empty shell.
 func TestCaddyImportsAreFollowed(t *testing.T) {
 	c := caddyChecker(t, map[string]string{
 		"Caddyfile":           "import sites/*.caddy\nimport common\n",
@@ -176,7 +169,6 @@ func TestCaddyImportsAreFollowed(t *testing.T) {
 	}
 }
 
-// One finding for the host, however many proxies list directories.
 func TestNginxAndCaddyListingIsOneFinding(t *testing.T) {
 	c := &Checker{
 		NginxRoot: nginxRoot(t, map[string]string{"nginx.conf": "http { autoindex on; }\n"}),
@@ -202,7 +194,6 @@ func TestNginxAndCaddyListingIsOneFinding(t *testing.T) {
 	}
 }
 
-// "I could not look" is never "nothing there".
 func TestCaddyUnreadableConfigDegrades(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a 0000 file")
@@ -248,8 +239,6 @@ func TestCaddyLinesTracksBlocks(t *testing.T) {
 	}
 }
 
-// --- containers ---
-
 func caddyService(t *testing.T, svc compose.Service) []model.Finding {
 	t.Helper()
 	fs, err := composeCaddy(t, svc)
@@ -286,11 +275,8 @@ func TestCaddyContainerAdminEnv(t *testing.T) {
 		ports []compose.Port
 		want  model.Severity
 	}{
-		// Reachable from every container on the network, which takes a
-		// foothold in one of them first.
 		{"unpublished", nil, model.SeverityMedium},
 		{"published to loopback", []compose.Port{{HostIP: "127.0.0.1", HostPort: "2019", ContainerPort: "2019", Published: true}}, model.SeverityMedium},
-		// Reachable from off the host by anyone.
 		{"published", []compose.Port{{HostPort: "2019", ContainerPort: "2019", Published: true}}, model.SeverityHigh},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -320,7 +306,7 @@ func TestCaddyContainerMountedCaddyfile(t *testing.T) {
 	})
 	fs := caddyService(t, compose.Service{
 		Image: "caddy",
-		// An explicit option overrides the environment's default.
+		// The Caddyfile's option overrides the environment.
 		Environment: compose.Environment{"CADDY_ADMIN": "localhost:2019"},
 		Volumes:     []compose.Volume{{Source: dir, Target: "/etc/caddy", Bind: true, ReadOnly: true}},
 	})
@@ -347,8 +333,7 @@ func TestCaddyContainerConfigItCannotReadIsAGap(t *testing.T) {
 }
 
 // A heredoc's closing marker may carry the directive's remaining arguments.
-// Missing that swallowed the rest of the file, so everything after the first
-// respond body went unread: the false clean this package is least allowed.
+// Missing it would leave the rest of the file unread.
 func TestCaddyDirectivesAfterAHeredocAreRead(t *testing.T) {
 	got := caddyLines("example.com {\n\trespond <<HTML\n\t\t<p>hi</p>\n\t\tHTML 200\n\tfile_server browse\n}\n")
 	if !caddyBrowse(got) {

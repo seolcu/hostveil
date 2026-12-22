@@ -13,19 +13,11 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// maxConfigBytes bounds the daemon.json read. The real file is a handful of
-// lines; anything approaching this is not a configuration file, and reading
-// it unbounded during a scan is how one strange path stalls a domain.
+// maxConfigBytes bounds the daemon.json read.
 const maxConfigBytes = 1 << 20
 
-// config is the daemon's socket and TLS configuration, merged from
-// daemon.json and the service unit's ExecStart.
-//
-// Only the settings `docker info` cannot report are collected here. Anything
-// the running daemon can be asked about directly is read from there instead,
-// because this file records what the operator asked for and `docker info`
-// records what the daemon is doing, and after an edit-without-restart those
-// are different answers to different questions.
+// config is the daemon's socket and TLS configuration, merged from daemon.json
+// and the service unit's ExecStart. `docker info` does not report these settings.
 type config struct {
 	hosts     []string
 	tls       bool
@@ -34,10 +26,8 @@ type config struct {
 	inFile bool // daemon.json contributed
 	inUnit bool // the unit's ExecStart contributed
 
-	// Where each host came from, and the unit's argv, kept for the fix: an
-	// endpoint is removed from the source that declared it, and a fix that
-	// edited daemon.json for a socket on the unit's ExecStart would report
-	// success over a daemon still listening.
+	// Where each host came from: a fix has to remove an endpoint from the source
+	// that declared it.
 	fileHosts []string
 	unitHosts []string
 	unitArgv  []string
@@ -45,9 +35,7 @@ type config struct {
 	unit      string
 }
 
-// origin names where the operator will find the settings this finding is
-// about, which is not always where they expect: a packaged unit carrying
-// `-H` on its ExecStart is invisible to anyone reading daemon.json.
+// origin names where the operator will find these settings.
 func (c config) origin() string {
 	switch {
 	case c.inFile && c.inUnit:
@@ -60,12 +48,8 @@ func (c config) origin() string {
 }
 
 // exposedEndpoints lists the configured TCP endpoints reachable from off this
-// host, in sorted order so a repeat scan produces no spurious delta.
-//
-// Unix and fd sockets are not endpoints in this sense: they are the local
-// socket, judged by its permissions instead. A loopback TCP socket is
-// clean: it is the documented way to put a proxy in front of the
-// daemon, and it is reachable by nothing the unix socket was not.
+// host, sorted. A loopback TCP socket is excluded: it is the documented way to put
+// a proxy in front of the daemon.
 func (c config) exposedEndpoints() []string {
 	var out []string
 	for _, h := range c.hosts {
@@ -73,8 +57,7 @@ func (c config) exposedEndpoints() []string {
 		if !ok {
 			continue
 		}
-		// A bare wildcard, an empty host, or a name we cannot resolve to a
-		// loopback literal all mean "reachable from somewhere else".
+		// A wildcard, an empty host or a name all count as reachable.
 		if (platform.Listener{Addr: host}).Loopback() {
 			continue
 		}
@@ -84,9 +67,8 @@ func (c config) exposedEndpoints() []string {
 	return out
 }
 
-// splitEndpoint parses a Docker host string such as "tcp://0.0.0.0:2375".
-// Anything that is not TCP is not an endpoint this domain judges, and is
-// rejected.
+// splitEndpoint parses a Docker host string such as "tcp://0.0.0.0:2375". ok is
+// false for anything that is not TCP.
 func splitEndpoint(h string) (host string, port int, ok bool) {
 	rest, found := strings.CutPrefix(strings.TrimSpace(h), "tcp://")
 	if !found {
@@ -94,7 +76,7 @@ func splitEndpoint(h string) (host string, port int, ok bool) {
 	}
 	hostPart, portPart, err := net.SplitHostPort(rest)
 	if err != nil {
-		// "tcp://0.0.0.0" with no port is legal and means the default.
+		// "tcp://0.0.0.0" is legal and uses the default port.
 		return strings.Trim(rest, "[]"), 2375, true
 	}
 	p, err := strconv.Atoi(portPart)
@@ -104,17 +86,9 @@ func splitEndpoint(h string) (host string, port int, ok bool) {
 	return hostPart, p, true
 }
 
-// readConfig merges daemon.json with the unit's ExecStart flags.
-//
-// Both are read because either alone is a partial view: the packaged unit
-// ships `-H fd://` on ExecStart while an operator adding a TCP socket may
-// edit either, and Docker refuses to start when `hosts` is set in both at
-// once, so in a reachable daemon at most one of them is carrying the
-// setting, and the checker cannot know in advance which.
-//
-// It reports not-known only when neither source could be consulted. An absent
-// daemon.json is a complete answer: it means no options
-// are set there, which is the default state of most hosts.
+// readConfig merges daemon.json with the unit's ExecStart flags. Either can set
+// the sockets, so both have to be read for the answer to be known. An absent
+// daemon.json sets nothing and is a complete answer.
 func (c *Checker) readConfig(ctx context.Context, env platform.Env) (config, bool, string) {
 	var cfg config
 	var failed []string
@@ -123,10 +97,8 @@ func (c *Checker) readConfig(ctx context.Context, env platform.Env) (config, boo
 	switch {
 	case err == nil:
 		cfg = fileCfg
-		cfg.inFile = fileCfg.inFile
 		cfg.fileHosts = fileCfg.hosts
 	case os.IsNotExist(err):
-		// No file, no options. A complete answer.
 	default:
 		failed = append(failed, fmt.Sprintf("cannot read %s", c.DaemonConfig))
 	}
@@ -142,10 +114,8 @@ func (c *Checker) readConfig(ctx context.Context, env platform.Env) (config, boo
 		cfg.tlsVerify = cfg.tlsVerify || unitVerify
 	}
 
-	// Both daemon.json (when present) and the service unit must be readable to
-	// claim full coverage of the API socket and TLS configuration. A unit with
-	// no -H flags leaves daemon.json in control of the listening sockets, so an
-	// unreadable or unparseable daemon.json is always a coverage gap.
+	// Both sources are needed: a unit with no -H flags leaves daemon.json in
+	// control of the sockets, so an unreadable daemon.json is a gap too.
 	if unitReason != "" {
 		if len(failed) > 0 {
 			return config{}, false, failed[0] + " and " + unitReason +
@@ -159,9 +129,7 @@ func (c *Checker) readConfig(ctx context.Context, env platform.Env) (config, boo
 	return cfg, true, ""
 }
 
-// daemonJSON is the narrow view of daemon.json this domain needs. Docker
-// accepts dozens of keys; decoding into a struct means an
-// unrelated key added by a future Docker release cannot change what is read.
+// daemonJSON is the part of daemon.json this domain needs.
 type daemonJSON struct {
 	Hosts     []string `json:"hosts"`
 	TLS       *bool    `json:"tls"`
@@ -174,7 +142,7 @@ func readDaemonJSON(path string) (config, error) {
 	if err != nil {
 		return config{}, err
 	}
-	// An empty file is valid to dockerd and means no options set.
+	// dockerd accepts an empty file as no options set.
 	if len(strings.TrimSpace(string(b))) == 0 {
 		return config{inFile: true}, nil
 	}
@@ -183,38 +151,20 @@ func readDaemonJSON(path string) (config, error) {
 		return config{}, fmt.Errorf("parsing %s: %w", path, err)
 	}
 	cfg := config{hosts: d.Hosts, inFile: true}
-	// A certificate without the `tls` switch still means the operator set up
-	// TLS: dockerd turns it on implicitly. Reading only the boolean would
-	// grade a TLS-serving daemon as if it were plaintext.
+	// dockerd turns TLS on when a certificate is set without the `tls` switch.
 	cfg.tls = (d.TLS != nil && *d.TLS) || d.TLSCert != ""
 	cfg.tlsVerify = d.TLSVerify != nil && *d.TLSVerify
-	// tlsverify implies tls, in dockerd and here.
+	// tlsverify implies tls in dockerd.
 	cfg.tls = cfg.tls || cfg.tlsVerify
 	return cfg, nil
 }
 
-// readUnit pulls daemon flags off the service unit's ExecStart.
+// readUnit reads daemon flags from the service unit's ExecStart, where packages
+// put the listening socket.
 //
-// This is not redundant with daemon.json. Every mainstream package ships the
-// daemon's listening socket as a flag on the unit, so a checker that read
-// only the file would conclude that a host with a TCP socket on its ExecStart
-// had no sockets configured at all.
-// LoadState is asked for alongside ExecStart because `systemctl show` on a
-// unit that does not exist **exits 0 and prints nothing** for ExecStart. Reading
-// err == nil as "inspected, and it carries no flags" is a claim the command
-// never made: the unit was not read, it was not there. Only LoadState
-// distinguishes the two, and it is the whole reason this asks for a property it
-// does not otherwise use.
-//
-// That matters wherever the daemon's unit is not literally docker.service: a
-// snap install (snap.docker.dockerd.service), a rootless daemon whose unit
-// lives in the user manager, or a host where something else starts it. On any
-// of those, a TCP socket on the real unit was invisible while this domain
-// reported its API rules fully audited.
-//
-// The reason is returned so readConfig can say *which*
-// source it lost; a host with no systemd at all and a host whose systemctl
-// refused are both gaps, but not the same one to an operator.
+// `systemctl show` exits 0 and prints an empty ExecStart for a unit that does not
+// exist, as on a host with snap or rootless Docker. LoadState tells that apart
+// from a unit with no flags. reason says why the unit could not be read.
 func (c *Checker) readUnit(ctx context.Context, env platform.Env) (hosts []string, tls, verify bool, argvs []string, reason string) {
 	if env.ServiceManager != platform.SMSystemd {
 		return nil, false, false, nil, "this host does not run systemd, so the daemon's own start-up flags could not be read"
@@ -236,12 +186,12 @@ func (c *Checker) readUnit(ctx context.Context, env platform.Env) (hosts []strin
 	return hosts, tls, verify, argvs, ""
 }
 
-// parseDaemonFlags reads the socket and TLS flags out of one dockerd argv.
+// parseDaemonFlags reads the socket and TLS flags from one dockerd argv.
 func parseDaemonFlags(argv string) (hosts []string, tls, verify bool) {
 	fields := strings.Fields(argv)
 	for i := 0; i < len(fields); i++ {
 		arg := fields[i]
-		// A flag's value may be attached with "=" or be the next field.
+		// The value is attached with "=" or is the next field.
 		name, val, attached := strings.Cut(arg, "=")
 		next := func() (string, bool) {
 			if attached {
@@ -259,7 +209,7 @@ func parseDaemonFlags(argv string) (hosts []string, tls, verify bool) {
 				hosts = append(hosts, v)
 			}
 		case "--tlsverify":
-			// `--tlsverify=false` is an explicit opt-out; a bare flag is on.
+			// A bare flag is on.
 			verify = !attached || val != "false"
 		case "--tls":
 			tls = !attached || val != "false"
@@ -269,5 +219,5 @@ func parseDaemonFlags(argv string) (hosts []string, tls, verify bool) {
 			}
 		}
 	}
-	return hosts, tls, verify || false
+	return hosts, tls, verify
 }

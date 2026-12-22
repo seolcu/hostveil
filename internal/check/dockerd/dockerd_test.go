@@ -17,35 +17,25 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// The two commands this domain's fixtures script, as argv: a fake whose scripted spelling drifts from the caller's does
-// not fail, it answers "that command errored", which the checker reads as a
-// daemon or a unit that would not talk.
+// The commands the fixtures script, as argv.
 var (
 	infoArgv = []string{"docker", "info", "--format", "{{json .}}"}
 	unitArgv = []string{"systemctl", "show", "docker.service", "--property=LoadState,ExecStart", "--no-pager"}
 )
 
-// hardenedInfo is a daemon with every default this domain checks turned on,
-// so a test that means to isolate one rule does not accidentally assert the
-// other two as well.
+// hardenedInfo is a daemon with every default this domain checks turned on.
 const hardenedInfo = `{"SecurityOptions":["name=seccomp,profile=builtin","name=no-new-privileges","name=userns"],"LiveRestoreEnabled":true}`
 
-// bareInfo is a stock daemon: none of the three defaults set.
 const bareInfo = `{"SecurityOptions":["name=seccomp,profile=builtin"],"LiveRestoreEnabled":false}`
 
-// execStart renders `systemctl show` output the way systemd really does,
-// so the parser is exercised against the real shape.
+// execStart renders `systemctl show` output as systemd prints it.
 func execStart(args string) string {
 	return "ExecStart={ path=/usr/bin/dockerd ; argv[]=/usr/bin/dockerd " + args +
 		" ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; code=(null) ; status=0/0 }\n"
 }
 
-// env builds a scan environment whose daemon answers with the given info
-// document and whose unit carries the given dockerd flags.
+// env builds an environment with the given `docker info` output and dockerd flags.
 func env(info, unitArgs string) platform.Env {
-	// Docker() scripts the daemon probe from platform's own argv: a probe that changed would otherwise leave this
-	// fixture answering "unreachable", which the checker cannot tell from a
-	// daemon that is down.
 	r := checktest.New().Only("docker").Docker("27.0.0").Script(info, infoArgv...)
 	if unitArgs != "" {
 		r.Script("LoadState=loaded\n"+execStart(unitArgs), unitArgv...)
@@ -53,12 +43,11 @@ func env(info, unitArgs string) platform.Env {
 	return platform.Env{ServiceManager: platform.SMSystemd, Runner: r}
 }
 
-// host writes a fixture host: a daemon.json (skipped when empty), a group
-// file, a passwd file, and a real unix socket at the requested mode.
+// host writes a fixture host: a daemon.json (skipped when empty), a group file, a
+// passwd file and a unix socket with the given mode.
 //
-// The socket lives in os.MkdirTemp because a unix
-// socket path is bounded by sun_path (~104 bytes) and darwin's per-test
-// temp directories are long enough to overflow it.
+// The socket is in os.MkdirTemp because a unix socket path is limited to about 104
+// bytes, and darwin's per-test temp directories exceed that.
 type fixture struct {
 	c *Checker
 }
@@ -92,12 +81,9 @@ func host(t *testing.T, daemonJSON, group, passwd string, mode os.FileMode) fixt
 		}
 	}
 
-	// The fixture socket is owned by whichever group created it, which is
-	// the test user's and differs between a developer's machine and CI's
-	// root container. Chowning it would need privileges the tests must not
-	// require, so the passwd and group fixtures name the socket's real gid
-	// instead: %GID% is substituted here, and a test asserting membership
-	// writes %GID% wherever it means "the group that owns the socket".
+	// The socket belongs to the test user's group, which differs between
+	// machines, and changing it needs root. %GID% in the fixtures is replaced
+	// with the socket's real gid.
 	gid := "999"
 	if mode != 0 {
 		s, _, _, _ := c.readSocket()
@@ -115,9 +101,7 @@ func write(t *testing.T, path, content string) {
 	}
 }
 
-// cleanGroup is a docker group only root holds, so group-membership
-// findings stay out of tests about something else. %GID% is the gid that
-// owns the fixture socket; see host.
+// cleanGroup is a docker group with no members. See host for %GID%.
 const cleanGroup = "root:x:0:\ndocker:x:%GID%:\n"
 const cleanPasswd = "root:x:0:0:root:/root:/bin/bash\n"
 
@@ -130,7 +114,6 @@ func (f fixture) check(t *testing.T, e platform.Env) []model.Finding {
 	return fs
 }
 
-// find returns the finding with the given ID, or nil.
 func find(fs []model.Finding, id string) *model.Finding {
 	for i := range fs {
 		if fs[i].ID == id {
@@ -164,8 +147,6 @@ func ids(fs []model.Finding) []string {
 	return out
 }
 
-// --- the API socket -------------------------------------------------------
-
 func TestUnauthenticatedTCPFromDaemonJSON(t *testing.T) {
 	h := host(t, `{"hosts":["unix:///var/run/docker.sock","tcp://0.0.0.0:2375"]}`,
 		cleanGroup, cleanPasswd, 0o660)
@@ -183,9 +164,7 @@ func TestUnauthenticatedTCPFromDaemonJSON(t *testing.T) {
 	}
 }
 
-// The packaged unit is where every mainstream distribution puts the daemon's
-// listening socket, so a checker that read only daemon.json would report a
-// host with an exposed API as having no sockets configured at all.
+// Packages put the listening socket on the unit's ExecStart.
 func TestUnauthenticatedTCPFromExecStart(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
 	fs := h.check(t, env(hardenedInfo, "-H fd:// -H tcp://0.0.0.0:2375"))
@@ -202,8 +181,6 @@ func TestUnauthenticatedTCPFromAttachedHostFlag(t *testing.T) {
 	mustFind(t, fs, "dockerd.api-unauthenticated")
 }
 
-// The regression that matters most in this domain: an operator who set up
-// mutual TLS did the work correctly and must see nothing at all.
 func TestTLSVerifiedTCPIsClean(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://0.0.0.0:2376"],"tlsverify":true,"tlscacert":"/etc/docker/ca.pem","tlscert":"/etc/docker/cert.pem"}`,
 		cleanGroup, cleanPasswd, 0o660)
@@ -220,10 +197,6 @@ func TestTLSVerifiedFromExecStartIsClean(t *testing.T) {
 	mustNotFind(t, fs, "dockerd.api-tls-unverified")
 }
 
-// TLS without client verification is encryption without authorization:
-// never clean, and never collapsed into the unauthenticated finding. Both
-// are High: the test checks that they stay two findings with two
-// remediations.
 func TestTLSWithoutVerifyIsItsOwnFinding(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://0.0.0.0:2376"],"tls":true,"tlscert":"/etc/docker/cert.pem"}`,
 		cleanGroup, cleanPasswd, 0o660)
@@ -236,9 +209,6 @@ func TestTLSWithoutVerifyIsItsOwnFinding(t *testing.T) {
 	mustNotFind(t, fs, "dockerd.api-unauthenticated")
 }
 
-// A certificate with no explicit "tls": true still means TLS is in force
-// (dockerd enables it implicitly) so reading only the boolean would grade a
-// TLS-serving daemon as plaintext.
 func TestCertificateWithoutTLSFlagStillCountsAsTLS(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://0.0.0.0:2376"],"tlscert":"/etc/docker/cert.pem"}`,
 		cleanGroup, cleanPasswd, 0o660)
@@ -247,15 +217,12 @@ func TestCertificateWithoutTLSFlagStillCountsAsTLS(t *testing.T) {
 	mustNotFind(t, fs, "dockerd.api-unauthenticated")
 }
 
-// An explicit --tlsverify=false is an opt-out.
 func TestExplicitTLSVerifyFalseIsNotVerified(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
 	fs := h.check(t, env(hardenedInfo, "-H tcp://0.0.0.0:2375 --tlsverify=false"))
 	mustFind(t, fs, "dockerd.api-unauthenticated")
 }
 
-// Binding the API to loopback is the documented way to put a proxy in front
-// of the daemon and reaches nothing the unix socket did not.
 func TestLoopbackTCPIsNotAFinding(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://127.0.0.1:2375"]}`, cleanGroup, cleanPasswd, 0o660)
 	fs := h.check(t, env(hardenedInfo, "-H fd://"))
@@ -269,7 +236,6 @@ func TestUnixAndFdSocketsAreNotEndpoints(t *testing.T) {
 	mustNotFind(t, fs, "dockerd.api-unauthenticated")
 }
 
-// ss sharpens the evidence but must never decide whether the finding exists.
 func TestListenerCorroboratesEvidence(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://0.0.0.0:2375"]}`, cleanGroup, cleanPasswd, 0o660)
 	e := env(hardenedInfo, "-H fd://")
@@ -285,7 +251,7 @@ func TestListenerCorroboratesEvidence(t *testing.T) {
 
 func TestMissingSsIsNotPartial(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://0.0.0.0:2375"]}`, cleanGroup, cleanPasswd, 0o660)
-	// env() never registers ss, so Listeners fails.
+	// env() does not script ss.
 	fs, err := h.c.Check(context.Background(), env(hardenedInfo, "-H fd://"))
 	if err != nil {
 		t.Fatalf("a missing ss must not degrade the domain: %v", err)
@@ -295,8 +261,6 @@ func TestMissingSsIsNotPartial(t *testing.T) {
 		t.Error("no listener evidence should be attached when ss is unavailable")
 	}
 }
-
-// --- the socket -----------------------------------------------------------
 
 func TestWorldWritableSocket(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o666)
@@ -314,17 +278,15 @@ func TestDefaultSocketModeIsClean(t *testing.T) {
 	mustNotFind(t, h.check(t, env(hardenedInfo, "-H fd://")), "dockerd.socket-world-writable")
 }
 
-// Connecting to a unix socket requires write permission, so a world-readable
-// socket grants no one anything and flagging it would be noise.
+// Connecting to a unix socket requires write permission.
 func TestWorldReadableSocketIsNotAFinding(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o664)
 	mustNotFind(t, h.check(t, env(hardenedInfo, "-H fd://")), "dockerd.socket-world-writable")
 }
 
-// A reachable daemon with no local socket is being reached over DOCKER_HOST.
-// There is nothing to judge, which is not the same as failing to judge it.
+// Without a local socket the daemon is reached over DOCKER_HOST.
 func TestAbsentSocketIsNotPartial(t *testing.T) {
-	h := host(t, "", cleanGroup, cleanPasswd, 0) // no socket created
+	h := host(t, "", cleanGroup, cleanPasswd, 0) // mode 0 creates no socket
 	fs, err := h.c.Check(context.Background(), env(hardenedInfo, "-H fd://"))
 	if err != nil {
 		t.Fatalf("an absent socket must not degrade the domain: %v", err)
@@ -332,8 +294,6 @@ func TestAbsentSocketIsNotPartial(t *testing.T) {
 	mustNotFind(t, fs, "dockerd.socket-world-writable")
 	mustNotFind(t, fs, "dockerd.group-members")
 }
-
-// --- the group ------------------------------------------------------------
 
 func TestGroupMembersAreMediumForHumans(t *testing.T) {
 	h := host(t, "", "root:x:0:\ndocker:x:%GID%:alice\n",
@@ -347,8 +307,6 @@ func TestGroupMembersAreMediumForHumans(t *testing.T) {
 	}
 }
 
-// An administrator does not grant a CI runner the ability to become root, and a
-// credential that never logs in is unmonitored.
 func TestGroupMembersEscalateForServiceAccounts(t *testing.T) {
 	h := host(t, "", "root:x:0:\ndocker:x:%GID%:alice,ci_runner\n",
 		cleanPasswd+"alice:x:1000:2000::/home/alice:/bin/bash\nci_runner:x:997:997::/nonexistent:/usr/sbin/nologin\n", 0o660)
@@ -361,7 +319,6 @@ func TestGroupMembersEscalateForServiceAccounts(t *testing.T) {
 	}
 }
 
-// A nologin shell above the system uid range is still a service identity.
 func TestHighUIDNologinAccountIsAServiceAccount(t *testing.T) {
 	h := host(t, "", "root:x:0:\ndocker:x:%GID%:runner\n",
 		cleanPasswd+"runner:x:3000:3000::/srv/runner:/bin/false\n", 0o660)
@@ -371,8 +328,7 @@ func TestHighUIDNologinAccountIsAServiceAccount(t *testing.T) {
 	}
 }
 
-// An account added with `useradd -g docker` appears nowhere in the group's
-// member list, only as a primary gid in passwd.
+// `useradd -g docker` leaves no entry in the group's member list.
 func TestPrimaryGIDCountsAsMembership(t *testing.T) {
 	h := host(t, "", "root:x:0:\ndocker:x:%GID%:\n",
 		cleanPasswd+"bob:x:1001:%GID%::/home/bob:/bin/bash\n", 0o660)
@@ -382,15 +338,13 @@ func TestPrimaryGIDCountsAsMembership(t *testing.T) {
 	}
 }
 
-// The socket's group is whatever owns it, which daemon.json's "group" key can
-// set to anything. Looking up "docker" by name would report a clean host in
-// exactly the case worth catching.
+// daemon.json's "group" key can name any group, so looking up "docker" could
+// report a clean host.
 func TestSocketGroupIsResolvedByGidNotByName(t *testing.T) {
 	h := host(t, "", cleanGroup+"wheel:x:4242:carol\n",
 		cleanPasswd+"carol:x:1000:2000::/home/carol:/bin/bash\n", 0o660)
-	// Point the checker at a socket owned by gid 998 by rewriting what it
-	// resolves: the fixture socket is owned by the test user's gid, so assert
-	// the resolution path directly instead.
+	// The fixture socket is owned by the test user's gid, so check the lookup
+	// itself.
 	if got := h.c.groupName(4242); got != "wheel" {
 		t.Fatalf("groupName(4242) = %q, want wheel", got)
 	}
@@ -400,14 +354,10 @@ func TestSocketGroupIsResolvedByGidNotByName(t *testing.T) {
 	}
 }
 
-// root already holds this authority by every other route, so naming it here
-// would be noise in a finding that is about everyone else.
 func TestRootIsNotReportedAsAGroupMember(t *testing.T) {
 	h := host(t, "", "root:x:0:\ndocker:x:%GID%:root\n", cleanPasswd, 0o660)
 	mustNotFind(t, h.check(t, env(hardenedInfo, "-H fd://")), "dockerd.group-members")
 }
-
-// --- the daemon defaults --------------------------------------------------
 
 func TestDaemonDefaultsFromDockerInfo(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
@@ -425,16 +375,12 @@ func TestHardenedDaemonIsClean(t *testing.T) {
 	}
 }
 
-// live-restore is unsupported in swarm mode, so flagging it on a swarm node
-// would be a guaranteed false positive.
 func TestSwarmSuppressesLiveRestore(t *testing.T) {
 	const swarm = `{"SecurityOptions":["name=no-new-privileges","name=userns"],"LiveRestoreEnabled":false,"Swarm":{"LocalNodeState":"active"}}`
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
 	mustNotFind(t, h.check(t, env(swarm, "-H fd://")), "dockerd.live-restore")
 }
 
-// Rootless already gives every container a remapped uid, and its socket
-// confers only that user's own containers.
 func TestRootlessSuppressesUsernsAndGroup(t *testing.T) {
 	const rootless = `{"SecurityOptions":["name=rootless","name=no-new-privileges"],"LiveRestoreEnabled":true}`
 	h := host(t, "", "root:x:0:\ndocker:x:%GID%:alice\n",
@@ -453,11 +399,6 @@ func TestRootlessDowngradesTheAPIFinding(t *testing.T) {
 	}
 }
 
-// --- coverage -------------------------------------------------------------
-
-// Losing `docker info` costs the three default-hardening rules and leaves the
-// four socket and group rules answered, including two of the three
-// Criticals. Reporting that as a complete error would discard them.
 func TestDockerInfoFailureIsPartialNotFatal(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://0.0.0.0:2375"]}`, cleanGroup, cleanPasswd, 0o666)
 	e := env(hardenedInfo, "-H fd://")
@@ -471,13 +412,10 @@ func TestDockerInfoFailureIsPartialNotFatal(t *testing.T) {
 	if partial.Covered != 4 || partial.Total != 7 {
 		t.Errorf("coverage = %d/%d, want 4/7", partial.Covered, partial.Total)
 	}
-	// The findings that did run must survive the degradation.
 	mustFind(t, fs, "dockerd.api-unauthenticated")
 	mustFind(t, fs, "dockerd.socket-world-writable")
 }
 
-// An absent daemon.json is a complete answer (it means no options are set
-// there, which is the default state of most hosts) not a failed read.
 func TestAbsentDaemonJSONIsNotPartial(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
 	if _, err := h.c.Check(context.Background(), env(hardenedInfo, "-H fd://")); err != nil {
@@ -485,14 +423,11 @@ func TestAbsentDaemonJSONIsNotPartial(t *testing.T) {
 	}
 }
 
-// An unreadable daemon.json is a coverage gap even when the unit is readable,
-// because the unit may not specify -H flags and daemon.json may declare an
-// exposed TCP socket.
+// The unit may set no -H flags while daemon.json declares an exposed socket.
 func TestUnreadableDaemonJSONWithAUnitIsPartial(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
-	// A directory in the file's place fails with EISDIR regardless of uid.
-	// CI runs some jobs as root, where a chmod 000 fixture would read fine
-	// and the test would pass without exercising anything.
+	// A directory fails with EISDIR even for root, which would read a chmod 000
+	// file.
 	if err := os.Mkdir(h.c.DaemonConfig, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -511,7 +446,7 @@ func TestUnreadableDaemonJSONAndNoUnitIsPartial(t *testing.T) {
 	if err := os.Mkdir(h.c.DaemonConfig, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	e := env(hardenedInfo, "") // no systemctl output registered
+	e := env(hardenedInfo, "") // no systemctl output
 	_, err := h.c.Check(context.Background(), e)
 	var partial *check.PartialError
 	if !errors.As(err, &partial) {
@@ -540,13 +475,8 @@ func TestUnreadableGroupIsPartial(t *testing.T) {
 	}
 }
 
-// --- contract -------------------------------------------------------------
-
-// A `docker` binary on PATH says nothing about whether this user may talk to
-// the socket, and a domain that accepted that would score a perfect axis on
-// exactly the host whose daemon could not be examined.
 func TestAvailableRequiresAReachableDaemon(t *testing.T) {
-	r := checktest.New().Only("docker") // no version output
+	r := checktest.New().Only("docker") // the daemon probe is not scripted
 	ok, reason := New().Available(context.Background(), platform.Env{Runner: r})
 	if ok {
 		t.Fatal("Available should be false when the daemon does not answer")
@@ -566,10 +496,7 @@ func TestAvailableWhenDockerIsAbsent(t *testing.T) {
 	}
 }
 
-// Every finding must survive the engine's post-scan validation, carry this
-// domain's source, and be namespaced by it: the Valid() upper bound in
-// model.Source is a range check, and getting it wrong drops the whole domain
-// silently.
+// A finding that fails validation is dropped after the scan.
 func TestEveryFindingValidates(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://0.0.0.0:2375"]}`,
 		"root:x:0:\ndocker:x:%GID%:alice\n",
@@ -588,10 +515,8 @@ func TestEveryFindingValidates(t *testing.T) {
 		if !strings.HasPrefix(f.ID, "dockerd.") {
 			t.Errorf("%s is not namespaced by its domain", f.ID)
 		}
-		// Review: every remediation here restarts the daemon or changes who
-		// can reach it, and the registry marks each one individual-only on
-		// top of that. live-restore is the exception: Docker applies it on a
-		// reload, so enabling it stops nothing.
+		// Every fix here restarts the daemon or changes who can reach it,
+		// except live-restore, which Docker applies on a reload.
 		want := model.RemediationReview
 		if f.ID == "dockerd.live-restore" {
 			want = model.RemediationAuto
@@ -605,9 +530,8 @@ func TestEveryFindingValidates(t *testing.T) {
 	}
 }
 
-// Evidence assembled from a map iterates in a random order unless it is
-// sorted, and unstable evidence makes every repeat scan report a delta
-// that the host did not cause.
+// Evidence built from a map has a random order unless it is sorted, and would
+// read as a change on every scan.
 func TestEvidenceIsStableAcrossScans(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://0.0.0.0:2375","tcp://10.0.0.5:2376"]}`,
 		"root:x:0:\ndocker:x:%GID%:zoe,alice,mallory\n",
@@ -621,11 +545,6 @@ func TestEvidenceIsStableAcrossScans(t *testing.T) {
 	}
 }
 
-// The service-account test is shared with the account domain now, so it
-// answers the same way wherever the distribution keeps nologin. This copy
-// already matched on the path suffix and so handled all of these; the test
-// exists because the shared predicate is the thing that could regress, and
-// a regression here silently downgrades the finding from High to Medium.
 func TestServiceAccountShellsAcrossDistributions(t *testing.T) {
 	for _, shell := range []string{
 		"/usr/sbin/nologin",                  // Debian, Ubuntu
@@ -648,9 +567,6 @@ func TestServiceAccountShellsAcrossDistributions(t *testing.T) {
 	}
 }
 
-// And the counterpart: a real login shell above the system range is a human
-// administrator, which is the ordinary shape of a self-hosted server and
-// must stay Medium.
 func TestHumanAdministratorStaysMedium(t *testing.T) {
 	for _, shell := range []string{"/bin/bash", "/usr/bin/zsh", "/bin/falsehood"} {
 		t.Run(shell, func(t *testing.T) {
@@ -664,21 +580,11 @@ func TestHumanAdministratorStaysMedium(t *testing.T) {
 	}
 }
 
-// # The unit is the richer source, and losing it is a coverage gap
-
-// `systemctl show` on a unit that does not exist exits 0 and prints nothing
-// for ExecStart. Reading err==nil as "inspected, no flags" is a claim the
-// command never made: the unit was not read, it was not there.
-//
-// Reachable whenever the daemon's unit is not literally docker.service:
-// snap-installed Docker (snap.docker.dockerd.service), a rootless daemon
-// whose unit lives in the user manager, or a host where something other than
-// systemd starts it. On any of those, a TCP socket on the real unit is
-// invisible while the domain reports its API rules fully audited.
+// systemctl show exits 0 and prints an empty ExecStart for a missing unit, so a
+// snap or rootless Docker's TCP socket would go unnoticed.
 func TestAUnitThatIsNotFoundIsNotAnInspectedUnit(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
 	e := env(hardenedInfo, "")
-	// Exactly what systemd answers for a unit it does not have.
 	e.Runner.(*checktest.Runner).Script("LoadState=not-found\n", unitArgv...)
 
 	_, err := h.c.Check(context.Background(), e)
@@ -688,18 +594,11 @@ func TestAUnitThatIsNotFoundIsNotAnInspectedUnit(t *testing.T) {
 	}
 }
 
-// With no daemon.json and no readable unit, Hostveil has consulted neither
-// source of the socket and TLS settings, and the default state of most hosts
-// is no daemon.json at all, so this is the ordinary shape of the failure.
-//
-// The old condition demanded that *both* sources fail, counting an absent
-// daemon.json as a success. It is a complete answer about that file ("no
-// options are set there") and says nothing whatever about the unit, which is
-// where every mainstream package puts the listening socket.
+// Packages put the listening socket on the unit, so an absent daemon.json does not
+// settle the question.
 func TestNoDaemonJSONAndNoReadableUnitIsNotAudited(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
-	// env with no unit args scripts no `systemctl show` at all, so the call
-	// errors; a host whose unit Hostveil cannot read.
+	// env with no unit args leaves `systemctl show` unscripted, so it fails.
 	_, err := h.c.Check(context.Background(), env(hardenedInfo, ""))
 
 	var partial *check.PartialError
@@ -711,12 +610,8 @@ func TestNoDaemonJSONAndNoReadableUnitIsNotAudited(t *testing.T) {
 	}
 }
 
-// A daemon.json carrying `hosts` does not make up for an unreadable unit
-// either, and this is the direction that produces a *false positive* on the
-// domain's worst finding. Docker refuses to start with `hosts` in both places,
-// so the file's socket answer is trustworthy, but `tlsverify` has no such
-// exclusion and lives on the unit just as often. Trusting the file alone here
-// reports an unauthenticated API on a host running mutual TLS.
+// `tlsverify` may be set on the unit, so trusting the file alone could report an
+// unauthenticated API on a host running mutual TLS.
 func TestDaemonJSONDoesNotMakeUpForAnUnreadableUnit(t *testing.T) {
 	h := host(t, `{"hosts":["tcp://0.0.0.0:2376"]}`, cleanGroup, cleanPasswd, 0o660)
 	fs, err := h.c.Check(context.Background(), env(hardenedInfo, ""))
@@ -730,16 +625,8 @@ func TestDaemonJSONDoesNotMakeUpForAnUnreadableUnit(t *testing.T) {
 	}
 }
 
-// The largest behaviour change here, stated as its own case: on a host that
-// does not run systemd, the daemon's start-up flags live somewhere Hostveil
-// cannot read (/etc/conf.d/docker under OpenRC, a supervisor's config, a
-// hand-typed command line) and `docker info` does not report them. So the two
-// API rules are unanswered there.
-//
-// This used to report clean. An Alpine or Gentoo host publishing
-// `-H tcp://0.0.0.0:2375` from its OpenRC conf got a perfect Docker-daemon
-// axis and no finding, which is the same shape as the non-root CVE scan that
-// scored 100 on a host the scan never looked at.
+// Under OpenRC the daemon's flags are in a file this checker does not read, and
+// `docker info` does not report them.
 func TestANonSystemdHostCannotAuditTheAPISocket(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
 	e := env(hardenedInfo, "-H fd://")
@@ -753,15 +640,11 @@ func TestANonSystemdHostCannotAuditTheAPISocket(t *testing.T) {
 	if !strings.Contains(partial.Reason, "systemd") {
 		t.Errorf("the reason should say why the flags are unreadable: %q", partial.Reason)
 	}
-	// The rules that do not depend on the unit are still answered; partial
-	// means incomplete.
 	if len(fs) == 0 && partial.Covered == 0 {
 		t.Error("the daemon defaults and the socket mode were still readable")
 	}
 }
 
-// An unparseable daemon.json is a coverage gap even when the unit answers, so
-// broken or unreadable daemon configuration never passes silently as clean.
 func TestUnparseableDaemonJSONWithAUnitIsPartial(t *testing.T) {
 	h := host(t, "", cleanGroup, cleanPasswd, 0o660)
 	write(t, h.c.DaemonConfig, "{not json")

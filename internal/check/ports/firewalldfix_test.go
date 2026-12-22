@@ -12,8 +12,8 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// The default zone of a real Fedora 44, LC_ALL=C, with the ports line and
-// the rich rules filled in by the test.
+// The default zone of a Fedora 44 host, LC_ALL=C. The tests fill in the ports line
+// and the rich rules.
 const fedoraZone = `public (default, active)
   target: default
   icmp-block-inversion: no
@@ -41,9 +41,6 @@ func withFirewalld(ports, rich string) platform.Env {
 	}).Env()
 }
 
-// On the real host this was the false positive: firewalld's default zone
-// rejected Redis's port, and the scan still called it reachable from the
-// network and said to enable ufw.
 func TestAPortFirewalldRefusesIsNotReported(t *testing.T) {
 	fs, err := hermetic().Check(context.Background(), withFirewalld("", ""))
 	if err != nil {
@@ -54,9 +51,6 @@ func TestAPortFirewalldRefusesIsNotReported(t *testing.T) {
 	}
 }
 
-// The loop for the firewalld fix: the zone opens Postgres, the finding names
-// firewalld and the zone, the fix adds a priority -100 reject, and the
-// checker reading the rule back no longer reports the port.
 func TestTheFirewalldRejectClosesTheDatastoreFinding(t *testing.T) {
 	fs, err := hermetic().Check(context.Background(), withFirewalld("5432/tcp", ""))
 	if err != nil {

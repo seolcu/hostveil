@@ -34,11 +34,8 @@ func TestCVEAvailableWithTrivyAlone(t *testing.T) {
 	}
 }
 
-// The bug this guards: the docker CLI on PATH says nothing about whether this
-// user may talk to the socket. Treating presence as reachability let the scan
-// proceed, fail on every image, and report zero vulnerabilities, which scores
-// as a perfect 100 on a host that was never scanned. The host's
-// packages are still scanned, so the axis is Degraded and says why.
+// A docker CLI on PATH does not mean the daemon answers. Reporting no
+// vulnerabilities here would score an unscanned host as perfect.
 func TestCVEUnreachableDaemonIsAGapNotAClean(t *testing.T) {
 	r := &scriptRunner{dockerDown: true}
 	_, err := New().Check(context.Background(), platform.Env{Runner: r})
@@ -51,8 +48,6 @@ func TestCVEUnreachableDaemonIsAGapNotAClean(t *testing.T) {
 	}
 }
 
-// No docker at all means no images, which is a complete answer: only the
-// host's packages are scanned, and nothing is missing.
 func TestCVEWithoutDockerScansTheHostOnly(t *testing.T) {
 	r := &scriptRunner{noDocker: true, host: hostUnpatched}
 	fs, err := New().Check(context.Background(), platform.Env{Runner: r})
@@ -64,9 +59,8 @@ func TestCVEWithoutDockerScansTheHostOnly(t *testing.T) {
 	}
 }
 
-// hostUnpatched is Caddy 2.6.2 on Ubuntu noble, the case #862 reported, plus
-// the two kinds of entry the host scan must not report: one the distribution
-// has fixed (the updates domain charges it) and one it has decided not to.
+// hostUnpatched has two reportable entries and two that must not be reported: one
+// the distribution has fixed and one it declined to fix.
 const hostUnpatched = `{"Results":[{"Vulnerabilities":[
 {"VulnerabilityID":"CVE-2026-27585","PkgName":"caddy","InstalledVersion":"2.6.2-6ubuntu0.24.04.3","Status":"affected","Severity":"HIGH"},
 {"VulnerabilityID":"CVE-2026-27589","PkgName":"caddy","InstalledVersion":"2.6.2-6ubuntu0.24.04.3","Status":"affected","Severity":"MEDIUM"},
@@ -100,57 +94,44 @@ func TestACleanHostScanProducesNoFinding(t *testing.T) {
 	}
 }
 
-// scriptRunner scripts a full Check(): a compose project on disk plus a
-// per-image Trivy result (or failure).
+// scriptRunner scripts a full Check().
 type scriptRunner struct {
 	lsJSON string
-	// psIDs is the output of `docker ps --quiet --no-trunc`; empty means no
-	// containers exist outside the compose projects lsJSON describes.
-	psIDs string
-	// inspectJSON is the output of `docker inspect <ids...>`.
+	// psIDs is the output of `docker ps --quiet --no-trunc`.
+	psIDs       string
 	inspectJSON string
-	// psErr makes container enumeration fail, which is a partial result.
-	psErr    bool
-	trivy    map[string]string // image → JSON output
-	trivyErr map[string]bool   // image → fail
-	// warmErr fails the vulnerability-DB download, which is what an
-	// air-gapped host with a hand-seeded DB looks like.
+	psErr       bool
+	trivy       map[string]string // JSON output by image
+	trivyErr    map[string]bool   // images whose scan fails
+	// warmErr fails the vulnerability-DB download.
 	warmErr bool
-	// host is the host package scan's output ("" means a clean host), and
-	// hostErr makes it fail.
+	// host is the host package scan's output ("" is a clean host).
 	host    string
 	hostErr bool
-	// noDocker removes docker from PATH; dockerDown leaves it on PATH with
-	// no daemon to answer.
+	// noDocker removes docker from PATH; dockerDown makes the daemon not
+	// answer.
 	noDocker, dockerDown bool
-	// dbJSON is `trivy version --format json`; imageIDs answers
-	// `docker image inspect`. Both are empty outside the cache tests, which
-	// leaves the cache off.
+	// dbJSON is `trivy version --format json` and imageIDs answers `docker
+	// image inspect`. Empty values leave the cache off.
 	dbJSON   string
 	imageIDs map[string]string
 
-	// The checker scans images concurrently, so this fake is called from
-	// several goroutines at once. Only the recording needs guarding: the
-	// scripted maps are written before the scan starts and only read during
-	// it. The real DefaultRunner is stateless and needs none of this.
+	// The checker scans images concurrently, so the recorded fields below need
+	// a lock.
 	mu   sync.Mutex
 	argv []string // the last trivy argv, for flag assertions
-	// calls records every trivy invocation in order: "warm" for the DB
-	// download, the image name for a scan. The order matters: the
-	// download has to finish before the first scan starts.
-	calls []string
-	// hostCalls counts host package scans.
+	// calls records the trivy image invocations in order: "warm" for the DB
+	// download, the image name for a scan.
+	calls     []string
 	hostCalls int
 }
 
-// lastArgv returns the most recent trivy invocation's arguments.
 func (s *scriptRunner) lastArgv() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return slices.Clone(s.argv)
 }
 
-// trivyCalls returns what trivy was asked to do, in order.
 func (s *scriptRunner) trivyCalls() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -225,8 +206,7 @@ func (s *scriptRunner) Run(_ context.Context, name string, args ...string) ([]by
 	return nil, errors.New("unexpected command: " + name + " " + joined)
 }
 
-// composeProject writes a two-service compose file and returns the runner
-// wired to discover it.
+// composeProject returns a runner for a two-service compose project.
 func composeProject(t *testing.T) *scriptRunner {
 	t.Helper()
 	dir := t.TempDir()
@@ -244,19 +224,8 @@ func composeProject(t *testing.T) *scriptRunner {
 
 const oneVuln = `{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-2021-1234","PkgName":"openssl","InstalledVersion":"1.0","FixedVersion":"1.1","Severity":"HIGH","Title":"overflow"}]}]}`
 
-// Some images unscannable is Degraded: the findings we did get are real and
-// worth keeping, but the picture is incomplete and must say so.
-// Concurrent Trivy processes cannot share one cache directory, and this
-// checker starts four. Both halves of the fix are pinned here because either
-// one alone leaves the scan failing: without the DB downloaded first, all four
-// race to fetch it and all four die; without a private analysis cache, they
-// race for its lock and most die. On the demo VM that showed up as 1 of 7
-// images covered and a vulnerability axis of 44/100 where the truth was 16:
-// wrong in the flattering direction, because an image that could not be
-// scanned contributes no vulnerabilities.
-//
-// Order is asserted along with presence. A DB download that happens somewhere
-// in the middle of the fan-out prevents nothing.
+// Without the DB downloaded first and a private analysis cache for each process,
+// parallel scans fail and the axis scores higher the fewer images were seen.
 func TestConcurrentScansDoNotShareOneTrivyCache(t *testing.T) {
 	r := composeProject(t)
 	r.trivy["redis:7"] = oneVuln
@@ -280,14 +249,8 @@ func TestConcurrentScansDoNotShareOneTrivyCache(t *testing.T) {
 	}
 }
 
-// The fast path is not available on every Trivy: `--cache-backend` is
-// experimental and `memory` is newer than the flag. An unsupported value fails
-// the warm-up exactly like a host with no network does, and nothing here can
-// tell those apart, so both fall back to scanning one image at a time, which
-// no version of Trivy has ever had trouble with.
-//
-// Treating the warm-up as a dependency instead would turn a working offline
-// scan into no scan at all: a bigger hole than the one being closed.
+// The warm-up also fails on a host with no network and a pre-seeded DB, where
+// scanning one image at a time still works.
 func TestAFailedWarmUpScansSeriallyRatherThanNotAtAll(t *testing.T) {
 	r := composeProject(t)
 	r.warmErr = true
@@ -318,22 +281,14 @@ func TestCVEPartialScanIsDegraded(t *testing.T) {
 	if !errors.As(err, &partial) {
 		t.Fatalf("expected a PartialError, got %v", err)
 	}
-	// The host's packages and one image scanned; one image failed.
 	if partial.Covered != 2 || partial.Total != 3 {
 		t.Errorf("coverage = %d/%d, want 2/3", partial.Covered, partial.Total)
 	}
-	// The one image that did scan contributes its finding; nothing may be
-	// invented for the image that failed.
 	if len(findings) != 1 {
 		t.Errorf("partial scan should keep the findings it did get, got %d", len(findings))
 	}
 }
 
-// An unparsed compose file is a set of images the scan never even knew to
-// look at, and the clean branch already counts it, but the branch that
-// handles a failed image scan did not, so a host that hit both reported
-// "covered 1 of 2" while a whole stack's images had gone unexamined. Two
-// independent blind spots, one of them silently discarded.
 func TestCVEUnparsedProjectCountsAlongsideAFailedImage(t *testing.T) {
 	r := composeProject(t)
 	r.lsJSON = withBrokenProject(r.lsJSON)
@@ -349,16 +304,12 @@ func TestCVEUnparsedProjectCountsAlongsideAFailedImage(t *testing.T) {
 	if !strings.Contains(partial.Reason, "/nonexistent/docker-compose.yml") {
 		t.Errorf("the unparsed compose file is missing from %q", partial.Reason)
 	}
-	// The host and one image scanned, one image failed, one stack never
-	// enumerated.
+	// Covered: the host and one image.
 	if partial.Covered != 2 || partial.Total != 4 {
 		t.Errorf("coverage = %d/%d, want 2/4", partial.Covered, partial.Total)
 	}
 }
 
-// The same loss on the other pair: every image scanned, but neither the
-// unparsed stack nor the failed container enumeration alone tells the whole
-// story of what was missed.
 func TestCVEUnparsedProjectAndFailedEnumerationBothReported(t *testing.T) {
 	r := composeProject(t)
 	r.lsJSON = withBrokenProject(r.lsJSON)
@@ -380,16 +331,14 @@ func TestCVEUnparsedProjectAndFailedEnumerationBothReported(t *testing.T) {
 	}
 }
 
-// withBrokenProject appends a project whose config file cannot be parsed to a
-// `docker compose ls` payload.
+// withBrokenProject adds a project whose config file cannot be parsed.
 func withBrokenProject(lsJSON string) string {
 	return strings.TrimSuffix(lsJSON, "]") +
 		`,{"Name":"broken","ConfigFiles":"/nonexistent/docker-compose.yml"}]`
 }
 
-// Every image failing is not a partial result, it is a failed one. It must be
-// an ordinary error so the axis drops out of scoring entirely: a Degraded
-// domain is still scored, and would hand back the false 100 all over again.
+// A Degraded domain is still scored, so a scan that covered nothing must be an
+// ordinary error.
 func TestCVEAllImagesFailingIsError(t *testing.T) {
 	r := composeProject(t)
 	r.hostErr = true
@@ -419,8 +368,6 @@ func TestCVECleanScanIsNotDegraded(t *testing.T) {
 	}
 }
 
-// A host with no containers has no image vulnerabilities, that is a
-// clean Done.
 func TestCVENoImagesIsClean(t *testing.T) {
 	r := composeProject(t)
 	r.lsJSON = `[]`
@@ -434,8 +381,6 @@ func TestCVENoImagesIsClean(t *testing.T) {
 	}
 }
 
-// Trivy pulls from a remote registry when it cannot read an image locally, so
-// an unbounded scan can hang for as long as the network allows.
 func TestCVEPassesTimeoutToTrivy(t *testing.T) {
 	r := composeProject(t)
 	r.trivy["redis:7"] = `{"Results":[]}`
@@ -462,7 +407,6 @@ func TestParseTrivyFixedAndUnfixed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// One finding per remediation class.
 	if len(fs) != 2 {
 		t.Fatalf("expected 2 findings, got %d", len(fs))
 	}
@@ -478,13 +422,10 @@ func TestParseTrivyFixedAndUnfixed(t *testing.T) {
 	if fixed.Remediation != model.RemediationReview {
 		t.Errorf("fixable group should be Review, got %v", fixed.Remediation)
 	}
-	// High, from its own group.
 	if fixed.Severity != model.SeverityHigh {
 		t.Errorf("severity = %v, want high", fixed.Severity)
 	}
 
-	// Vulnerabilities with no upstream fix are Unavailable: set at the
-	// source, no post-scan override band-aid.
 	unfixed := byID["cve.unpatched-image"]
 	if unfixed.Remediation != model.RemediationUnavailable {
 		t.Errorf("unpatched group should be Unavailable, got %v", unfixed.Remediation)
@@ -494,8 +435,6 @@ func TestParseTrivyFixedAndUnfixed(t *testing.T) {
 	}
 }
 
-// Aggregating means no finding may be named after a single
-// vulnerability, because there is no remediation at that granularity.
 func TestNoPerCVEFindings(t *testing.T) {
 	out := `{"Results":[{"Vulnerabilities":[
       {"VulnerabilityID":"CVE-2021-1234","PkgName":"openssl","FixedVersion":"1.1","Severity":"HIGH"},
@@ -512,10 +451,6 @@ func TestNoPerCVEFindings(t *testing.T) {
 	}
 }
 
-// An image whose vulnerabilities are ALL unfixed must still produce a
-// finding. Aggregating them away would make the host look clean, which is
-// the same "couldn't look means nothing there" lie this domain told once
-// before, reached from the other direction.
 func TestAllUnfixableStillReportsTheImage(t *testing.T) {
 	out := `{"Results":[{"Vulnerabilities":[
       {"VulnerabilityID":"CVE-1","PkgName":"a","FixedVersion":"","Severity":"CRITICAL"},
@@ -531,14 +466,12 @@ func TestAllUnfixableStillReportsTheImage(t *testing.T) {
 	if fs[0].ID != "cve.unpatched-image" {
 		t.Fatalf("got %s, want cve.unpatched-image", fs[0].ID)
 	}
-	// Severity must survive aggregation, or `hostveil scan` stops exiting
-	// non-zero for an image whose only Critical has no patch.
+	// `hostveil scan` exits non-zero on this severity.
 	if fs[0].Severity != model.SeverityHigh {
 		t.Errorf("severity = %v, want high", fs[0].Severity)
 	}
 }
 
-// A clean image produces nothing at all.
 func TestCleanImageProducesNoFindings(t *testing.T) {
 	fs, err := parseTrivy([]byte(`{"Results":[]}`), target{image: "redis:7", service: "cache", file: "f", project: "p"})
 	if err != nil {
@@ -549,8 +482,7 @@ func TestCleanImageProducesNoFindings(t *testing.T) {
 	}
 }
 
-// The named-worst list feeds a description that would otherwise reshuffle on
-// every scan (Go map order) and read as a change that never happened.
+// The list is built from a map, and an unstable order would read as a change.
 func TestWorstListIsDeterministic(t *testing.T) {
 	var vulns []string
 	for i := range 12 {
@@ -571,7 +503,6 @@ func TestWorstListIsDeterministic(t *testing.T) {
 			t.Fatalf("description is not stable across parses:\n %q\n %q", first[0].Description, again[0].Description)
 		}
 	}
-	// Only a bounded handful is named; the TUI detail view does not scroll.
 	if !strings.Contains(first[0].Description, "and 7 more") {
 		t.Errorf("description should say how many were not named, got %q", first[0].Description)
 	}
@@ -581,15 +512,12 @@ func TestWorstListIsDeterministic(t *testing.T) {
 	if n := strings.Count(first[0].Evidence["cves"], "CVE-"); n != 12 {
 		t.Errorf("evidence should carry all 12 CVE IDs, got %d", n)
 	}
-	// clirender's wrap splits on whitespace, so the separator must contain a
-	// space or the list becomes one unbreakable word.
+	// clirender wraps on whitespace.
 	if strings.Contains(first[0].Evidence["cves"], ",CVE") {
 		t.Error("CVE list must be separated by comma+space")
 	}
 }
 
-// Two images whose services share a name in different projects must not
-// collide on Key(), which would silently dedup one image out of the report.
 func TestImageFindingsAreUniquePerProject(t *testing.T) {
 	out := `{"Results":[{"Vulnerabilities":[
       {"VulnerabilityID":"CVE-1","PkgName":"a","FixedVersion":"2","Severity":"HIGH"}
@@ -605,13 +533,11 @@ func TestImageFindingsAreUniquePerProject(t *testing.T) {
 	if a[0].Key() == b[0].Key() {
 		t.Errorf("two images collided on key %q", a[0].Key())
 	}
-	// The fix needs the bare service name for `docker compose pull <svc>`.
 	if a[0].Metadata["service"] != "db" {
 		t.Errorf("metadata service = %q, want the unqualified db", a[0].Metadata["service"])
 	}
 }
 
-// rollupOf returns the single cve.outdated-image finding in fs, or fails.
 func rollupOf(t *testing.T, fs []model.Finding) model.Finding {
 	t.Helper()
 	var found []model.Finding
@@ -626,8 +552,6 @@ func rollupOf(t *testing.T, fs []model.Finding) model.Finding {
 	return found[0]
 }
 
-// The rollup's severity comes from the worst *fixable* CVE. An unfixable Critical must not inflate a finding whose only
-// remediation cannot touch it.
 func TestRollupSeverityIgnoresUnfixableCVEs(t *testing.T) {
 	out := `{"Results":[{"Vulnerabilities":[
       {"VulnerabilityID":"CVE-1","PkgName":"a","FixedVersion":"2","Severity":"MEDIUM"},
@@ -652,8 +576,6 @@ func TestRollupSeverityIgnoresUnfixableCVEs(t *testing.T) {
 	}
 }
 
-// With nothing fixable there is no action to offer, so there is no rollup:
-// the per-CVE findings still stand on their own.
 func TestNoRollupWhenNothingIsFixable(t *testing.T) {
 	out := `{"Results":[{"Vulnerabilities":[
       {"VulnerabilityID":"CVE-1","PkgName":"a","FixedVersion":"","Severity":"CRITICAL"}
@@ -670,10 +592,6 @@ func TestNoRollupWhenNothingIsFixable(t *testing.T) {
 	}
 }
 
-// A digest pin cannot be improved by pulling, and the accurate remediation
-// (repin to a newer digest) needs data the report does not carry. The
-// finding is still emitted: the image really is outdated, and hiding a real
-// problem because its remediation is awkward is the worse failure.
 func TestRollupForDigestPinnedImageIsManual(t *testing.T) {
 	out := `{"Results":[{"Vulnerabilities":[
       {"VulnerabilityID":"CVE-1","PkgName":"a","FixedVersion":"2","Severity":"HIGH"}
@@ -691,9 +609,6 @@ func TestRollupForDigestPinnedImageIsManual(t *testing.T) {
 	}
 }
 
-// The regression test for the plumbing gap: Check iterates compose projects
-// but used to drop Project.File one frame down, leaving the fix builder with
-// no file to point docker compose at.
 func TestRollupCarriesComposeFilePath(t *testing.T) {
 	r := composeProject(t)
 	r.trivy["redis:7"] = oneVuln
@@ -710,7 +625,6 @@ func TestRollupCarriesComposeFilePath(t *testing.T) {
 	if roll.Metadata["project"] != "stack" {
 		t.Errorf("rollup metadata project = %q, want stack", roll.Metadata["project"])
 	}
-	// Project-qualified so two projects' same-named services stay distinct.
 	if roll.Service != "stack/cache" {
 		t.Errorf("rollup service = %q, want stack/cache", roll.Service)
 	}
@@ -719,7 +633,6 @@ func TestRollupCarriesComposeFilePath(t *testing.T) {
 	}
 }
 
-// One rollup per image.
 func TestOneRollupPerImage(t *testing.T) {
 	r := composeProject(t)
 	r.trivy["redis:7"] = oneVuln
@@ -746,7 +659,6 @@ func TestParseTrivyGarbageErrors(t *testing.T) {
 	}
 }
 
-// FuzzParseTrivy ensures untrusted scanner output never panics the parser.
 func FuzzParseTrivy(f *testing.F) {
 	f.Add([]byte(`{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-1"}]}]}`))
 	f.Add([]byte(`{}`))
@@ -756,20 +668,6 @@ func FuzzParseTrivy(f *testing.F) {
 	})
 }
 
-// TestSummaryNamesEachSeverityOnce is the regression for what the four-level
-// scale left behind here.
-//
-// summary() and evidence() each walked a severity list written out in this
-// file. When Critical and High merged into one constant, both rows stayed
-// and the same constant was read twice, so an image whose worst
-// vulnerabilities were all top-severity described itself as "2 high, 2 high"
-// and attached the same evidence key twice. Nothing failed; the count was
-// right, said twice.
-//
-// The fix is that neither place enumerates the scale any more. This test
-// exists so that a future change to the scale cannot reintroduce a copy of
-// it: it counts occurrences, so it
-// holds whatever the levels are called.
 func TestSummaryNamesEachSeverityOnce(t *testing.T) {
 	out := `{"Results":[{"Vulnerabilities":[
 		{"VulnerabilityID":"CVE-1","PkgName":"p","FixedVersion":"2","Severity":"CRITICAL"},
@@ -793,8 +691,7 @@ func TestSummaryNamesEachSeverityOnce(t *testing.T) {
 		}
 	}
 
-	// CRITICAL and HIGH both fold to the top level, so the count for it is 2
-	// and it is stated once.
+	// CRITICAL and HIGH both map to the top level.
 	top := strings.ToLower(model.AllSeverities()[0].String())
 	if got := findings[0].Evidence[top]; got != "2" {
 		t.Errorf("evidence[%q] = %q, want 2", top, got)
@@ -816,7 +713,6 @@ func TestComposeDiscoverErrorKeepsHostCVEsAndMetadataFiles(t *testing.T) {
 		t.Errorf("host CVEs must be preserved on compose.Discover error; got %v", fs)
 	}
 
-	// Verify Metadata["files"] is populated on compose targets.
 	out := `{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-2025-2","PkgName":"openssl","FixedVersion":"2.0","Severity":"HIGH"}]}]}`
 	imgFs, err := parseTrivy([]byte(out), target{
 		image:   "nginx:1.25",

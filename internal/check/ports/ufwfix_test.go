@@ -30,9 +30,6 @@ To                         Action      From
 22/tcp (v6)                ALLOW IN    Anywhere (v6)
 `
 
-// The loop for the ufw fix: the checker flags Postgres with ufw running and
-// letting it through, the fix prepends a deny, and the checker (reading ufw
-// the way ufw applies its rules) no longer reports the port reachable.
 func TestTheUFWDenyClosesTheDatastoreFinding(t *testing.T) {
 	fs, err := hermetic().Check(context.Background(), withUFW(ufwAllowSSH))
 	if err != nil {
@@ -49,8 +46,7 @@ func TestTheUFWDenyClosesTheDatastoreFinding(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatal(ok, err)
 	}
-	// The allow comes out first: ufw skips a deny that matches an existing
-	// allow as a duplicate, exit 0, and the port stays open.
+	// ufw skips a deny that matches an existing allow as a duplicate and exits 0.
 	want := [][]string{{"ufw", "delete", "allow", "5432/tcp"}, {"ufw", "prepend", "deny", "5432/tcp"}}
 	if got := fx.Actions[0].Commands; len(got) != 2 || !slices.Equal(got[0], want[0]) || !slices.Equal(got[1], want[1]) {
 		t.Errorf("runs %v, want %v", got, want)

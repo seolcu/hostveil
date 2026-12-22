@@ -10,22 +10,18 @@ import (
 type ConfigFormat int
 
 const (
-	// FormatJSON5 is JSON plus comments and trailing commas. OpenClaw's
-	// config is documented as JSON5 and users comment it freely, so a strict
-	// JSON decode is only the first attempt, never the last word.
+	// FormatJSON5 is JSON plus comments and trailing commas.
 	FormatJSON5 ConfigFormat = iota
 	// FormatYAML is plain YAML.
 	FormatYAML
 )
 
-// ModeRule declares the strictest acceptable permission for one path inside a
-// runtime's state directory, relative to the owning user's home. A path is
-// flagged when perm &^ Max != 0: the same test fileperms.Rule uses.
+// ModeRule declares the strictest acceptable permission for one path, relative to
+// the owning user's home. A path is flagged when perm &^ Max != 0.
 //
-// Secret marks a path that holds raw credentials. It changes which finding is
-// emitted (agent.secret-exposed in place of agent.config-perms) and, for
-// files, requires that the contents look like credentials before the
-// finding fires.
+// Secret marks a path that holds raw credentials: the finding is
+// agent.secret-exposed, and a file fires only if its contents look like
+// credentials.
 type ModeRule struct {
 	Rel    string
 	Max    os.FileMode
@@ -33,33 +29,16 @@ type ModeRule struct {
 	Secret bool
 }
 
-// DangerRule is one config key whose value names a known-dangerous posture.
-// Bad is compared against the value rendered as a string, so one table covers
-// both string enums ("full") and booleans ("true").
+// DangerRule is one config key whose value names a known-dangerous setting. Rules
+// sharing an ID are reported as one finding. Bad is compared with the value
+// rendered as a string.
 //
-// Several rules may share an ID: two different keys can describe the same
-// weakening, and the operator should see one finding.
+// Good lists the safe values, most preferred first. Empty means the right value
+// is unknown and the finding is Manual. Two entries mean the operator has to
+// choose, so the finding is Review.
 //
-// Good names the safe values this key may be set to, most-preferred first,
-// and it is what makes the finding fixable. An empty Good is an intended
-// statement: it means Hostveil knows the value is
-// dangerous and does not know which value is right, so the finding stays
-// Manual. agents.defaults.sandbox.mode used to be the case, until OpenClaw's
-// sandbox reference documented the values: "non-main" sandboxes every session
-// but the operator's own, "all" sandboxes every one.
-//
-// A second entry in Good is what makes a finding Review instead of Auto: two
-// safe values that do not dominate each other are a choice for the operator,
-// not a sequence. tools.exec.security is deny or ask, and which one is right
-// depends on whether the agent is expected to run commands at all.
-//
-// Unset is the value the runtime behaves as if the key held when it is absent:
-// from the config, or because there is no config file at all. Leave it empty
-// when absence is safe or undocumented; that is every OpenClaw key, whose
-// defaults fail closed. It exists for the runtime whose default is the
-// dangerous value: Goose runs with GOOSE_MODE=auto unless told otherwise, so
-// the host that never wrote the key is exactly the host the rule is about,
-// and a rule that fired only on an explicit "auto" would pass it as clean.
+// Unset is the value the runtime assumes when the key or the whole config is
+// absent. Leave it empty when absence is safe or undocumented.
 type DangerRule struct {
 	ID       string
 	Key      string
@@ -72,18 +51,14 @@ type DangerRule struct {
 	HowToFix string
 }
 
-// GatewayDesc describes a runtime's network surface, so the checker can judge
-// the configured intent and cross-check it against what the host is
-// listening on.
+// GatewayDesc describes a runtime's network surface.
 type GatewayDesc struct {
 	DefaultPort int    // used when PortKey is absent or unset
 	PortKey     string // "" when the port is not configurable
 	BindKey     string
 
-	// BindDefault is the documented bind when BindKey is absent. Leave it
-	// empty when the default is unknown: an empty resolved bind
-	// means "we cannot tell from config", and the checker falls back to the
-	// observed listener.
+	// BindDefault is the documented bind when BindKey is absent, or empty when
+	// the default is unknown.
 	BindDefault string
 
 	// LoopbackOnly are bind values that mean "not reachable from the network".
@@ -91,26 +66,19 @@ type GatewayDesc struct {
 
 	AuthKey string
 	// AuthDisabled are auth values that mean "no authentication". Include ""
-	// only when an unset key really does mean open; a runtime that fails
-	// closed when unset must not list it.
+	// only when an unset key means open.
 	AuthDisabled []string
 
-	// ProcNames are the program names ss may report for this gateway, used to
-	// attribute an observed listener with more confidence than the port alone.
+	// ProcNames are the program names ss may report for this gateway.
 	ProcNames []string
 
-	// ListenerOnly is for a gateway whose bind is not in any file Hostveil
-	// reads: Goose's web UI takes it from a command-line flag. With no
-	// config to judge, the observed listener is the whole answer, so it must
-	// be attributed by process name: port 3000 is
-	// Grafana's as often as anybody's. That is only sound because every name
-	// in ProcNames is the runtime's own binary; see
-	// matchListener for why node and python3 could never be used this way.
+	// ListenerOnly is for a gateway whose bind is a command-line flag, so only
+	// the observed listener shows it. It is attributed by process name, so every
+	// name in ProcNames must be the runtime's own binary (see matchListener).
 	ListenerOnly bool
 }
 
-// Runtime describes one self-hosted AI agent runtime entirely as data.
-// Adding a third runtime should be an entry in defaultRuntimes.
+// Runtime describes one self-hosted AI agent runtime as data.
 type Runtime struct {
 	Name    string // short lowercase name, used in Service; never in a finding ID
 	Display string
@@ -126,8 +94,7 @@ type Runtime struct {
 	EnvFile string
 
 	// EnvOverrides maps a dotted config key to the environment variable that
-	// overrides it. Some settings (Hermes' dashboard bind) live only in the
-	// env file, never in the config.
+	// overrides it.
 	EnvOverrides map[string]string
 
 	Modes   []ModeRule
@@ -135,28 +102,9 @@ type Runtime struct {
 	Danger  []DangerRule
 }
 
-// defaultRuntimes is the shipped registry. Every path, key, and default here
-// mirrors upstream documentation; keep it that way, and prefer a small set of
-// stable high-signal keys over a full port of each project's own hardening
-// matrix. OpenClaw ships `openclaw security audit`, which covers its config
-// exhaustively; Hostveil's job is the host-observable half (what is
-// listening, what is readable) scored beside the other domains.
-func defaultRuntimes() []Runtime {
-	return runtimes()
-}
-
-// DefaultRuntimes is defaultRuntimes, exported for one caller outside this
-// package: internal/docs holds the fixtures that seed a measured host against
-// the paths named here.
-//
-// It is exported for the same reason platform.DockerProbeArgv is. A fixture
-// that writes ~/.config/openclaw/config.json instead of ~/.openclaw/openclaw.json
-// does not fail: the domain reports "no agent runtime found", which is a clean
-// result, on a host seeded to run two. Nothing catches that except a test that
-// can read this table, and a test in this package cannot see the scripts.
-func DefaultRuntimes() []Runtime { return runtimes() }
-
-func runtimes() []Runtime {
+// DefaultRuntimes is the shipped registry. Every path, key and default mirrors
+// upstream documentation. Tests in internal/docs and internal/fix read it.
+func DefaultRuntimes() []Runtime {
 	return []Runtime{
 		{
 			Name:    "openclaw",
@@ -174,17 +122,14 @@ func runtimes() []Runtime {
 				PortKey:     "gateway.port",
 				BindKey:     "gateway.bind",
 				BindDefault: "loopback",
-				// "auto" and "tailnet" are not loopback, but neither is
-				// reachable from an untrusted network; they are
-				// treated as exposed so the auth check still applies.
+				// "auto" and "tailnet" are treated as exposed so the auth check
+				// still applies.
 				LoopbackOnly: []string{"loopback"},
 				AuthKey:      "gateway.auth.mode",
-				// Unset is absent: OpenClaw fails closed when
-				// gateway.auth.mode is unset, so an absent key is not "open".
+				// OpenClaw fails closed when gateway.auth.mode is unset.
 				AuthDisabled: []string{"none"},
-				// The gateway's process is "openclaw-gateway", which the kernel
-				// truncates to fifteen characters in what ss reports; observed
-				// on a real gateway by scripts/e2e/individual.sh.
+				// ss reports at most fifteen characters, so
+				// "openclaw-gateway" is truncated.
 				ProcNames: []string{"openclaw", "openclaw-gatewa", "node"},
 			},
 			Danger: []DangerRule{
@@ -214,11 +159,9 @@ func runtimes() []Runtime {
 				},
 				{
 					ID: "agent.sandbox-off", Key: "agents.defaults.sandbox.mode", Bad: []string{"off"},
-					// docs.openclaw.ai/gateway/config-agents/sandbox: off,
-					// non-main, all. non-main first because it keeps the
-					// operator's own direct session on the host and sandboxes
-					// every group and channel session, which is where
-					// untrusted input arrives.
+					// docs.openclaw.ai/gateway/config-agents/sandbox: non-main
+					// leaves the operator's own session on the host and
+					// sandboxes group and channel sessions.
 					Good:     []any{"non-main", "all"},
 					Sev:      model.SeverityHigh,
 					Title:    "Agent tools run unsandboxed on the host",
@@ -269,14 +212,12 @@ func runtimes() []Runtime {
 			Gateway: GatewayDesc{
 				DefaultPort: 9119,
 				BindKey:     "dashboard.host",
-				// Left empty: the dashboard binds 0.0.0.0 in the
-				// container image but the native default is not documented,
-				// so an unset key means "ask ss", not "assume exposed".
+				// The dashboard binds 0.0.0.0 in the container image, and the
+				// native default is not documented.
 				BindDefault:  "",
 				LoopbackOnly: []string{"127.0.0.1", "localhost", "::1"},
 				AuthKey:      "dashboard.auth.username",
-				// Hermes' auth gate is mandatory on a non-loopback bind, so an
-				// unset username on an exposed dashboard is the open case.
+				// An unset username on a non-loopback bind means open.
 				AuthDisabled: []string{""},
 				ProcNames:    []string{"hermes", "uvicorn", "python", "python3"},
 			},
@@ -284,32 +225,26 @@ func runtimes() []Runtime {
 		{
 			Name:    "goose",
 			Display: "Goose",
-			// `goose configure` creates this directory; the desktop app and
-			// the CLI share it.
+			// Created by `goose configure` and shared with the desktop app.
 			Markers: []string{".config/goose"},
 			Config:  ".config/goose/config.yaml",
 			Format:  FormatYAML,
 			Modes: []ModeRule{
-				// The keyring fallback, and it is the case on a server:
-				// with no desktop keyring service (or GOOSE_DISABLE_KEYRING
-				// set) Goose writes API keys here in plain text, and sets
-				// the file to 0600 itself, so anything looser was loosened
-				// after the fact.
+				// The keyring fallback: without a desktop keyring service Goose
+				// writes API keys here in plain text, with mode 0600.
 				{Rel: ".config/goose/secrets.yaml", Max: 0o600, Secret: true},
 			},
 			Gateway: GatewayDesc{
-				// `goose web` takes --host and --port on its command line
-				// (defaults 127.0.0.1 and 3000), and nothing about them is
-				// written to config.yaml. goosed is the server the desktop
-				// app starts; it binds loopback unless someone changed it.
+				// `goose web` takes --host and --port on its command line and
+				// writes neither to config.yaml. goosed is the desktop app's
+				// server.
 				ProcNames:    []string{"goose", "goosed"},
 				ListenerOnly: true,
 			},
 			Danger: []DangerRule{
 				{
 					ID: "agent.exec-unrestricted", Key: "GOOSE_MODE", Bad: []string{"auto"},
-					// The documented default. A host where no one chose a
-					// mode is running the one that approves everything.
+					// The documented default.
 					Unset: "auto",
 					Good:  []any{"approve", "smart_approve"},
 					Sev:   model.SeverityHigh,

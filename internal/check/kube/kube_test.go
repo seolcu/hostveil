@@ -19,8 +19,8 @@ type file struct {
 	mode os.FileMode
 }
 
-// host lays out a fake root. Every file is written with its mode applied
-// after creation, so the umask cannot silently tighten a fixture.
+// host lays out a fake root. The mode is applied after creation because of the
+// umask.
 func host(t *testing.T, files map[string]file) string {
 	t.Helper()
 	root := t.TempDir()
@@ -39,8 +39,8 @@ func host(t *testing.T, files map[string]file) string {
 	return root
 }
 
-// A stock single-node k3s server: 0600 kubeconfig and tokens, no config, and
-// the unit the install script writes.
+// stock is a single-node k3s server as installed: 0600 kubeconfig and tokens, no
+// config.
 func stock() map[string]file {
 	return map[string]file{
 		"etc/rancher/k3s/k3s.yaml":              {"apiVersion: v1\n", 0o600},
@@ -99,8 +99,6 @@ func TestOnlyAKubernetesHostIsAvailable(t *testing.T) {
 	}
 }
 
-// --- kubeconfig ---
-
 func TestWorldReadableKubeconfig(t *testing.T) {
 	root := host(t, with(stock(), map[string]file{
 		"etc/rancher/k3s/k3s.yaml":           {"apiVersion: v1\n", 0o644},
@@ -118,7 +116,6 @@ func TestWorldReadableKubeconfig(t *testing.T) {
 	}
 }
 
-// The command line wins over the environment file and every config file.
 func TestCommandLineModeWins(t *testing.T) {
 	root := host(t, with(stock(), map[string]file{
 		"etc/rancher/k3s/k3s.yaml":    {"apiVersion: v1\n", 0o644},
@@ -130,15 +127,12 @@ func TestCommandLineModeWins(t *testing.T) {
 	}
 }
 
-// A group bit is write-kubeconfig-group doing its job, the docker-group trade.
 func TestGroupReadableKubeconfigIsAChoice(t *testing.T) {
 	root := host(t, with(stock(), map[string]file{"etc/rancher/k3s/k3s.yaml": {"apiVersion: v1\n", 0o640}}))
 	if f := has(scan(t, root, unit("server").Env()), "kube.kubeconfig-readable"); f != nil {
 		t.Errorf("flagged a group-readable kubeconfig: %v", f.Evidence)
 	}
 }
-
-// --- tokens ---
 
 func TestWorldReadableToken(t *testing.T) {
 	root := host(t, with(stock(), map[string]file{"var/lib/rancher/k3s/server/node-token": {"K10abc::server:def\n", 0o644}}))
@@ -148,7 +142,6 @@ func TestWorldReadableToken(t *testing.T) {
 	}
 }
 
-// An agent holds no server token, and its API server is not its own.
 func TestAnAgentIsNotJudgedAsAServer(t *testing.T) {
 	root := host(t, map[string]file{"etc/rancher/k3s/config.yaml": {"kube-apiserver-arg: [anonymous-auth=true]\n", 0o600}})
 	fs := scan(t, root, unit("agent --server https://10.0.0.1:6443").Env())
@@ -156,8 +149,6 @@ func TestAnAgentIsNotJudgedAsAServer(t *testing.T) {
 		t.Errorf("judged an agent as a server: %v", fs)
 	}
 }
-
-// --- anonymous auth ---
 
 func TestAnonymousAuthLayers(t *testing.T) {
 	for name, tc := range map[string]struct {
@@ -172,8 +163,7 @@ func TestAnonymousAuthLayers(t *testing.T) {
 			"etc/rancher/k3s/config.yaml.d/50-fix.yaml": {"kube-apiserver-arg: [audit-log-maxage=30]\n", 0o600},
 		}, "server", false},
 		"drop-in appends": {map[string]file{
-			// With `+`, the base file's value survives the drop-in; without
-			// it, the drop-in would have replaced it.
+			// With `+`, the drop-in appends to the base file's value.
 			"etc/rancher/k3s/config.yaml":               {"secrets-encryption: true\nkube-apiserver-arg: [anonymous-auth=true]\n", 0o600},
 			"etc/rancher/k3s/config.yaml.d/50-dbg.yaml": {"kube-apiserver-arg+: [audit-log-maxage=30]\n", 0o600},
 		}, "server", true},
@@ -198,8 +188,6 @@ func TestAnonymousAuthLayers(t *testing.T) {
 	}
 }
 
-// --- secrets encryption ---
-
 func TestSecretsEncryption(t *testing.T) {
 	noConfig := with(stock(), map[string]file{"etc/rancher/k3s/config.yaml": {"# empty\n", 0o600}})
 	if has(scan(t, host(t, noConfig), unit("server").Env()), "kube.secrets-unencrypted") == nil {
@@ -213,14 +201,10 @@ func TestSecretsEncryption(t *testing.T) {
 	}
 }
 
-// --- how k3s is started ---
-
 func TestTheCommandLineComesFromOpenRCWithoutSystemd(t *testing.T) {
-	// Verbatim what `K3S_KUBECONFIG_MODE=644 sh install.sh server
-	// --kube-apiserver-arg=anonymous-auth=true --node-label "a=b c"` writes
-	// on Alpine: one quoted argument per line, backslash-continued, and a
-	// redirect at the end. The first version of this read one line and saw
-	// a bare `server`.
+	// What `K3S_KUBECONFIG_MODE=644 sh install.sh server
+	// --kube-apiserver-arg=anonymous-auth=true --node-label "a=b c"` writes on
+	// Alpine.
 	script := "#!/sbin/openrc-run\n\ndepend() {\n    after network-online\n}\n\n" +
 		"name=k3s\ncommand=\"/usr/local/bin/k3s\"\ncommand_args=\"server \\\n" +
 		"\t'--kube-apiserver-arg=anonymous-auth=true' \\\n" +
@@ -249,11 +233,9 @@ func TestShellWordsKeepsAQuotedSpace(t *testing.T) {
 	}
 }
 
-// systemctl show exits 0 for a unit that does not exist. That is not a
-// command line with no flags on it.
+// systemctl show exits 0 for a unit that does not exist.
 func TestAnUnreadCommandLineIsAGap(t *testing.T) {
-	// No encryption in any file: only an unread command line could
-	// still be turning it on.
+	// No file turns encryption on, so only the unread command line could.
 	root := host(t, with(stock(), map[string]file{"etc/rancher/k3s/config.yaml": {"# empty\n", 0o600}}))
 	for name, r := range map[string]*checktest.Runner{
 		"unit not found": checktest.New().Script("LoadState=not-found\nExecStart=\n", "systemctl", "show", "k3s.service", "--property=LoadState,ExecStart", "--no-pager"),
@@ -272,8 +254,6 @@ func TestAnUnreadCommandLineIsAGap(t *testing.T) {
 	}
 }
 
-// --- k0s ---
-
 func TestK0s(t *testing.T) {
 	root := host(t, map[string]file{
 		"var/lib/k0s/pki/admin.conf": {"apiVersion: v1\n", 0o644},
@@ -290,9 +270,7 @@ func TestK0s(t *testing.T) {
 	}
 }
 
-// k3s's own answer about encryption wins over the configuration. The setting
-// alone does not encrypt an existing cluster, which is the state 3.33.0's fix
-// left behind; reading only the setting called that fixed.
+// The setting alone does not encrypt an existing cluster.
 func TestSecretsEncryptionIsWhatK3sSays(t *testing.T) {
 	status := func(s string) *checktest.Runner {
 		return unit("server").Script("Encryption Status: "+s+"\nCurrent Rotation Stage: start\n", "k3s", "secrets-encrypt", "status")

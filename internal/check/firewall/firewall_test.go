@@ -50,7 +50,6 @@ func TestFirewallFirewalld(t *testing.T) {
 }
 
 func TestFirewallNftablesActive(t *testing.T) {
-	// A real host firewall: an input base chain that drops by default.
 	ruleset := `table inet filter {
 	chain input {
 		type filter hook input priority 0; policy drop;
@@ -63,10 +62,8 @@ func TestFirewallNftablesActive(t *testing.T) {
 	}
 }
 
-// TestFirewallDockerRulesNotCountedAsFirewall is the regression guard for
-// the false-negative found by the demo VM: Docker installs nftables tables
-// for container networking, but they are NOT a host firewall, so a Docker
-// host with no ufw/firewalld must still be flagged.
+// Docker's nftables tables are for container networking and are not a host
+// firewall.
 func TestFirewallDockerRulesNotCountedAsFirewall(t *testing.T) {
 	dockerRuleset := `table ip nat {
 	chain DOCKER { }
@@ -82,14 +79,9 @@ table ip filter {
 	}
 }
 
-// TestFirewallUnreadableIsNotReportedAsAbsent is the regression guard for a
-// false positive: `ufw status` and `nft list ruleset` both need root, and the
-// old code treated every probe error as "not active". A non-root scan of a
-// properly firewalled host therefore accused it of having no firewall at all:
-// a High finding, on the strength of evidence the scan never obtained.
+// `ufw status` needs root, so a failure says nothing about whether a firewall
+// exists.
 func TestFirewallUnreadableIsNotReportedAsAbsent(t *testing.T) {
-	// ufw is installed but refuses to answer (as it does without root): the
-	// fake has no scripted output for it, so Run errors.
 	r := checktest.New().Only("ufw")
 
 	fs, err := New().Check(context.Background(), r.Env())
@@ -106,10 +98,8 @@ func TestFirewallUnreadableIsNotReportedAsAbsent(t *testing.T) {
 	}
 }
 
-// TestFirewalldDetectedWhenStateGoesToStderr guards the false positive where
-// a running firewalld was reported as no firewall at all. Older firewalld
-// prints "running" to stderr, and the runner captures stdout only, so the
-// text match saw an empty string. Exit status is the stable signal.
+// Some firewalld versions print "running" to stderr, which the runner does not
+// capture.
 func TestFirewalldDetectedWhenStateGoesToStderr(t *testing.T) {
 	r := checktest.New().Only("firewall-cmd").Outputs(map[string]string{"firewall-cmd --state": "", "firewall-cmd --get-default-zone": "public\n", "firewall-cmd --zone=public --list-all": "public (active)\n  target: default\n"})
 	if n := countFindings(t, r); n != 0 {
@@ -117,9 +107,6 @@ func TestFirewalldDetectedWhenStateGoesToStderr(t *testing.T) {
 	}
 }
 
-// TestIptablesOnlyHostIsNotFlagged guards the false positive on a host still
-// using iptables-persistent: ufw, firewalld and nft are all absent, but INPUT
-// defaults to DROP, so the host is firewalled and must not be accused.
 func TestIptablesOnlyHostIsNotFlagged(t *testing.T) {
 	r := checktest.New().Only("iptables").Outputs(map[string]string{
 		"iptables -S INPUT": "-P INPUT DROP\n-A INPUT -i lo -j ACCEPT\n-A INPUT -p tcp --dport 22 -j ACCEPT\n",
@@ -129,8 +116,6 @@ func TestIptablesOnlyHostIsNotFlagged(t *testing.T) {
 	}
 }
 
-// An ACCEPT policy is the opposite: allow rules say nothing about traffic
-// that matches none of them, so the host is still open.
 func TestIptablesAcceptPolicyIsStillFlagged(t *testing.T) {
 	r := checktest.New().Only("iptables").Outputs(map[string]string{
 		"iptables -S INPUT": "-P INPUT ACCEPT\n-A INPUT -p tcp --dport 22 -j ACCEPT\n",
@@ -140,8 +125,6 @@ func TestIptablesAcceptPolicyIsStillFlagged(t *testing.T) {
 	}
 }
 
-// "Cannot tell" and "definitely absent" must stay distinct: a host with no
-// firewall tooling at all is still a confident Inactive.
 func TestFirewallProbeStatuses(t *testing.T) {
 	cases := []struct {
 		name string
@@ -166,17 +149,13 @@ func TestFirewallProbeStatuses(t *testing.T) {
 	}
 }
 
-// Two blind spots are two reasons. Keeping only the first is the failure the
-// two container checkers were fixed for.
 func TestBothFirewallGapsAreReported(t *testing.T) {
 	r := checktest.New().Only("ufw", "docker", "iptables").Docker("27.0.0").Outputs(map[string]string{
 		"ufw status": "Status: active\n",
-		// Active, but the default policy line is missing; gap one.
-		"ufw status verbose": "Status: active\n",
-		// A container publishing to the world, so the bypass check runs...
+		// The default policy line is missing: gap one.
+		"ufw status verbose":                        "Status: active\n",
 		"docker ps --format {{.Names}}\t{{.Ports}}": "db\t0.0.0.0:5432->5432/tcp\n",
-		// ...and `iptables -S DOCKER-USER` is unscripted, so it cannot be
-		// read; gap two, on a host where gap one already happened.
+		// `iptables -S DOCKER-USER` is unscripted: gap two.
 	})
 	_, err := New().Check(context.Background(), platform.Env{Runner: r})
 
@@ -192,11 +171,8 @@ func TestBothFirewallGapsAreReported(t *testing.T) {
 	}
 }
 
-// sshd serving on two ports at once is how an operator changes the SSH port
-// without locking themselves out: the old and the new both open until the new
-// one is proven, then the old is dropped. The evidence has to carry both, or
-// the fix allows one and `ufw --force enable` severs the other with no
-// checkpoint to undo it.
+// An operator changing the SSH port runs two at once. The fix has to allow both,
+// or it cuts off one of them.
 func TestTheFindingNamesEveryPortSSHDIsListeningOn(t *testing.T) {
 	ss := `LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=1,fd=3))
 LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=4))
@@ -211,24 +187,14 @@ LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("nginx",pid=9,fd=6))
 	if len(fs) == 0 {
 		t.Fatal("a host with no firewall reported nothing")
 	}
-	// Sorted and deduplicated: the same port on IPv4 and IPv6 is one port,
-	// and the order must not churn between scans over one host state.
+	// The same port on IPv4 and IPv6 is one port.
 	if got, want := fs[0].Evidence["ssh_port"], "22,2222"; got != want {
 		t.Errorf("ssh_port = %q, want %q", got, want)
 	}
 }
 
-// A container has no host firewall and never will.
-//
-// probe knows ufw, firewall-cmd, nft and iptables. None of them is installed
-// in a container, so none fails, `unreadable` stays false, and StatusInactive
-// becomes "No active host firewall" at the top severity, on a machine where
-// there is nothing to install and nothing to enable, because the packet filter
-// that decides whether its ports answer belongs to the host and cannot be seen
-// from inside.
-//
-// Verified against bare Fedora and Alpine images before this gate existed:
-// both scored the firewall axis 50/100 on that fabricated High.
+// None of the probed tools exists in a container, so without this gate every
+// container would get a HIGH firewall.inactive finding.
 func TestAContainerIsSkippedRatherThanAccused(t *testing.T) {
 	c := New()
 	c.InContainer = func() (bool, string) { return true, "this is a container (/.dockerenv)" }
@@ -246,8 +212,6 @@ func TestAContainerIsSkippedRatherThanAccused(t *testing.T) {
 	}
 }
 
-// And an ordinary host is still audited, which is why the gate is
-// a gate. A machine that *runs* containers is not a container.
 func TestAHostIsStillAudited(t *testing.T) {
 	c := New()
 	c.InContainer = func() (bool, string) { return false, "" }
@@ -257,9 +221,7 @@ func TestAHostIsStillAudited(t *testing.T) {
 	}
 }
 
-// Proxmox VE filters through its own chains under an INPUT policy of ACCEPT,
-// so without asking pve-firewall the iptables probe reads a firewalled
-// hypervisor as unprotected.
+// Proxmox VE filters through its own chains under an INPUT policy of ACCEPT.
 func TestProxmoxFirewall(t *testing.T) {
 	dir := t.TempDir()
 	old := pveClusterFirewall

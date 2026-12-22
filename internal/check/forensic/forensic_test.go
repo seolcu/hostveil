@@ -14,9 +14,8 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// host is a fake root filesystem plus a scripted runner. Every command the
-// checker runs is scripted to its healthy answer, so each test changes only
-// the one thing it is about.
+// host is a fake root filesystem plus a scripted runner. newHost scripts every
+// command to its healthy answer.
 type host struct {
 	t    *testing.T
 	root string

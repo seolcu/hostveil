@@ -15,10 +15,7 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// noFirewall builds a runner for a host with no firewall tooling at all, so
-// firewall.Probe returns a confident Inactive. It
-// reads the tool list from the firewall package so adding a probe there can
-// never silently change what these tests assert.
+// noFirewall is a host with no firewall tooling at all.
 func noFirewall(ss string) *checktest.Runner {
 	return checktest.New().Without(firewall.ProbedTools...).Listeners(ss)
 }
@@ -60,7 +57,6 @@ LISTEN 0 128 [::]:6379 [::]:* users:(("redis-server",pid=999,fd=7))`
 	if f.Evidence["port"] != "6379" || f.Evidence["process"] != "redis-server" {
 		t.Errorf("evidence = %v", f.Evidence)
 	}
-	// v4 + v6 rows for the same port must yield exactly one finding.
 	count := 0
 	for _, x := range fs {
 		if x.ID == "ports.exposed-datastore" {
@@ -140,7 +136,6 @@ func TestGenericExposedOnlyWithoutFirewall(t *testing.T) {
 	ss := `LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))
 LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("myapp",pid=7,fd=3))`
 
-	// No firewall active -> the generic exposure finding appears (SSH excluded).
 	noFW := noFirewall(ss)
 	fs, err := hermetic().Check(context.Background(), platform.Env{Runner: noFW})
 	if err != nil {
@@ -160,7 +155,6 @@ LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("myapp",pid=7,fd=3))`
 		t.Errorf("expected port 8080 listed, got %q", f.Evidence["ports"])
 	}
 
-	// Active ufw firewall -> no generic finding (firewall is the backstop).
 	withFW := checktest.New().Listeners(ss).Outputs(map[string]string{"ufw status": "Status: active\n"})
 	fs2, err := hermetic().Check(context.Background(), platform.Env{Runner: withFW})
 	if err != nil {
@@ -172,8 +166,7 @@ LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("myapp",pid=7,fd=3))`
 }
 
 func TestZoneScopedLoopbackIgnored(t *testing.T) {
-	// A zone-scoped IPv6 loopback ([::1%lo]) is host-only and must not be
-	// reported as network-exposed.
+	// [::1%lo] is host-only.
 	ss := `LISTEN 0 128 [::1%lo]:6379 [::]:* users:(("redis-server",pid=9,fd=6))`
 	fs, err := hermetic().Check(context.Background(), platform.Env{Runner: noFirewall(ss)})
 	if err != nil {
@@ -185,21 +178,16 @@ func TestZoneScopedLoopbackIgnored(t *testing.T) {
 }
 
 func TestHeaderRowSkipped(t *testing.T) {
-	// `ss` without -H prints a header row; it must be ignored.
+	// `ss` without -H prints a header row.
 	ss := `State  Recv-Q Send-Q Local Address:Port Peer Address:Port Process
 LISTEN 0      511    0.0.0.0:6379       0.0.0.0:*         users:(("redis-server",pid=1,fd=6))`
 	fs, err := hermetic().Check(context.Background(), platform.Env{Runner: checktest.New().Listeners(ss)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !findByIDok(fs, "ports.exposed-datastore") {
+	if _, ok := findByID(fs, "ports.exposed-datastore"); !ok {
 		t.Errorf("expected the redis listener parsed past the header, got %v", fs)
 	}
-}
-
-func findByIDok(fs []model.Finding, id string) bool {
-	_, ok := findByID(fs, id)
-	return ok
 }
 
 func TestMalformedLinesSkipped(t *testing.T) {
@@ -213,15 +201,12 @@ func TestMalformedLinesSkipped(t *testing.T) {
 	}
 }
 
-// The generic-exposure finding hinges on whether a firewall is shielding
-// those ports. When that cannot be determined (its probes need root), neither
-// answer is safe: flagging invents noise on a firewalled host, staying silent
-// hides real exposure. The domain must say it could not tell instead of
-// silently picking one.
+// Flagging would be noise on a firewalled host, and silence would hide an
+// exposure, so the domain has to say it could not tell.
 func TestGenericExposureWhenFirewallStateUnreadable(t *testing.T) {
 	ss := `LISTEN 0 128 0.0.0.0:8080 0.0.0.0:*
 LISTEN 0 128 0.0.0.0:22 0.0.0.0:*`
-	// ufw is installed but will not answer; the fake has no scripted output.
+	// ufw is installed but unscripted, so it does not answer.
 	r := checktest.New().Without("firewall-cmd", "nft").Listeners(ss)
 
 	fs, err := hermetic().Check(context.Background(), platform.Env{Runner: r})
@@ -235,14 +220,13 @@ LISTEN 0 128 0.0.0.0:22 0.0.0.0:*`
 	}
 }
 
-// hermetic is the checker with no Redis config path, so a test's findings
-// depend on the scripted runner alone and not on whether the machine running
-// it has /etc/redis/redis.conf.
+// hermetic has no Redis or cloudflared paths, so the test machine's own files do
+// not affect the findings.
 func hermetic() *Checker { return &Checker{} }
 
 func TestRedisConfigParsingAndPartialFirewallOrder(t *testing.T) {
-	// Multiple addresses on bind where one is non-loopback must still flag redis-bind,
-	// while omitting protected-mode uses Redis's default (yes) and must not flag.
+	// One non-loopback bind address is enough to flag, and an omitted
+	// protected-mode is yes.
 	fs := redisFindings([]byte("bind 127.0.0.1 192.168.1.5\nrename-command CONFIG \"\"\n"), "/etc/redis/redis.conf")
 	ids := map[string]bool{}
 	for _, f := range fs {
@@ -255,7 +239,7 @@ func TestRedisConfigParsingAndPartialFirewallOrder(t *testing.T) {
 		t.Error("omitted protected-mode defaults to yes and must not flag")
 	}
 
-	// Last bind wins, and IPv6 loopback (-::1) is loopback.
+	// The last bind wins, and -::1 is loopback.
 	fs2 := redisFindings([]byte("bind 0.0.0.0\nbind 127.0.0.1 -::1\nprotected-mode no\nrename-command CONFIG \"\"\n"), "/etc/redis/redis.conf")
 	ids2 := map[string]bool{}
 	for _, f := range fs2 {
@@ -268,7 +252,7 @@ func TestRedisConfigParsingAndPartialFirewallOrder(t *testing.T) {
 		t.Error("explicit protected-mode no must flag")
 	}
 
-	// redisFindings runs even when firewall status is unknown (PartialError).
+	// The Redis config is read even when the firewall state is unknown.
 	dir := t.TempDir()
 	redisConf := filepath.Join(dir, "redis.conf")
 	if err := os.WriteFile(redisConf, []byte("bind 0.0.0.0\n"), 0o600); err != nil {

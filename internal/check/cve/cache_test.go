@@ -14,11 +14,9 @@ import (
 const dbV1 = `{"Version":"0.76.2","VulnerabilityDB":{"Version":2,"UpdatedAt":"2026-11-24T13:06:50Z"}}`
 const dbV2 = `{"Version":"0.76.2","VulnerabilityDB":{"Version":2,"UpdatedAt":"2026-11-25T13:06:50Z"}}`
 
-// cachedProject is composeProject with the two inputs the cache keys on.
 func cachedProject(t *testing.T) *scriptRunner {
 	t.Helper()
-	// The test machine's own package database would otherwise key a host
-	// entry; these tests are about images.
+	// These tests are about images, so the host scan is not cached.
 	saved := hostPackageDBs
 	hostPackageDBs = nil
 	t.Cleanup(func() { hostPackageDBs = saved })
@@ -50,8 +48,6 @@ func checkCached(t *testing.T, dir string, r *scriptRunner) int {
 	return len(fs)
 }
 
-// An unchanged image against an unchanged database gives the same report, so
-// the second scan reads it back and starts no Trivy process for it.
 func TestCacheReusesTheReportOfAnUnchangedImage(t *testing.T) {
 	dir := t.TempDir()
 	r := cachedProject(t)
@@ -68,8 +64,6 @@ func TestCacheReusesTheReportOfAnUnchangedImage(t *testing.T) {
 	}
 }
 
-// A refreshed database can report new vulnerabilities in an old image, so it
-// invalidates every entry.
 func TestCacheMissesWhenTheDatabaseChanges(t *testing.T) {
 	dir := t.TempDir()
 	r := cachedProject(t)
@@ -81,7 +75,6 @@ func TestCacheMissesWhenTheDatabaseChanges(t *testing.T) {
 	}
 }
 
-// A re-pulled tag is a different image.
 func TestCacheMissesWhenTheImageChanges(t *testing.T) {
 	dir := t.TempDir()
 	r := cachedProject(t)
@@ -93,8 +86,7 @@ func TestCacheMissesWhenTheImageChanges(t *testing.T) {
 	}
 }
 
-// Without a database identity nothing can say whether a report is current,
-// so nothing is stored or read.
+// Without a database identity a report cannot be known to be current.
 func TestCacheIsOffWithoutADatabaseIdentity(t *testing.T) {
 	dir := t.TempDir()
 	r := cachedProject(t)
@@ -109,8 +101,6 @@ func TestCacheIsOffWithoutADatabaseIdentity(t *testing.T) {
 	}
 }
 
-// An image docker does not hold would be fetched from a registry, where the
-// tag can move, so its report is not stored.
 func TestCacheSkipsAnImageDockerDoesNotHold(t *testing.T) {
 	dir := t.TempDir()
 	r := cachedProject(t)
@@ -122,7 +112,6 @@ func TestCacheSkipsAnImageDockerDoesNotHold(t *testing.T) {
 	}
 }
 
-// A failed scan is never stored, so it is never replayed as a result.
 func TestCacheDoesNotStoreAFailedScan(t *testing.T) {
 	dir := t.TempDir()
 	r := cachedProject(t)
@@ -136,7 +125,6 @@ func TestCacheDoesNotStoreAFailedScan(t *testing.T) {
 	}
 }
 
-// A truncated or edited entry is a miss, and the scan replaces it.
 func TestCacheTreatsACorruptEntryAsAMiss(t *testing.T) {
 	dir := t.TempDir()
 	r := cachedProject(t)
@@ -155,7 +143,6 @@ func TestCacheTreatsACorruptEntryAsAMiss(t *testing.T) {
 	}
 }
 
-// The host is keyed by its package database, so an upgrade invalidates it.
 func TestCacheKeysTheHostOnItsPackageDatabase(t *testing.T) {
 	dir := t.TempDir()
 	status := filepath.Join(t.TempDir(), "status")

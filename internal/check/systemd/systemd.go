@@ -1,34 +1,10 @@
-// Package systemd audits the sandboxing of the services an operator
-// installed themselves.
+// Package systemd audits the sandboxing of the services an operator installed.
+// `systemctl show` reports each property after the unit file, its drop-ins and the
+// defaults are merged, so the values are the ones the service runs with.
 //
-// A self-hosted server is a pile of long-running programs, and roughly half
-// of them are not in containers. The compose domain covers the half that
-// are: it reads what each service declares and says so when a container runs
-// privileged, as root, or with no-new-privileges off. A service started by a
-// unit file gets exactly the same decisions made about it (whether it can
-// gain privileges, whether it can write outside its own data, whether it can
-// read every user's home) and until this domain existed nothing looked at
-// them at all.
-//
-// systemd already answers all of it. `systemctl show` reports the *effective*
-// value of each property after the unit file, every drop-in, and every
-// default have been merged, so this checker never has to model that
-// precedence, and a value it reports is the value the service will run with.
-//
-// # Which units
-//
-// Only units whose fragment lives under /etc/systemd/system or
-// /usr/local/lib/systemd/system: the ones the operator wrote or installed by
-// hand. That is an intended line.
-//
-// A distribution's own units are hardened by the distribution, on its
-// schedule, and a drop-in that second-guesses them is the operator taking on
-// maintenance of somebody else's service. Also, flagging them
-// would bury the operator's own services under dozens of findings about
-// software they did not choose to run and cannot sensibly change, and a
-// domain that accuses everything is a domain people stop reading. The units this
-// package reports on are the ones whose author is the person reading the
-// report.
+// Only units under /etc/systemd/system and /usr/local/lib/systemd/system are
+// audited. A distribution maintains the hardening of its own units, and findings
+// about them would bury the operator's services.
 package systemd
 
 import (
@@ -42,19 +18,14 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// operatorUnitDirs are the directories a unit file lives in when a person
-// put it there. /run is absent: units
-// generated at boot are not for anyone to edit and do not survive a reboot.
+// operatorUnitDirs hold unit files a person installed. /run is absent because its
+// units are generated at boot.
 var operatorUnitDirs = []string{
 	"/etc/systemd/system/",
 	"/usr/local/lib/systemd/system/",
 }
 
-// showProperties are the unit properties this domain reads. Asked for in one
-// batched call: a host with thirty operator
-// units would otherwise be thirty round trips through the runner, each
-// bounded by platform.DefaultTimeout, inside a scan that already runs every
-// domain concurrently.
+// showProperties are the unit properties this domain reads, all in one call.
 var showProperties = []string{
 	"Id",
 	"LoadState",
@@ -74,19 +45,16 @@ var showProperties = []string{
 	"RestrictNamespaces",
 	"LockPersonality",
 	"MemoryDenyWriteExecute",
-	// Which drop-ins systemd loaded for this unit, in the order it
-	// applied them. Asked for because the fix writes a drop-in, and a drop-in
-	// competes on filename: see dropInPath.
+	// The fix's drop-in competes with these on file name; see dropInPath.
 	"DropInPaths",
 }
 
 // Checker reports services running with systemd's protections switched off.
 type Checker struct {
-	// UnitFileDirs are read for unit files systemd has not loaded; nil
-	// reads none. See Check.
+	// UnitFileDirs are read for unit files systemd has not loaded; nil reads
+	// none.
 	UnitFileDirs []string
-	// UnitDirs is the set of fragment path prefixes counted as operator
-	// installed; overridable for tests.
+	// UnitDirs are the fragment path prefixes counted as operator installed.
 	UnitDirs []string
 }
 
@@ -96,12 +64,9 @@ func New() *Checker { return &Checker{UnitDirs: operatorUnitDirs, UnitFileDirs: 
 // Source identifies the systemd domain.
 func (*Checker) Source() model.Source { return model.SourceSystemd }
 
-// Available requires systemd to be the service manager and to answer.
-//
-// The manager property is asked for: the binary is installed on hosts that boot something else, and on
-// those it exits non-zero with "System has not been booted with systemd".
-// Treating its presence as an answer would enumerate no units, find nothing,
-// and score this axis a perfect 100 on a host it never looked at.
+// Available requires systemd to be the service manager and to answer. systemctl
+// is also installed on hosts booted with something else, where it lists no units
+// and the domain would score 100.
 func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string) {
 	if env.ServiceManager != platform.SMSystemd {
 		return false, "systemd is not this host's service manager; there are no units to audit"
@@ -125,12 +90,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	}
 	units := parseUnits(string(out))
 
-	// `show '*.service'` matches the units systemd has in memory, and it
-	// unloads one that nothing references and nothing is running: a
-	// hand-written backup service between runs, a unit started by hand
-	// once. Those are operator units too, so the unit files are listed from
-	// the directories and the ones missing above are asked for by name,
-	// which loads them.
+	// `show '*.service'` matches only units in memory, and systemd unloads one
+	// that nothing references or runs. Asking for a unit by name loads it.
 	var partial error
 	if missing := unlisted(c.UnitFileDirs, units); len(missing) > 0 {
 		more, err := env.Runner.Run(ctx, "systemctl", append(append([]string{"show"}, missing...), props)...)
@@ -158,9 +119,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	return findings, partial
 }
 
-// unlisted returns the *.service files in dirs that units does not name.
-// Templates (foo@.service) are skipped: there is no unit to show until an
-// instance exists, and an instance that exists is loaded.
+// unlisted returns the *.service files in dirs that units does not name. Templates
+// (foo@.service) are skipped: only their instances run, and those are loaded.
 func unlisted(dirs []string, units []unit) []string {
 	seen := map[string]bool{}
 	for _, u := range units {
@@ -184,9 +144,7 @@ func unlisted(dirs []string, units []unit) []string {
 	return out
 }
 
-// operatorInstalled reports whether a unit is one the person reading the
-// report installed. A unit systemd could not load has no properties worth
-// judging and no fragment to point at.
+// operatorInstalled reports whether a unit was loaded from one of UnitDirs.
 func (c *Checker) operatorInstalled(u unit) bool {
 	if u.LoadState != "loaded" || u.FragmentPath == "" {
 		return false
@@ -219,23 +177,15 @@ type unit struct {
 	RestrictNamespaces     string
 	LockPersonality        string
 	MemoryDenyWriteExecute string
-	// DropInPaths is the space-separated list systemd reports, which is every
-	// drop-in it loaded for this unit from /etc, /run and /usr/lib alike.
+	// DropInPaths is space-separated and covers /etc, /run and /usr/lib.
 	DropInPaths string
 }
 
-// root reports whether the service runs as root, which is what decides how
-// much the filesystem protections are worth. systemd reports an unset User
-// as the empty string, and that is the common case: a unit that says nothing
-// runs as root.
+// root reports whether the service runs as root, which an unset User means.
 func (u unit) root() bool { return u.User == "" || u.User == "root" }
 
-// parseUnits splits `systemctl show` output into one record per unit.
-//
-// systemd separates records with a blank line and prints Key=Value one per
-// line, in an order of its own choosing, so records are keyed by name, never
-// by position. A value may itself contain "=", so only the first is a
-// separator.
+// parseUnits splits `systemctl show` output into one record per unit. Records are
+// separated by a blank line, and systemd prints the properties in its own order.
 func parseUnits(out string) []unit {
 	var units []unit
 	cur := map[string]string{}

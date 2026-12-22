@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/check"
@@ -17,20 +17,11 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// A host with no firewall front-end at all, which Probe reads as a definite
-// StatusInactive. The tool list comes from the
-// firewall package, so adding a probe there cannot silently turn these
-// fixtures into "unreadable" and change what the tests assert.
-func envNoFirewall(ss string) platform.Env {
-	return checktest.New().Without(firewall.ProbedTools...).Listeners(ss).Env()
+// envListening is a host whose `ss -tlnp` prints ss.
+func envListening(ss string) platform.Env {
+	return checktest.New().Listeners(ss).Env()
 }
 
-func envActiveFirewall(ss string) platform.Env {
-	return checktest.New().Without("firewall-cmd", "nft").Listeners(ss).
-		Outputs(map[string]string{"ufw status": "Status: active"}).Env()
-}
-
-// ssLine renders one `ss -tlnp` row.
 func ssLine(addr string, port int, proc string) string {
 	p := "users:((\"" + proc + "\",pid=1,fd=3))"
 	if proc == "" {
@@ -39,8 +30,7 @@ func ssLine(addr string, port int, proc string) string {
 	return fmt.Sprintf("LISTEN 0 128 %s:%d 0.0.0.0:* %s", addr, port, p)
 }
 
-// host is a synthetic /etc/passwd plus real temp home directories, so the
-// checker exercises genuine absolute paths and real permission bits.
+// host is a synthetic /etc/passwd plus real temp home directories.
 type host struct {
 	t      *testing.T
 	passwd string
@@ -52,7 +42,6 @@ func newHost(t *testing.T, users ...string) *host {
 	root := t.TempDir()
 	h := &host{t: t, passwd: filepath.Join(root, "passwd"), homes: map[string]string{}}
 
-	// A service account and a nobody entry that must both be ignored.
 	lines := []string{
 		"daemon:x:1:1::/usr/sbin:/usr/sbin/nologin",
 		"nobody:x:65534:65534::/nonexistent:/usr/sbin/nologin",
@@ -99,7 +88,7 @@ func (h *host) mkdir(user, rel string, mode os.FileMode) string {
 }
 
 func (h *host) checker() *Checker {
-	return &Checker{PasswdPath: h.passwd, Runtimes: defaultRuntimes()}
+	return &Checker{PasswdPath: h.passwd, Runtimes: DefaultRuntimes()}
 }
 
 func findByID(fs []model.Finding, id string) (model.Finding, bool) {
@@ -121,19 +110,14 @@ func countByID(fs []model.Finding, id string) int {
 	return n
 }
 
-// A loopback-bound, authenticated, correctly-permissioned install. Anything
-// this produces a finding for is noise.
+// cleanOpenClaw is loopback-bound and authenticated, so it must produce no
+// finding.
 const cleanOpenClaw = `{"gateway":{"bind":"loopback","auth":{"mode":"token","token":"a-long-random-token"}}}`
 
-// --- Available -------------------------------------------------------------
-
-// "I could not look" and "there was nothing there" are different facts. They
-// both skip the domain, but collapsing them is how a scan starts reporting a
-// clean result for ground it never covered.
 func TestAvailableDistinguishesUnreadableFromAbsent(t *testing.T) {
 	h := newHost(t, "alice")
 
-	c := &Checker{PasswdPath: filepath.Join(t.TempDir(), "nope"), Runtimes: defaultRuntimes()}
+	c := &Checker{PasswdPath: filepath.Join(t.TempDir(), "nope"), Runtimes: DefaultRuntimes()}
 	ok, reason := c.Available(context.Background(), platform.Env{})
 	if ok {
 		t.Error("expected unavailable when passwd is unreadable")
@@ -154,17 +138,8 @@ func TestAvailableDistinguishesUnreadableFromAbsent(t *testing.T) {
 	}
 }
 
-// There is a third failure mode, and it reads as the second.
-//
-// A home directory that cannot be entered is ground this domain did not
-// cover. Available discarded the unreadable list and reported "no
-// self-hosted agent runtime found", so a non-root scan on a host where
-// another account runs an agent behind a wide-open gateway told the operator
-// there was no agent runtime, and offered no reason to try again with sudo.
-//
-// The home itself stays stat-able throughout: statting a directory needs only
-// search permission on its *parent*, so the check that guards this path
-// succeeds and the marker underneath is what fails.
+// bob's home can be stat'ed, because that needs only search permission on its
+// parent; the marker underneath is what fails. The reason must mention it.
 func TestAvailableSaysSoWhenAHomeCannotBeRead(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read every home, so the permission gap cannot be staged")
@@ -176,7 +151,6 @@ func TestAvailableSaysSoWhenAHomeCannotBeRead(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(h.homes["bob"], 0o755) })
 
-	// The premise: bob's home stats fine, the marker inside it does not.
 	if _, err := os.Stat(h.homes["bob"]); err != nil {
 		t.Fatalf("premise broken; bob's home is not stat-able: %v", err)
 	}
@@ -196,9 +170,6 @@ func TestAvailableSaysSoWhenAHomeCannotBeRead(t *testing.T) {
 	}
 }
 
-// The same blind spot on the other side of the fence: one runtime is visible,
-// so the domain runs, and the account it could not look at has to show up as
-// a coverage gap.
 func TestAnUnreadableHomeDegradesAScanThatOtherwiseRan(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root can read every home, so the permission gap cannot be staged")
@@ -211,7 +182,7 @@ func TestAnUnreadableHomeDegradesAScanThatOtherwiseRan(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(h.homes["bob"], 0o755) })
 
-	_, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	_, err := h.checker().Check(context.Background(), envListening(""))
 	var partial *check.PartialError
 	if !errors.As(err, &partial) {
 		t.Fatalf("want a PartialError so the axis reports Degraded, got %v", err)
@@ -230,11 +201,7 @@ func TestAvailableTrueWhenMarkerExists(t *testing.T) {
 	}
 }
 
-// --- Config parsing --------------------------------------------------------
-
-// OpenClaw documents its config as JSON5 and users comment it heavily. If a
-// commented config were unparseable, every OpenClaw host would report
-// Degraded, and a flag that fires everywhere tells an operator nothing.
+// OpenClaw documents its config as JSON5, and users comment it.
 func TestJSON5ConfigWithCommentsAndTrailingCommasParses(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", `{
@@ -246,7 +213,7 @@ func TestJSON5ConfigWithCommentsAndTrailingCommasParses(t *testing.T) {
   "notes": "a url with // inside must survive: https://example.com/x",
 }`, 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatalf("a commented JSON5 config must not degrade: %v", err)
 	}
@@ -258,13 +225,11 @@ func TestJSON5ConfigWithCommentsAndTrailingCommasParses(t *testing.T) {
 	}
 }
 
-// An unparseable config is our blind spot, so it
-// costs coverage without inventing a finding to explain itself.
 func TestUnparseableConfigDegradesWithoutInventingAFinding(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", "{{{ this is not a config", 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	var partial *check.PartialError
 	if !errors.As(err, &partial) {
 		t.Fatalf("expected a PartialError, got %v", err)
@@ -279,19 +244,15 @@ func TestUnparseableConfigDegradesWithoutInventingAFinding(t *testing.T) {
 	}
 }
 
-// An install with no config file at all is a normal state: there is nothing we failed to read.
 func TestInstalledButUnconfiguredDoesNotDegrade(t *testing.T) {
 	h := newHost(t, "alice")
 	h.mkdir("alice", ".openclaw", 0o700)
 
-	if _, err := h.checker().Check(context.Background(), envNoFirewall("")); err != nil {
+	if _, err := h.checker().Check(context.Background(), envListening("")); err != nil {
 		t.Errorf("an unconfigured install must not degrade the domain: %v", err)
 	}
 }
 
-// --- Gateway exposure ------------------------------------------------------
-
-// The firewall decides how loud the finding is, never whether it is true.
 func TestGatewayExposureSeverityMatrix(t *testing.T) {
 	exposedCfg := `{"gateway":{"bind":"lan","auth":{"mode":"token","token":"a-long-random-token"}}}`
 	listening := ssLine("0.0.0.0", 18789, "openclaw")
@@ -304,13 +265,11 @@ func TestGatewayExposureSeverityMatrix(t *testing.T) {
 		ok   bool
 		why  string
 	}{
-		{"config only, nothing listening", exposedCfg, envNoFirewall(""), model.SeverityHigh, true,
+		{"config only, nothing listening", exposedCfg, envListening(""), model.SeverityHigh, true,
 			"configured intent is enough to report, but nothing is confirmed reachable yet"},
-		{"listening, firewall active", exposedCfg, envActiveFirewall(listening), model.SeverityHigh, true,
-			"a firewall is a real backstop, so this is not the worst case"},
-		{"listening, no firewall", exposedCfg, envNoFirewall(listening), model.SeverityHigh, true,
+		{"configured and listening", exposedCfg, envListening(listening), model.SeverityHigh, true,
 			"reachable right now with nothing in front of it"},
-		{"loopback and quiet", cleanOpenClaw, envNoFirewall(""), 0, false,
+		{"loopback and quiet", cleanOpenClaw, envListening(""), 0, false,
 			"the correct configuration must produce no finding at all"},
 	}
 
@@ -334,13 +293,11 @@ func TestGatewayExposureSeverityMatrix(t *testing.T) {
 	}
 }
 
-// A listener the config never predicted still counts: the operator may have
-// configured one thing and be running another.
 func TestListenerAloneExposesGateway(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", cleanOpenClaw, 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(ssLine("0.0.0.0", 18789, "openclaw")))
+	fs, err := h.checker().Check(context.Background(), envListening(ssLine("0.0.0.0", 18789, "openclaw")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -353,18 +310,13 @@ func TestListenerAloneExposesGateway(t *testing.T) {
 	}
 }
 
-// These runtimes appear in ss under whatever interpreter runs them, so a
-// process name must never be enough on its own to call a socket an agent
-// gateway. An unrelated python3 or node service on some other port is not
-// evidence of anything, and attributing it would put a High on a host
-// that is not running the runtime at all.
+// ss reports these runtimes under their interpreter, so an unrelated python3
+// service must not become a HIGH finding.
 func TestUnrelatedInterpreterProcessIsNotAGateway(t *testing.T) {
 	h := newHost(t, "alice")
-	// Hermes is installed but its dashboard is not running; the python3 here
-	// is an ordinary service on an unrelated port.
 	h.write("alice", ".hermes/.env", "LOG_LEVEL=debug\n", 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(ssLine("0.0.0.0", 8000, "python3")))
+	fs, err := h.checker().Check(context.Background(), envListening(ssLine("0.0.0.0", 8000, "python3")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,14 +325,12 @@ func TestUnrelatedInterpreterProcessIsNotAGateway(t *testing.T) {
 	}
 }
 
-// Among several listeners on the gateway port, the one the runtime plausibly
-// owns is the one worth naming in evidence.
 func TestListenerEvidencePrefersTheRuntimesOwnProcess(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", cleanOpenClaw, 0o600)
 
 	ss := ssLine("0.0.0.0", 18789, "haproxy") + "\n" + ssLine("192.168.1.5", 18789, "openclaw")
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(ss))
+	fs, err := h.checker().Check(context.Background(), envListening(ss))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,12 +343,11 @@ func TestListenerEvidencePrefersTheRuntimesOwnProcess(t *testing.T) {
 	}
 }
 
-// A loopback listener on the gateway port is the correct deployment.
 func TestLoopbackListenerIsNotExposure(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", cleanOpenClaw, 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(ssLine("127.0.0.1", 18789, "openclaw")))
+	fs, err := h.checker().Check(context.Background(), envListening(ssLine("127.0.0.1", 18789, "openclaw")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,8 +356,6 @@ func TestLoopbackListenerIsNotExposure(t *testing.T) {
 	}
 }
 
-// `ss` is a corroborator. Losing it costs sharper severity and no
-// ground, so it must not degrade the domain.
 func TestMissingSsDoesNotDegrade(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", `{"gateway":{"bind":"lan","auth":{"mode":"token","token":"a-long-random-token"}}}`, 0o600)
@@ -427,16 +374,12 @@ func TestMissingSsDoesNotDegrade(t *testing.T) {
 	}
 }
 
-// --- Authentication --------------------------------------------------------
-
-// auth.mode: none on a loopback gateway is upstream's documented single-user
-// default. Flagging it would put a High on a correct install: a score
-// no operator could improve by doing everything right.
+// auth.mode none on loopback is upstream's documented single-user default.
 func TestAuthDisabledIsSilentOnALoopbackGateway(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", `{"gateway":{"bind":"loopback","auth":{"mode":"none"}}}`, 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -449,7 +392,7 @@ func TestAuthDisabledFiresOnAnExposedGateway(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", `{"gateway":{"bind":"lan","auth":{"mode":"none"}}}`, 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -462,13 +405,12 @@ func TestAuthDisabledFiresOnAnExposedGateway(t *testing.T) {
 	}
 }
 
-// OpenClaw fails closed when the auth mode is unset, so an absent key is not
-// the open case and must not be reported as one.
+// OpenClaw fails closed when the auth mode is unset.
 func TestUnsetAuthModeIsNotTreatedAsDisabled(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", `{"gateway":{"bind":"lan"}}`, 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -476,8 +418,6 @@ func TestUnsetAuthModeIsNotTreatedAsDisabled(t *testing.T) {
 		t.Error("an unset auth mode fails closed upstream; reporting it is a false positive")
 	}
 }
-
-// --- Danger keys -----------------------------------------------------------
 
 func TestEachDangerKeyTriggersItsFinding(t *testing.T) {
 	cases := []struct {
@@ -497,7 +437,7 @@ func TestEachDangerKeyTriggersItsFinding(t *testing.T) {
 			h := newHost(t, "alice")
 			h.write("alice", ".openclaw/openclaw.json", c.cfg, 0o600)
 
-			fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+			fs, err := h.checker().Check(context.Background(), envListening(""))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -508,9 +448,6 @@ func TestEachDangerKeyTriggersItsFinding(t *testing.T) {
 	}
 }
 
-// The remediation kind is read off the safe values in the rule table, not
-// declared by hand: no safe value means the operator decides, one means it is
-// mechanical, two mean there is a choice to make.
 func TestDangerFindingKindFollowsTheSafeValues(t *testing.T) {
 	cases := []struct {
 		name string
@@ -549,7 +486,7 @@ func TestDangerFindingKindFollowsTheSafeValues(t *testing.T) {
 			h := newHost(t, "alice")
 			h.write("alice", ".openclaw/openclaw.json", c.cfg, 0o600)
 
-			fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+			fs, err := h.checker().Check(context.Background(), envListening(""))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -570,10 +507,7 @@ func TestDangerFindingKindFollowsTheSafeValues(t *testing.T) {
 	}
 }
 
-// A rule with no known safe value must carry no values at all. Evidence a fix
-// could read is evidence a fix will read, and a rule is Manual
-// because nothing here knows what to write. No shipped rule is like that any
-// more, so the rule is built here.
+// No shipped rule lacks a safe value, so the rule is built here.
 func TestManualDangerFindingCarriesNoValuesToWrite(t *testing.T) {
 	rt := Runtime{Format: FormatJSON5}
 	kind, set, alt := remediation(rt, []DangerRule{{Key: "x.mode", Bad: []string{"off"}}})
@@ -582,13 +516,11 @@ func TestManualDangerFindingCarriesNoValuesToWrite(t *testing.T) {
 	}
 }
 
-// Two keys describing the same weakening are one problem, and the operator
-// should see it once, with both keys named.
 func TestSharedIDDangerRulesCollapseToOneFinding(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", `{"tools":{"exec":{"security":"full","ask":"off"}}}`, 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -609,7 +541,7 @@ func TestSafeConfigProducesNoDangerFindings(t *testing.T) {
 		`{"gateway":{"bind":"loopback","auth":{"mode":"token","token":"a-long-random-token"}},
 		  "tools":{"exec":{"security":"deny","ask":"always"},"elevated":{"enabled":false}}}`, 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -618,13 +550,11 @@ func TestSafeConfigProducesNoDangerFindings(t *testing.T) {
 	}
 }
 
-// --- Permissions and secrets ----------------------------------------------
-
 func TestLooseConfigModeIsReportedInTheShapeTheFixNeeds(t *testing.T) {
 	h := newHost(t, "alice")
 	path := h.write("alice", ".openclaw/openclaw.json", cleanOpenClaw, 0o644)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -650,7 +580,7 @@ func TestCompliantModesAreClean(t *testing.T) {
 	h.mkdir("alice", ".openclaw/credentials", 0o700)
 	h.mkdir("alice", ".openclaw/state", 0o700)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -664,7 +594,7 @@ func TestLooseCredentialsDirectoryIsReported(t *testing.T) {
 	h.write("alice", ".openclaw/openclaw.json", cleanOpenClaw, 0o600)
 	dir := h.mkdir("alice", ".openclaw/credentials", 0o755)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,14 +607,12 @@ func TestLooseCredentialsDirectoryIsReported(t *testing.T) {
 	}
 }
 
-// Hermes keeping API keys in ~/.hermes/.env is the design. The
-// actionable claim is that the file is readable by other accounts.
 func TestSecretEnvIsOnlyAFindingWhenReadable(t *testing.T) {
 	const env = "OPENAI_API_KEY=sk-notarealkeybutlongenough\nLOG_LEVEL=debug\n"
 
 	h := newHost(t, "alice")
 	h.write("alice", ".hermes/.env", env, 0o600)
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -694,7 +622,7 @@ func TestSecretEnvIsOnlyAFindingWhenReadable(t *testing.T) {
 
 	h2 := newHost(t, "bob")
 	h2.write("bob", ".hermes/.env", env, 0o644)
-	fs, err = h2.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err = h2.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -710,13 +638,11 @@ func TestSecretEnvIsOnlyAFindingWhenReadable(t *testing.T) {
 	}
 }
 
-// A readable env file with nothing credential-shaped in it is not a secrets
-// leak; reporting it would be unactionable noise.
 func TestReadableEnvWithoutCredentialsIsNotASecretFinding(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".hermes/.env", "LOG_LEVEL=debug\nTZ=UTC\n", 0o644)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -725,9 +651,8 @@ func TestReadableEnvWithoutCredentialsIsNotASecretFinding(t *testing.T) {
 	}
 }
 
-// The main guarantee of the whole domain: Hostveil reads secrets to
-// judge them and must never carry one back out. Evidence is rendered by every
-// UI and persisted to disk, so a value that reaches a Finding has leaked.
+// Evidence is shown in every UI and written to disk, so a value that reaches a
+// Finding has leaked.
 func TestSecretValuesNeverReachAFinding(t *testing.T) {
 	const sentinel = "sk-thisisthesentinelvalue1234567890"
 
@@ -737,7 +662,7 @@ func TestSecretValuesNeverReachAFinding(t *testing.T) {
 	h.write("alice", ".openclaw/openclaw.json",
 		`{"gateway":{"bind":"lan","auth":{"mode":"token","token":"`+sentinel+`"}}}`, 0o644)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(ssLine("0.0.0.0", 18789, "openclaw")))
+	fs, err := h.checker().Check(context.Background(), envListening(ssLine("0.0.0.0", 18789, "openclaw")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -760,17 +685,14 @@ func TestSecretValuesNeverReachAFinding(t *testing.T) {
 	}
 }
 
-// --- Attribution -----------------------------------------------------------
-
-// Two users each running an exposed gateway are two problems. If they shared
-// a Key the scorer would count one and the operator would fix one.
+// With a shared Key, the score and the operator would see one problem of two.
 func TestFindingsFromDifferentUsersHaveDistinctKeys(t *testing.T) {
 	h := newHost(t, "alice", "bob")
 	exposed := `{"gateway":{"bind":"lan","auth":{"mode":"none"}}}`
 	h.write("alice", ".openclaw/openclaw.json", exposed, 0o600)
 	h.write("bob", ".openclaw/openclaw.json", exposed, 0o600)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -787,14 +709,12 @@ func TestFindingsFromDifferentUsersHaveDistinctKeys(t *testing.T) {
 	}
 }
 
-// Two mode rules under one install are two separate problems and must not
-// collapse into a single Key either.
 func TestModeFindingsForDifferentPathsHaveDistinctKeys(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", cleanOpenClaw, 0o644)
 	h.mkdir("alice", ".openclaw/state", 0o755)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -812,9 +732,7 @@ func TestModeFindingsForDifferentPathsHaveDistinctKeys(t *testing.T) {
 	}
 }
 
-// Every finding the domain can emit must survive model validation, or it is
-// silently dropped after the scan: the failure the Source.Valid() bound
-// exists to cause and this test exists to catch.
+// A finding that fails validation is dropped after the scan.
 func TestAllEmittedFindingsValidate(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", `{
@@ -825,7 +743,7 @@ func TestAllEmittedFindingsValidate(t *testing.T) {
 		"browser":{"ssrfPolicy":{"dangerouslyAllowPrivateNetwork":true}}}`, 0o644)
 	h.mkdir("alice", ".openclaw/credentials", 0o755)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(ssLine("0.0.0.0", 18789, "openclaw")))
+	fs, err := h.checker().Check(context.Background(), envListening(ssLine("0.0.0.0", 18789, "openclaw")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -845,8 +763,6 @@ func TestAllEmittedFindingsValidate(t *testing.T) {
 	}
 }
 
-// Service accounts and nobody are not people running agents; probing their
-// homes would be noise at best and misattribution at worst.
 func TestSystemAccountsAreNotProbed(t *testing.T) {
 	hs, err := homes(newHost(t, "alice").passwd)
 	if err != nil {
@@ -862,42 +778,19 @@ func TestSystemAccountsAreNotProbed(t *testing.T) {
 	}
 }
 
-// recordingRunner notes every command a checker runs, so a test can assert
-// about work that did *not* happen.
-//
-// Absence is the thing this package is otherwise blind to: an unscripted
-// command already fails loudly, but a command that is scripted and simply no
-// longer needed costs a subprocess on every scan of every host and produces
-// no symptom at all. That is what the agent checker was doing with the
-// firewall probe: up to four binaries, run and discarded.
+// recordingRunner notes the name of every command a checker runs.
 type recordingRunner struct {
 	platform.CommandRunner
-	mu  sync.Mutex
 	ran []string
 }
 
 func (r *recordingRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	r.mu.Lock()
-	r.ran = append(r.ran, strings.TrimSpace(name+" "+strings.Join(args, " ")))
-	r.mu.Unlock()
+	r.ran = append(r.ran, name)
 	return r.CommandRunner.Run(ctx, name, args...)
 }
 
-func (r *recordingRunner) commands() []string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]string(nil), r.ran...)
-}
-
-// The agent domain judges a config and a listening socket. It used to ask the
-// firewall as well, hand the answer to gatewayFindings, and have that function
-// never read it, so every scan on every host ran ufw, firewall-cmd, nft and
-// iptables to build an argument that was thrown away.
-//
-// The severity levels merging is what made it dead: blast radius is not
-// urgency, so a reachable gateway behind a firewall is the same level as one
-// without. The parameter outlived the use, and nothing failed, so nothing
-// said so.
+// The firewall's state does not change the severity, so probing it would only
+// cost subprocesses on every scan.
 func TestTheAgentDomainDoesNotProbeTheFirewall(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", `{"gateway":{"bind":"lan","auth":{"mode":"none"}}}`, 0o600)
@@ -910,23 +803,17 @@ func TestTheAgentDomainDoesNotProbeTheFirewall(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, cmd := range rec.commands() {
-		for _, tool := range firewall.ProbedTools {
-			if strings.HasPrefix(cmd, tool+" ") || cmd == tool {
-				t.Errorf("the agent checker ran %q; it does not read the firewall's answer", cmd)
-			}
+	for _, cmd := range rec.ran {
+		if slices.Contains(firewall.ProbedTools, cmd) {
+			t.Errorf("the agent checker ran %q; it does not read the firewall's answer", cmd)
 		}
 	}
 }
 
-// The bind is rewritten only where the config says it. A config that sets
-// "lan" carries the loopback assignment for the fix; a gateway seen listening
-// while the config leaves the bind at its default has no line to change, and
-// says so.
 func TestTheGatewayIsFixableOnlyWhereTheConfigSetsTheBind(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", `{"gateway":{"bind":"lan"}}`, 0o600)
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -940,7 +827,7 @@ func TestTheGatewayIsFixableOnlyWhereTheConfigSetsTheBind(t *testing.T) {
 
 	h2 := newHost(t, "bob")
 	h2.write("bob", ".openclaw/openclaw.json", `{"tools":{}}`, 0o600)
-	fs, err = h2.checker().Check(context.Background(), envNoFirewall(ssLine("0.0.0.0", 18789, "openclaw")))
+	fs, err = h2.checker().Check(context.Background(), envListening(ssLine("0.0.0.0", 18789, "openclaw")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -956,7 +843,7 @@ func TestTheGatewayIsFixableOnlyWhereTheConfigSetsTheBind(t *testing.T) {
 func TestParseErrorOmitsSudoHintAndUnreadableSecretIsGap(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", "{not valid json", 0o600)
-	_, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	_, err := h.checker().Check(context.Background(), envListening(""))
 	var pe *check.PartialError
 	if !errors.As(err, &pe) {
 		t.Fatalf("expected PartialError for invalid JSON, got %v", err)
@@ -970,9 +857,9 @@ func TestParseErrorOmitsSudoHintAndUnreadableSecretIsGap(t *testing.T) {
 	}
 	h2 := newHost(t, "bob")
 	h2.write("bob", ".hermes/config.yaml", "model: test\n", 0o600)
-	// Mode 0044: world-readable bit trips the rule, while owner-read bit is off so our user cannot open it.
+	// World-readable trips the rule while the owner bit denies our own read.
 	h2.write("bob", ".hermes/.env", "OPENAI_API_KEY=sk-secret-value-123456\n", 0o044)
-	_, err = h2.checker().Check(context.Background(), envNoFirewall(""))
+	_, err = h2.checker().Check(context.Background(), envListening(""))
 	var pe2 *check.PartialError
 	if !errors.As(err, &pe2) {
 		t.Fatalf("unreadable secret file must produce PartialError, got %v", err)

@@ -14,9 +14,8 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// aptChecker builds a checker whose two file paths point into a temp dir.
-// enabled controls whether unattended-upgrades looks configured; reboot
-// controls whether the reboot-required flag file exists.
+// aptChecker builds a checker over a temp dir. enabled controls whether
+// unattended-upgrades is configured, reboot whether the reboot flag file exists.
 func aptChecker(t *testing.T, enabled, reboot bool) *Checker {
 	t.Helper()
 	dir := t.TempDir()
@@ -40,7 +39,6 @@ func aptChecker(t *testing.T, enabled, reboot bool) *Checker {
 	return &Checker{AptConfigPath: cfg, RebootRequiredPath: flag, OSReleasePath: osRelease}
 }
 
-// aptEnv scripts `apt list --upgradable`.
 func aptEnv(upgradable string) platform.Env {
 	return platform.Env{
 		PackageManager: platform.PMApt,
@@ -89,9 +87,6 @@ func TestAptEnabled(t *testing.T) {
 	}
 }
 
-// The case the axis used to score 100 for: the mechanism is on, so the old
-// check was satisfied, while the machine still runs the vulnerable code it
-// already downloaded the fix for.
 func TestEnabledButRebootPendingIsNotClean(t *testing.T) {
 	fs, err := aptChecker(t, true, true).Check(context.Background(), aptEnv(noUpgrades))
 	if err != nil {
@@ -106,7 +101,6 @@ func TestEnabledButRebootPendingIsNotClean(t *testing.T) {
 	}
 }
 
-// Likewise: unattended-upgrades enabled and a backlog it never applied.
 func TestEnabledButSecurityUpdatesPendingIsNotClean(t *testing.T) {
 	upgradable := `Listing...
 libssl3/jammy-security 3.0.2-0ubuntu1.18 amd64 [upgradable from: 3.0.2-0ubuntu1.15]
@@ -119,8 +113,7 @@ vim/jammy-updates 2:8.2.3995-1ubuntu2.15 amd64 [upgradable from: 2:8.2.3995-1ubu
 		t.Fatal(err)
 	}
 	f := find(t, fs, "updates.pending-security")
-	// vim comes from -updates: a host pinned behind on feature updates is a
-	// maintenance choice.
+	// vim comes from -updates.
 	if f.Evidence["pending"] != "2" {
 		t.Errorf("pending = %q, want 2 (only the -security rows)", f.Evidence["pending"])
 	}
@@ -129,8 +122,6 @@ vim/jammy-updates 2:8.2.3995-1ubuntu2.15 amd64 [upgradable from: 2:8.2.3995-1ubu
 	}
 }
 
-// A large backlog means automatic updates are configured but failing, which
-// is worse than merely switched off: the operator believes it is handled.
 func TestLargeSecurityBacklogIsHigh(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("Listing...\n")
@@ -148,8 +139,6 @@ func TestLargeSecurityBacklogIsHigh(t *testing.T) {
 	}
 }
 
-// Not being able to list updates is a blind spot. The
-// mechanism half of the domain was still covered, so this is Degraded.
 func TestAptUnreadableUpgradeListIsPartial(t *testing.T) {
 	env := platform.Env{PackageManager: platform.PMApt, Runner: checktest.New()}
 	fs, err := aptChecker(t, false, false).Check(context.Background(), env)
@@ -158,7 +147,6 @@ func TestAptUnreadableUpgradeListIsPartial(t *testing.T) {
 	if !errors.As(err, &partial) {
 		t.Fatalf("want a PartialError so the axis reports Degraded, got %v", err)
 	}
-	// What we did learn is still reported.
 	find(t, fs, "updates.disabled")
 }
 
@@ -168,18 +156,14 @@ func dnfEnv(outputs map[string]string) platform.Env {
 
 func dnfClean() map[string]string {
 	return map[string]string{
-		// The checker asks whether the unit exists before asking whether it
-		// is on, so that "systemctl is not here" cannot be read as "the timer
-		// is off". A fixture that scripts only the second question describes
-		// a host systemd never answered about.
 		"systemctl show dnf-automatic.timer --property=LoadState,UnitFileState": "LoadState=loaded\nUnitFileState=enabled\n",
 		"needs-restarting -r":               "No core libraries or services have been updated since boot-up.\nReboot should not be necessary.\n",
 		"dnf -q updateinfo list --security": "",
 	}
 }
 
-// dnfChecker reads dnf-automatic's config from a temp directory, with conf as the host override and no
-// shipped defaults. An empty conf means no override file at all.
+// dnfChecker reads dnf-automatic's config from a temp directory with no shipped
+// defaults. An empty conf means no override file.
 func dnfChecker(t *testing.T, conf string) *Checker {
 	t.Helper()
 	dir := t.TempDir()
@@ -218,8 +202,7 @@ func TestDnfDisabled(t *testing.T) {
 	}
 }
 
-// `needs-restarting -r` exits NON-zero when a reboot is required, so reading
-// its exit status would inverte the answer. The text is the signal.
+// `needs-restarting -r` exits non-zero when a reboot is required.
 func TestDnfRebootRequiredReadFromText(t *testing.T) {
 	out := dnfClean()
 	out["needs-restarting -r"] = "Core libraries or services have been updated since boot-up:\n  * kernel\n\nReboot is required to fully utilize these updates.\n"
@@ -244,8 +227,6 @@ FEDORA-2026-bbbb Moderate/Sec.  curl-8.6.0-1.fc41.x86_64
 	}
 }
 
-// An answer matching neither phrase means the command did not tell us, which
-// must not be read as "no reboot needed".
 func TestDnfUnrecognizedRebootAnswerIsPartial(t *testing.T) {
 	out := dnfClean()
 	out["needs-restarting -r"] = "some future wording nobody anticipated\n"
@@ -274,10 +255,8 @@ func TestClassifyNeedsRestarting(t *testing.T) {
 	}
 }
 
-// TestAvailableByPackageManager pins the distinction between "looked and
-// found nothing" and "could not look". Only apt and dnf have an
-// auto-update mechanism this checker knows how to verify; on anything else
-// it must skip so the axis is excluded as N/A, never scored as clean.
+// On any other package manager the checker must skip, so that the axis is N/A and
+// never scored as clean.
 func TestAvailableByPackageManager(t *testing.T) {
 	for _, tc := range []struct {
 		pm      platform.PackageManager
@@ -303,9 +282,7 @@ func TestAvailableByPackageManager(t *testing.T) {
 	}
 }
 
-// TestCheckRejectsUnsupportedPackageManager guards the invariant from the
-// other side: if Available ever stops filtering, Check must error (→ the
-// axis is excluded). Nil findings would score 100.
+// Nil findings would score 100, so Check must error if Available stops filtering.
 func TestCheckRejectsUnsupportedPackageManager(t *testing.T) {
 	for _, pm := range []platform.PackageManager{platform.PMApk, platform.PMPacman, platform.PMUnknown} {
 		fs, err := New().Check(context.Background(), platform.Env{PackageManager: pm})
@@ -318,11 +295,8 @@ func TestCheckRejectsUnsupportedPackageManager(t *testing.T) {
 	}
 }
 
-// needs-restarting ships in dnf-utils, which a stock minimal Fedora, RHEL,
-// or Rocky does not install. The reboot probe then came back unknown, the
-// function returned right there, and `dnf updateinfo list security` never
-// ran, so pending security updates went uncounted on every such host, while
-// the domain reported only that a reboot could not be determined.
+// needs-restarting ships in dnf-utils, which a minimal Fedora or Rocky lacks. The
+// unanswered reboot question must not stop the security updates being counted.
 func TestMissingNeedsRestartingStillCountsSecurityUpdates(t *testing.T) {
 	out := dnfClean()
 	out["dnf -q updateinfo list --security"] = `FEDORA-2026-aaaa Important/Sec. openssl-3.2.1-1.fc41.x86_64
@@ -335,7 +309,6 @@ FEDORA-2026-bbbb Moderate/Sec.  curl-8.6.0-1.fc41.x86_64
 
 	fs, err := dnfChecker(t, dnfApplies).Check(context.Background(), env)
 
-	// Still degraded: a reboot cannot be determined.
 	var partial *check.PartialError
 	if !errors.As(err, &partial) {
 		t.Fatalf("want a PartialError, got %v", err)
@@ -343,11 +316,9 @@ FEDORA-2026-bbbb Moderate/Sec.  curl-8.6.0-1.fc41.x86_64
 	if !strings.Contains(partial.Reason, "dnf-utils") {
 		t.Errorf("the reason should name the missing package: %q", partial.Reason)
 	}
-	// But the second probe ran, which is what this test checks.
 	find(t, fs, "updates.pending-security")
 }
 
-// Both probes failing must read as both failing.
 func TestBothDnfProbesFailingAreBothReported(t *testing.T) {
 	out := dnfClean()
 	delete(out, "dnf -q updateinfo list --security") // the fake errors on an unknown key
@@ -364,21 +335,13 @@ func TestBothDnfProbesFailingAreBothReported(t *testing.T) {
 	if !strings.Contains(partial.Reason, "reboot") || !strings.Contains(partial.Reason, "security updates") {
 		t.Errorf("both failures should be named: %q", partial.Reason)
 	}
-	// Three questions now: whether automatic updates are configured, whether
-	// a reboot is pending, and whether anything is waiting. The first is
-	// answered here, so one of three is covered.
+	// Only whether automatic updates are configured is answered.
 	if partial.Covered != 1 || partial.Total != 3 {
 		t.Errorf("coverage = %d/%d, want 1/3", partial.Covered, partial.Total)
 	}
 }
 
-// "systemctl is not here" must not be reported as "automatic updates are off".
-//
-// `systemctl is-enabled` exits non-zero for a disabled unit and for a host
-// with no systemd alike, and the checker read both as the positive claim that
-// updates are switched off, on a machine where nothing had been consulted.
-// That is the confusion the whole scanner is built to refuse, made in a
-// domain whose finding is one of the most commonly acted on.
+// A host with no systemd has not answered whether the timer is enabled.
 func TestNoSystemctlIsACoverageGapNotADisabledTimer(t *testing.T) {
 	env := platform.Env{
 		PackageManager: platform.PMDnf,
@@ -403,9 +366,6 @@ func TestNoSystemctlIsACoverageGapNotADisabledTimer(t *testing.T) {
 	}
 }
 
-// A unit systemd does not have is a real answer: dnf-automatic is not
-// installed, which is the finding. This is the one case where a non-zero exit
-// means something.
 func TestAnAbsentTimerIsStillReportedAsDisabled(t *testing.T) {
 	out := dnfClean()
 	out["systemctl show dnf-automatic.timer --property=LoadState,UnitFileState"] = "LoadState=not-found\nUnitFileState=\n"
@@ -418,8 +378,6 @@ func TestAnAbsentTimerIsStillReportedAsDisabled(t *testing.T) {
 	}
 }
 
-// An apt config that cannot be read is not a config that says "off". An
-// absent one is, though: nothing has configured unattended upgrades.
 func TestAnUnreadableAptConfigIsACoverageGap(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads through a mode-000 file")
@@ -446,9 +404,7 @@ func TestAnUnreadableAptConfigIsACoverageGap(t *testing.T) {
 	}
 }
 
-// The output below is `dnf -q updateinfo list --security` on a real Fedora 44
-// (dnf5), trimmed. dnf5 adds a header row and a type column; the count is of
-// security rows, and the header is not one.
+// Trimmed output of a real Fedora 44 (dnf5), which adds a header and a type column.
 func TestDnf5SecurityAdvisoriesCounted(t *testing.T) {
 	out := dnfClean()
 	out["dnf -q updateinfo list --security"] = `Name                   Type     Severity                                          Package              Issued
@@ -465,9 +421,7 @@ FEDORA-2026-12f3f3d569 security Important              openssl-libs-1:3.5.9-1.fc
 	}
 }
 
-// dnf-automatic ships apply_updates = no: an enabled timer on the stock
-// config downloads updates and installs none. That is automatic updates not
-// being enabled, and since the remedy is one key in one file it is Auto.
+// dnf-automatic ships apply_updates = no, so a stock config installs nothing.
 func TestAnEnabledTimerThatOnlyDownloadsIsReported(t *testing.T) {
 	c := dnfChecker(t, "")
 	if err := os.WriteFile(c.DnfAutomaticDefaults, []byte("[commands]\napply_updates = no\nupgrade_type = default\n"), 0o644); err != nil {
@@ -486,8 +440,6 @@ func TestAnEnabledTimerThatOnlyDownloadsIsReported(t *testing.T) {
 	}
 }
 
-// dnf5 reads the shipped defaults and then /etc/dnf/automatic.conf over
-// them, so a host override of one key is enough.
 func TestTheHostOverrideWinsOverTheShippedDefault(t *testing.T) {
 	c := dnfChecker(t, "[commands]\napply_updates = yes\n")
 	if err := os.WriteFile(c.DnfAutomaticDefaults, []byte("[commands]\napply_updates = no\n"), 0o644); err != nil {
@@ -502,8 +454,7 @@ func TestTheHostOverrideWinsOverTheShippedDefault(t *testing.T) {
 	}
 }
 
-// A disabled timer is Review whatever the config says: the fix has to start
-// something, which no checkpoint undoes on its own.
+// The fix has to start a timer, which no checkpoint reverses.
 func TestADisabledTimerIsReview(t *testing.T) {
 	out := dnfClean()
 	out["systemctl show dnf-automatic.timer --property=LoadState,UnitFileState"] = "LoadState=loaded\nUnitFileState=disabled\n"
@@ -517,8 +468,6 @@ func TestADisabledTimerIsReview(t *testing.T) {
 	}
 }
 
-// dnf5 has no needs-restarting binary; the question goes to the dnf
-// subcommand, and a Fedora 41+ host answers it.
 func TestDnf5AnswersNeedsRestartingAsASubcommand(t *testing.T) {
 	out := dnfClean()
 	delete(out, "needs-restarting -r")

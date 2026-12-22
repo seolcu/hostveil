@@ -12,7 +12,6 @@ import (
 )
 
 type quadletUnit struct {
-	Name    string
 	Path    string
 	Service compose.Service
 }
@@ -47,7 +46,6 @@ func discoverQuadlets(dirs []string) []quadletUnit {
 			}
 			name := strings.TrimSuffix(e.Name(), ".container")
 			out = append(out, quadletUnit{
-				Name:    name,
 				Path:    p,
 				Service: parseQuadlet(name, data),
 			})
