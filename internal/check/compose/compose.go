@@ -19,7 +19,7 @@ import (
 // Checker audits discovered Docker Compose projects and Podman Quadlet units.
 type Checker struct {
 	// QuadletDirs overrides the systemd directories searched for Podman
-	// Quadlet .container units. nil uses the default system and user paths.
+	// Quadlet .container units, as globs. nil uses the default system and user paths.
 	QuadletDirs []string
 }
 
@@ -30,7 +30,17 @@ func (c *Checker) quadletDirs() []string {
 	if c.QuadletDirs != nil {
 		return c.QuadletDirs
 	}
-	return defaultQuadletDirs()
+	return defaultQuadletDirs
+}
+
+// quadlets returns the host's Quadlet units and, when Podman is installed to run
+// them, why some could not be read.
+func (c *Checker) quadlets(env platform.Env) (units []quadletUnit, gap string) {
+	units, unread := discoverQuadlets(c.quadletDirs())
+	if len(unread) > 0 && platform.Has(env.Runner, "podman") {
+		gap = "cannot read " + check.ListPaths(unread) + "; Podman Quadlet units there were not audited; re-run with sudo"
+	}
+	return units, gap
 }
 
 // Source identifies the compose domain.
@@ -39,8 +49,12 @@ func (*Checker) Source() model.Source { return model.SourceCompose }
 // Available requires a reachable Docker daemon or a Podman Quadlet unit file.
 func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string) {
 	if ok, reason := platform.DockerReachable(ctx, env.Runner); !ok {
-		if len(discoverQuadlets(c.quadletDirs())) > 0 {
+		units, gap := c.quadlets(env)
+		if len(units) > 0 {
 			return true, ""
+		}
+		if gap != "" {
+			return false, reason + "; " + gap
 		}
 		return false, reason + "; nothing to audit"
 	}
@@ -51,13 +65,21 @@ func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string
 // publish a port, whether or not a compose file describes it.
 func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding, error) {
 	var findings []model.Finding
-	quadlets := discoverQuadlets(c.quadletDirs())
+	var cov check.Coverage
+	quadlets, gap := c.quadlets(env)
 	for _, q := range quadlets {
 		findings = append(findings, auditQuadlet(q)...)
 	}
+	cov.Covered(len(quadlets))
+	if gap != "" {
+		cov.Missed(0, gap)
+	}
 
-	if ok, _ := platform.DockerReachable(ctx, env.Runner); !ok {
-		return findings, nil
+	if ok, reason := platform.DockerReachable(ctx, env.Runner); !ok {
+		if platform.Has(env.Runner, "docker") {
+			cov.Missed(0, reason+": Docker's containers were not audited")
+		}
+		return findings, cov.Err()
 	}
 
 	projects, unparsed, err := compose.Discover(ctx, env.Runner)
@@ -86,7 +108,6 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		}
 	}
 
-	var cov check.Coverage
 	cov.Covered(len(projects))
 
 	standalone, err := compose.DiscoverContainers(ctx, env.Runner)

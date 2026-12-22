@@ -20,6 +20,10 @@ type runRunner struct {
 	ls      string
 }
 
+// hermetic searches no Quadlet directory, so the test machine's own homes do not
+// affect the result.
+func hermetic() *Checker { return &Checker{QuadletDirs: []string{}} }
+
 func (runRunner) LookPath(name string) (string, error) { return "/usr/bin/" + name, nil }
 
 func (r runRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -59,7 +63,7 @@ const dangerousContainer = `[{
 
 func audit(t *testing.T, r platform.CommandRunner) []model.Finding {
 	t.Helper()
-	fs, err := New().Check(context.Background(), platform.Env{Runner: r})
+	fs, err := hermetic().Check(context.Background(), platform.Env{Runner: r})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +187,7 @@ func TestHostNamespacesAuditedForStandaloneContainers(t *testing.T) {
 }
 
 func TestUninspectableContainersAreDegraded(t *testing.T) {
-	_, err := New().Check(context.Background(), platform.Env{Runner: runRunner{psErr: true}})
+	_, err := hermetic().Check(context.Background(), platform.Env{Runner: runRunner{psErr: true}})
 	var partial *check.PartialError
 	if !errors.As(err, &partial) {
 		t.Fatalf("want a PartialError so the axis reports Degraded, got %v", err)
@@ -195,7 +199,7 @@ func TestEveryCoverageGapIsReported(t *testing.T) {
 		psErr: true,
 		ls:    `[{"Name":"broken","ConfigFiles":"/nonexistent/docker-compose.yml"}]`,
 	}
-	_, err := New().Check(context.Background(), platform.Env{Runner: r})
+	_, err := hermetic().Check(context.Background(), platform.Env{Runner: r})
 
 	var partial *check.PartialError
 	if !errors.As(err, &partial) {

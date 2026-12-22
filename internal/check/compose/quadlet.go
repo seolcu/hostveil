@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/seolcu/hostveil/internal/check"
 	"github.com/seolcu/hostveil/internal/compose"
 	"github.com/seolcu/hostveil/internal/model"
 	"github.com/seolcu/hostveil/internal/platform"
@@ -16,35 +17,31 @@ type quadletUnit struct {
 	Service compose.Service
 }
 
-func defaultQuadletDirs() []string {
-	dirs := []string{
-		"/etc/containers/systemd",
-		"/root/.config/containers/systemd",
-	}
-	if matches, err := filepath.Glob("/home/*/.config/containers/systemd"); err == nil {
-		sort.Strings(matches)
-		dirs = append(dirs, matches...)
-	}
-	return dirs
+// defaultQuadletDirs are the directories Podman reads units from; home directories
+// are globs.
+var defaultQuadletDirs = []string{
+	"/etc/containers/systemd",
+	"/root/.config/containers/systemd",
+	"/home/*/.config/containers/systemd",
 }
 
-func discoverQuadlets(dirs []string) []quadletUnit {
-	var out []quadletUnit
+// discoverQuadlets returns the units under dirs and the paths it could not read.
+func discoverQuadlets(dirs []string) (out []quadletUnit, unread []string) {
 	for _, dir := range dirs {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
-			continue
-		}
-		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".container") {
+		paths, blocked := check.Glob(filepath.Join(dir, "*.container"))
+		unread = append(unread, blocked...)
+		for _, p := range paths {
+			if fi, err := os.Stat(p); err == nil && fi.IsDir() {
 				continue
 			}
-			p := filepath.Join(dir, e.Name())
 			data, err := platform.ReadFileBounded(p, 1<<20)
 			if err != nil {
+				if !check.Absent(err) {
+					unread = append(unread, p)
+				}
 				continue
 			}
-			name := strings.TrimSuffix(e.Name(), ".container")
+			name := strings.TrimSuffix(filepath.Base(p), ".container")
 			out = append(out, quadletUnit{
 				Path:    p,
 				Service: parseQuadlet(name, data),
@@ -52,7 +49,7 @@ func discoverQuadlets(dirs []string) []quadletUnit {
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	return out
+	return out, unread
 }
 
 // parseQuadlet maps a Podman Quadlet .container INI unit into a compose.Service

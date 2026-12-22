@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/check/checktest"
@@ -52,5 +53,52 @@ Restart=always
 		if fnd.Remediation != model.RemediationManual {
 			t.Errorf("%s remediation = %v, want Manual", want, fnd.Remediation)
 		}
+	}
+}
+
+func quadletDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "web.container"), []byte("[Container]\nImage=nginx\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func TestUnreadableQuadletsAreAGap(t *testing.T) {
+	dir := quadletDir(t)
+	checktest.Unreadable(t, filepath.Join(dir, "db.container"))
+	closed := filepath.Join(t.TempDir(), "closed")
+	checktest.Unreadable(t, closed)
+
+	c := &Checker{QuadletDirs: []string{dir, closed, filepath.Join(dir, "absent")}}
+	fs, err := c.Check(context.Background(), checktest.New().Without("docker").Env())
+	checktest.WantGap(t, err, "db.container", closed)
+	if len(fs) == 0 {
+		t.Error("the readable unit was not audited")
+	}
+	if strings.Contains(err.Error(), "absent") {
+		t.Errorf("a directory that does not exist is not a gap: %v", err)
+	}
+
+	// Nothing runs these units without Podman, and /root is closed to every scan
+	// without root.
+	if _, err := c.Check(context.Background(), checktest.New().Without("docker", "podman").Env()); err != nil {
+		t.Errorf("a host without Podman has no Quadlet gap: %v", err)
+	}
+
+	c.QuadletDirs = []string{closed}
+	ok, why := c.Available(context.Background(), checktest.New().Without("docker").Env())
+	if ok || !strings.Contains(why, closed) {
+		t.Errorf("Available = %v, %q; want a skip that names the unread directory", ok, why)
+	}
+}
+
+func TestQuadletsDoNotHideAnUnreachableDocker(t *testing.T) {
+	c := &Checker{QuadletDirs: []string{quadletDir(t)}}
+	_, err := c.Check(context.Background(), checktest.New().DockerDown("permission denied").Env())
+	checktest.WantGap(t, err, "Docker")
+	if _, err := c.Check(context.Background(), checktest.New().Without("docker").Env()); err != nil {
+		t.Errorf("a Podman-only host has no Docker gap: %v", err)
 	}
 }
