@@ -21,15 +21,41 @@ import (
 // under testdata/ and third-party texts (LICENSE, CODE_OF_CONDUCT.md) are
 // not ours to rewrite.
 
-var aiPatternRules = []struct {
-	name string
-	re   *regexp.Regexp
-}{
-	{"contrast \"rather than\"", regexp.MustCompile(`(?i)\brather than\b`)},
-	{"contrast \"not just/only/merely\"", regexp.MustCompile(`(?i)\bnot (just|only|merely)\b`)},
-	{"contrast \"A가/이 아니라 B\"", regexp.MustCompile(`[가-힣](이|가) 아니라 `)},
-	{"model word", regexp.MustCompile(`(?i)\b(deliberately|on purpose|genuinely|plainly|honestly|honest|quietly|outright|load-bearing|worth noting|the whole point|seamless(ly)?|delve|tapestry|testament)\b`)},
-	{"model word (Korean)", regexp.MustCompile(`일부러|정직하게|조용히|결론적으로|종합하면`)},
+// aiPhrases are matched as whole words in any case. A file is searched line by
+// line only when it contains one of them, which keeps the test fast under the
+// race detector.
+type aiPatternRule struct {
+	name    string
+	phrases []string
+	re      *regexp.Regexp
+}
+
+func aiPhrases(name string, phrases ...string) aiPatternRule {
+	quoted := make([]string, len(phrases))
+	for i, p := range phrases {
+		quoted[i] = regexp.QuoteMeta(p)
+	}
+	return aiPatternRule{name, phrases, regexp.MustCompile(`(?i)\b(` + strings.Join(quoted, "|") + `)\b`)}
+}
+
+var aiPatternRules = []aiPatternRule{
+	aiPhrases("contrast \"rather than\"", "rather than"),
+	aiPhrases("contrast \"not just/only/merely\"", "not just", "not only", "not merely"),
+	aiPhrases("model word", "deliberately", "on purpose", "genuinely", "plainly", "honestly", "honest",
+		"quietly", "outright", "load-bearing", "worth noting", "the whole point", "seamless", "seamlessly",
+		"delve", "tapestry", "testament"),
+	{"contrast \"A가/이 아니라 B\"", []string{" 아니라 "}, regexp.MustCompile(`[가-힣](이|가) 아니라 `)},
+	{"model word (Korean)", []string{"일부러", "정직하게", "조용히", "결론적으로", "종합하면"},
+		regexp.MustCompile(`일부러|정직하게|조용히|결론적으로|종합하면`)},
+}
+
+func (r aiPatternRule) mayMatch(lowered string) bool {
+	for _, p := range r.phrases {
+		if strings.Contains(lowered, p) {
+			return true
+		}
+	}
+	return false
 }
 
 var aiPatternSkipDirs = map[string]bool{
@@ -86,8 +112,15 @@ func TestNoAIWritingPatterns(t *testing.T) {
 			return err
 		}
 		checked++
+		var rules []aiPatternRule
+		lowered := strings.ToLower(string(b))
+		for _, r := range aiPatternRules {
+			if r.mayMatch(lowered) {
+				rules = append(rules, r)
+			}
+		}
 		for n, line := range strings.Split(string(b), "\n") {
-			for _, r := range aiPatternRules {
+			for _, r := range rules {
 				if m := r.re.FindString(line); m != "" {
 					t.Errorf("%s:%d: %s %q (see \"Writing rules\" in AGENTS.md)", rel, n+1, r.name, m)
 				}
