@@ -1,7 +1,6 @@
-// Package compose parses Docker Compose files into a typed model the
-// compose checker inspects. It handles both the short and long forms of
-// ports and volumes so detection logic never has to. Parsing is
-// read-only; mutation for fixes lives in a later layer.
+// Package compose parses Docker Compose files into a typed model that the
+// compose checker inspects, and edits them for fixes. The model hides the short
+// and long forms of ports, volumes and environments from the rules.
 package compose
 
 import (
@@ -16,20 +15,14 @@ import (
 
 const maxComposeFileBytes = 16 << 20
 
-// Project is one Docker Compose project: a name, the file it was parsed
-// from, and its services.
+// Project is one Docker Compose project and its services.
 type Project struct {
 	Name string
-	// File is the first config file, which is what a project is named after
-	// in a message. It is NOT the file a fix should edit: on a layered
-	// project the merged state is what docker runs, and the setting that
-	// decides it may be declared in any of Files, or, for the sequence-typed
-	// keys compose appends, in several at once.
+	// File is the first config file, used to name the project in a message. On
+	// a layered project it need not be the file a fix has to edit.
 	File string
-	// Files is every config file docker composes this project from, in the
-	// order it applies them. Later files win for scalars; ports and volumes
-	// are appended, so a wide binding in any one of them exposes the service
-	// however the others bind it.
+	// Files is every config file, in the order docker applies them. Later files
+	// win for scalars; ports and volumes are appended.
 	Files    []string
 	Services map[string]Service
 }
@@ -51,15 +44,13 @@ type Service struct {
 	Ports       []Port      `yaml:"ports"`
 	Volumes     []Volume    `yaml:"volumes"`
 	Environment Environment `yaml:"environment"`
-	// RawEnvironment is the environment as the files write it, before
-	// docker compose substitutes ${VAR} and inlines env_file (see
-	// effectiveProject). Nil when only the substituted form was read.
+	// RawEnvironment is the environment as the files write it, before docker
+	// compose substitutes ${VAR} and inlines env_file. Nil when only the
+	// substituted form was read (see withRawEnvironment).
 	RawEnvironment Environment  `yaml:"-"`
 	EnvFile        StringOrList `yaml:"env_file"`
-	// Command is the service's argv override, and it is where a reverse
-	// proxy's most dangerous setting usually lives: nearly every Traefik
-	// tutorial passes `--api.insecure=true` here. StringOrList because compose accepts both the shell form and the
-	// exec form.
+	// Command is the service's argv override. Reverse proxies take settings
+	// here, such as Traefik's `--api.insecure=true`.
 	Command     StringOrList      `yaml:"command"`
 	Healthcheck *Healthcheck      `yaml:"healthcheck"`
 	Deploy      *Deploy           `yaml:"deploy"`
@@ -68,14 +59,13 @@ type Service struct {
 	Labels      map[string]string `yaml:"-"`
 }
 
-// Healthcheck holds the subset of a compose healthcheck definition Hostveil
-// inspects: whether it is explicitly disabled or declares a test command.
+// Healthcheck is the subset of a compose healthcheck Hostveil inspects.
 type Healthcheck struct {
 	Test    StringOrList `yaml:"test"`
 	Disable bool         `yaml:"disable"`
 }
 
-// Disabled reports whether this healthcheck explicitly turns healthchecks off
+// Disabled reports whether this healthcheck turns healthchecks off
 // (`disable: true` or `test: ["NONE"]`).
 func (h *Healthcheck) Disabled() bool {
 	if h == nil {
@@ -97,8 +87,8 @@ type Deploy struct {
 	} `yaml:"resources"`
 }
 
-// Port is a normalized published-port mapping. Published is false for a
-// container-only port (short form with just a container port).
+// Port is a normalized port mapping. Published is false for a container-only
+// port.
 type Port struct {
 	HostIP        string
 	HostPort      string
@@ -107,9 +97,8 @@ type Port struct {
 	Published     bool
 }
 
-// ExposedOnAllInterfaces reports whether the port is reachable from any
-// network interface (0.0.0.0 / :: / unset host IP with a published port),
-// as opposed to bound to loopback only.
+// ExposedOnAllInterfaces reports whether the port is published without being
+// bound to one address.
 func (p Port) ExposedOnAllInterfaces() bool {
 	if !p.Published {
 		return false
@@ -142,7 +131,6 @@ func (p *Port) UnmarshalYAML(node *yaml.Node) error {
 		p.HostPort = long.Published
 		p.HostIP = long.HostIP
 		p.Protocol = long.Protocol
-		// A long-form entry with a published port is a host mapping.
 		p.Published = long.Published != ""
 		return nil
 	default:
@@ -174,11 +162,11 @@ func (p *Port) parseShort(s string) error {
 	parts := strings.Split(s, ":")
 	switch len(parts) {
 	case 1:
-		// container-only, e.g. "80", not published to the host.
+		// Container-only, not published to the host.
 		p.ContainerPort = parts[0]
 		p.Published = false
 	case 2:
-		// HOST:CONTAINER; published on all interfaces.
+		// HOST:CONTAINER, published on all interfaces.
 		p.HostPort = parts[0]
 		p.ContainerPort = parts[1]
 		p.Published = true
@@ -194,8 +182,8 @@ func (p *Port) parseShort(s string) error {
 	return nil
 }
 
-// Volume is a normalized volume mount. Bind is true for a host-path bind
-// mount (source starts with / or .), false for a named volume.
+// Volume is a normalized volume mount. Bind is true for a host path and false
+// for a named volume.
 type Volume struct {
 	Source   string
 	Target   string
@@ -203,8 +191,7 @@ type Volume struct {
 	Bind     bool
 }
 
-// UnmarshalYAML handles short ("src:dst:ro") and long (mapping) volume
-// syntax.
+// UnmarshalYAML handles short ("src:dst:ro") and long (mapping) syntax.
 func (v *Volume) UnmarshalYAML(node *yaml.Node) error {
 	switch node.Kind {
 	case yaml.ScalarNode:
@@ -251,8 +238,8 @@ func (v *Volume) parseShort(s string) error {
 	return nil
 }
 
-// Environment holds service environment variables, accepting both the
-// map ({KEY: val}) and list (["KEY=val"]) compose forms.
+// Environment holds service environment variables, from either the map
+// ({KEY: val}) or the list (["KEY=val"]) form.
 type Environment map[string]string
 
 // UnmarshalYAML normalizes both environment forms into a map.
@@ -284,7 +271,7 @@ func (e *Environment) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// StringOrList accepts a scalar or list of strings (e.g. env_file).
+// StringOrList accepts a scalar or a list of strings.
 type StringOrList []string
 
 // UnmarshalYAML normalizes a scalar or sequence into a slice.
@@ -317,15 +304,8 @@ func (s *StringOrList) UnmarshalYAML(node *yaml.Node) error {
 	return nil
 }
 
-// ParseFile reads and parses a compose file at path into a Project. The
-// project name defaults to the parent directory name.
-// ServiceNames returns the project's service names in a stable order.
-//
-// Ranging a Project's map directly varies the order between runs, which
-// decides which service's failure is reported as the first one, so both
-// container checkers sorted, and both wrote out the same six lines to do it.
-// Only one of the two copies carried that sentence, which made the other the
-// one that could silently stop sorting.
+// ServiceNames returns the project's service names in a stable order. Map order
+// would change which service's failure is reported first.
 func (p Project) ServiceNames() []string {
 	names := make([]string, 0, len(p.Services))
 	for name := range p.Services {
@@ -335,6 +315,7 @@ func (p Project) ServiceNames() []string {
 	return names
 }
 
+// ParseFile reads and parses the compose file at path.
 func ParseFile(path string) (Project, error) {
 	data, err := platform.ReadFileBounded(path, maxComposeFileBytes)
 	if err != nil {

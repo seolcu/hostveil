@@ -18,8 +18,7 @@ func sysctlFinding(setBy string) model.Finding {
 		model.SeverityLow, model.SourceSysctl, model.RemediationReview, opts...)
 }
 
-// persist returns the alternative that survives a reboot: the first action,
-// by construction.
+// persist returns the alternative that survives a reboot.
 func persist(t *testing.T, setBy string) Action {
 	t.Helper()
 	fx, err := buildSysctl(sysctlFinding(setBy))
@@ -32,11 +31,8 @@ func persist(t *testing.T, setBy string) Action {
 	return fx.Actions[0]
 }
 
-// The failure this exists for. Ubuntu ships /etc/sysctl.d/99-sysctl.conf as a
-// symlink to /etc/sysctl.conf, which is therefore read after every drop-in.
-// Writing 60-hostveil-dmesg-restrict.conf on such a host changes nothing: the
-// file appears, the fix reports success, a checkpoint is recorded, and the old
-// value is back at the next boot with nothing anywhere to explain it.
+// Ubuntu links /etc/sysctl.d/99-sysctl.conf to /etc/sysctl.conf, so it is read
+// after every drop-in and one written there would change nothing.
 func TestPersistEditsTheFileThatOutranksTheDropIn(t *testing.T) {
 	a := persist(t, "/etc/sysctl.conf:65")
 
@@ -57,8 +53,6 @@ func TestPersistEditsTheFileThatOutranksTheDropIn(t *testing.T) {
 	}
 }
 
-// A drop-in read *before* ours is overridden by it, so the ordinary
-// remediation is correct and nothing should be edited in place.
 func TestPersistKeepsTheDropInWhenItStillWins(t *testing.T) {
 	a := persist(t, "/etc/sysctl.d/10-distro.conf:1")
 	if a.Path != "/etc/sysctl.d/60-hostveil-dmesg-restrict.conf" {
@@ -69,8 +63,6 @@ func TestPersistKeepsTheDropInWhenItStillWins(t *testing.T) {
 	}
 }
 
-// No file sets the key: the value is the kernel's own default and the drop-in
-// is right. This is the path every host without an origin takes.
 func TestPersistWritesTheDropInWithNoOrigin(t *testing.T) {
 	a := persist(t, "")
 	if a.Path != "/etc/sysctl.d/60-hostveil-dmesg-restrict.conf" {
@@ -81,10 +73,7 @@ func TestPersistWritesTheDropInWithNoOrigin(t *testing.T) {
 	}
 }
 
-// A package's file under /usr/lib is replaced on upgrade, so editing it would
-// be undone by something that leaves no history entry and that rollback
-// cannot reach. Hostveil writes the drop-in and says it will not work, rather
-// than reporting a success the next boot contradicts.
+// A package upgrade replaces files under /usr/lib without a history entry.
 func TestPersistDeclinesToEditAPackageOwnedFile(t *testing.T) {
 	a := persist(t, "/usr/lib/sysctl.d/99-vendor.conf:3")
 	if a.Path != "/etc/sysctl.d/60-hostveil-dmesg-restrict.conf" {
@@ -107,18 +96,13 @@ func TestSetSysctlAssignments(t *testing.T) {
 		{
 			name: "preserves the left-hand side and replaces everything after the =",
 			in:   "  -kernel/dmesg_restrict   = 0   # why\n",
-			// The left-hand side is preserved byte for byte, so the slash
-			// spelling and systemd's leading "-" marker survive. Everything
-			// after the "=" goes: sysctl.d has no trailing-comment syntax, so
-			// "0   # why" was the value, and keeping any of it would leave a
-			// line the loader reads differently than it looks.
+			// sysctl.d has no trailing-comment syntax, so "0   # why" was the
+			// whole value.
 			pairs: []string{"kernel.dmesg_restrict=1"},
 			want:  "  -kernel/dmesg_restrict   = 1\n",
 		},
 		{
-			name: "rewrites every assignment, the winning one included",
-			// The last wins today; leaving the first contradicting it turns
-			// the file into something whose effect has to be derived.
+			name:  "rewrites every assignment, the winning one included",
 			in:    "kernel.dmesg_restrict = 0\nvm.swappiness = 10\nkernel.dmesg_restrict = 0\n",
 			pairs: []string{"kernel.dmesg_restrict=1"},
 			want:  "kernel.dmesg_restrict = 1\nvm.swappiness = 10\nkernel.dmesg_restrict = 1\n",
@@ -143,8 +127,7 @@ func TestSetSysctlAssignments(t *testing.T) {
 		},
 		{
 			name: "leaves a glob alone and appends the exact key",
-			// A glob selects parameters beyond the one being fixed, so
-			// rewriting its value would change others silently.
+			// Rewriting a glob's value would change other parameters.
 			in:    "net.ipv4.conf.*.accept_redirects = 1\n",
 			pairs: []string{"net.ipv4.conf.all.accept_redirects=0"},
 			want:  "net.ipv4.conf.*.accept_redirects = 1\n\n# by Hostveil\nnet.ipv4.conf.all.accept_redirects = 0\n",
@@ -165,9 +148,6 @@ func TestSetSysctlAssignments(t *testing.T) {
 	}
 }
 
-// Applying a fix twice is not an error the operator should have to avoid, and
-// a file carrying the same line twice is evidence of a tool that does not
-// know what it has done.
 func TestSetSysctlAssignmentsIsIdempotent(t *testing.T) {
 	stamp := "\n# by Hostveil\n"
 	pairs := []string{"kernel.dmesg_restrict=1"}
@@ -184,14 +164,13 @@ func TestReadAfter(t *testing.T) {
 		origin string
 		want   bool
 	}{
-		// Read after every drop-in, whatever it is named.
 		{"/etc/sysctl.conf", true},
-		// Ubuntu's symlink to it, which is how the legacy file gets its 99.
+		// Ubuntu's symlink to it.
 		{"/etc/sysctl.d/99-sysctl.conf", true},
 		{"/etc/sysctl.d/90-local.conf", true},
 		{"/etc/sysctl.d/10-distro.conf", false},
 		{"/usr/lib/sysctl.d/50-default.conf", false},
-		// Same name in a different directory is masked, never ordered after.
+		// The same name in another directory is masked, never ordered after.
 		{"/usr/lib/sysctl.d/60-hostveil-dmesg-restrict.conf", false},
 	} {
 		if got := readAfter(tc.origin, dropIn); got != tc.want {
@@ -205,7 +184,7 @@ func TestOriginPath(t *testing.T) {
 		{"", ""},
 		{"/etc/sysctl.conf:65", "/etc/sysctl.conf"},
 		{"/etc/sysctl.d/90-local.conf:1", "/etc/sysctl.d/90-local.conf"},
-		// A path may contain a colon, so the line number is cut from the right.
+		// A path may contain a colon.
 		{"/etc/odd:name/sysctl.conf:12", "/etc/odd:name/sysctl.conf"},
 	} {
 		if got := originPath(sysctlFinding(tc.in)); got != tc.want {

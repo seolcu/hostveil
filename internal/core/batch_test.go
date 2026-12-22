@@ -14,18 +14,9 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// A `fix --all` big enough to fill the checkpoint store must still leave every
-// fix it applied reversible.
-//
-// It did not. Pruning runs on every checkpoint save, so a batch that wrote
-// more restore points than the store keeps deleted its own earliest ones:
-// those fixes were unrollbackable the instant they were applied, and nothing
-// told the operator. Two Auto compose rules (no-new-privileges, and a missing
-// restart policy) fire on nearly every stock service, so this is a host with
-// enough containers.
-//
-// The batch size is not tied to the store's cap: the claim is
-// that everything applied stays reversible, whatever the cap happens to be.
+// Pruning runs on every checkpoint save, so a batch larger than the store's cap
+// must not delete the restore points of its own first fixes. The size is
+// above the cap.
 func TestALargeBatchLeavesEveryFixRollbackable(t *testing.T) {
 	const services = 250
 
@@ -77,9 +68,8 @@ func TestALargeBatchLeavesEveryFixRollbackable(t *testing.T) {
 			"%d fixes cannot be undone", services, len(cps), services-len(cps))
 	}
 
-	// Present and usable. List is newest-first, so the last entry is the
-	// batch's first fix: the one pruning destroyed, and the one whose
-	// checkpoint has to still restore the file it backed up.
+	// List is newest first, so the last entry is the batch's first fix, which
+	// pruning would remove first.
 	oldest := cps[len(cps)-1]
 	if _, err := e.Rollback(oldest.ID); err != nil {
 		t.Fatalf("the batch's first fix does not roll back: %v", err)
@@ -93,10 +83,8 @@ func TestALargeBatchLeavesEveryFixRollbackable(t *testing.T) {
 	}
 }
 
-// A fix that exists and cannot be built is a defect in Hostveil, and the
-// batch used to report it as Skipped: the same word it uses for "there is no
-// fix for this finding". One of those is a fact about the host and the other
-// is a bug, and collapsing them is what guarantees the operator never looks.
+// "There is no fix for this" is a fact about the host, and a fix that cannot be
+// built is a bug. Reported as skipped, the operator would never look.
 func TestABatchReportsABrokenFixAsFailedNotSkipped(t *testing.T) {
 	broken := fix.NewRegistry()
 	broken.Register("compose.ds018", func(model.Finding) (fix.Fix, error) {

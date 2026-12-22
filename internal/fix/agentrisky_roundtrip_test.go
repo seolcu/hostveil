@@ -11,8 +11,8 @@ import (
 	"github.com/seolcu/hostveil/internal/fix"
 )
 
-// An OpenClaw gateway bound to the LAN with authentication off, and its
-// sandbox off: the three agent findings that used to be declined.
+// An OpenClaw gateway bound to the LAN with authentication off, and its sandbox
+// off.
 func agentRiskyHost(t *testing.T, dir string) check.Checker {
 	t.Helper()
 	home := filepath.Join(dir, "home")
@@ -37,8 +37,8 @@ func agentRiskyHost(t *testing.T, dir string) check.Checker {
 func TestRiskyAgentFixesClearTheirFindings(t *testing.T) {
 	for id, alsoClears := range map[string][]string{
 		"agent.sandbox-off": nil,
-		// Off the network, no authentication is the runtime's own
-		// single-user default, so rebinding answers both findings.
+		// Off the network, no authentication is the runtime's single-user
+		// default, so rebinding answers both findings.
 		"agent.gateway-exposed": {"agent.auth-disabled"},
 		"agent.auth-disabled":   {"agent.gateway-exposed"},
 	} {

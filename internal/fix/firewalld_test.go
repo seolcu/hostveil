@@ -16,9 +16,7 @@ func commandLines(fx Fix) []string {
 	return out
 }
 
-// firewalld installed and stopped: the SSH allow goes into the permanent
-// configuration before the daemon starts, which is what firewall-offline-cmd
-// is for; the same order as the ufw fix.
+// The SSH allow goes into the permanent configuration before the daemon starts.
 func TestEnablingFirewalldAllowsSSHFirst(t *testing.T) {
 	f := model.NewFinding("firewall.inactive", "No active host firewall", model.SeverityHigh,
 		model.SourceFirewall, model.RemediationReview,

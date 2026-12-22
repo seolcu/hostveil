@@ -7,21 +7,17 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// registerHostRisky wires the host findings that were declined because their
-// remediation is an exec action with consequences a checker cannot weigh:
-// rebooting the host, disabling an account that something might depend on. Each
-// is Review because it is exec, and IndividualOnly because the consequence
-// is the operator's to accept.
+// registerHostRisky wires the host findings whose remediation is an exec action
+// the operator has to accept: a reboot, or disabling an account something might
+// depend on.
 func registerHostRisky(r *Registry) {
 	r.Register("updates.reboot-required", buildScheduleReboot)
 	r.Register("accounts.uid0", buildDisableRogueRoot)
 	r.Register("accounts.weak-password-hash", buildExpireWeakPassword)
 }
 
-// rebootDelay is how long `shutdown -r` waits. Long enough for Hostveil to
-// finish recording the fix and for the operator to read the result on the
-// session the reboot is about to drop; short enough that "later" does not
-// turn into "never". `shutdown -c` cancels it in that window.
+// rebootDelay is how long `shutdown -r` waits: long enough for Hostveil to
+// record the fix and for the operator to read the result or run `shutdown -c`.
 const rebootDelay = "+1"
 
 func buildScheduleReboot(model.Finding) (Fix, error) {
@@ -45,10 +41,8 @@ func buildScheduleReboot(model.Finding) (Fix, error) {
 	}, nil
 }
 
-// firstAccount is the first of a comma-separated "accounts" evidence list.
-// These fixes act on one account at a time, like accounts.emptypassword's:
-// the blast radius of one button is one account, and the rest are reported
-// again on the next scan.
+// firstAccount is the first of a comma-separated "accounts" evidence list. These
+// fixes act on one account at a time; the next scan reports the rest.
 func firstAccount(f model.Finding) (string, error) {
 	account, _, _ := strings.Cut(f.Evidence["accounts"], ", ")
 	if account == "" {

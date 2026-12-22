@@ -18,18 +18,12 @@ var publishFixes = map[string]bool{
 // linkConsequences sets ResolvedBy on the findings that report, from another
 // domain, a port a compose file publishes on every interface.
 //
-// One published port shows up three times: compose says the file publishes
-// it (compose.ds018, with a fix that binds it to 127.0.0.1), the ports domain
-// sees docker-proxy listening on it (ports.exposed-datastore, Manual, since
-// there is no listener config to edit), and with ufw on, the firewall domain
-// sees it bypass ufw (firewall.docker-bypass). The compose fix and a recreate
-// remove all three, and a rescan shows it. Without the link, the
-// projection beside the score left the other two standing, so it promised
-// less than "fix all safe" delivered.
+// One published port appears in the compose, ports and firewall domains, and the
+// compose fix removes all three. Without the link the projected score would
+// promise less than the fix delivers.
 //
 // The link is by host port and only to docker-proxy listeners and Docker's
-// published ports: a native service on the same port is not something a
-// compose file can close.
+// published ports, because a compose file cannot close a native service's port.
 func linkConsequences(findings []model.Finding) {
 	byPort := map[string]string{}
 	for _, f := range findings {
@@ -57,10 +51,10 @@ func linkConsequences(findings []model.Finding) {
 	}
 }
 
-// coveredPorts reads a list written "5432 (owner), 6379 (owner)" and returns
-// the compose findings that cover every port in it, or nil when any port is
-// not covered (or, with owner set, is held by anything else), because then
-// the finding outlives the compose fixes.
+// coveredPorts reads a list written "5432 (owner), 6379 (owner)" and returns the
+// compose findings that cover every port in it. It returns nil when any port is
+// not covered or, with owner set, is held by another process, because the
+// finding then outlives the compose fixes.
 func coveredPorts(list string, byPort map[string]string, owner string) []string {
 	var keys []string
 	seen := map[string]bool{}

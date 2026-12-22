@@ -10,14 +10,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// registerDockerd wires the Docker daemon findings. Every one of them was
-// declined because the daemon reads its configuration once, at start: an
-// edit to daemon.json changed nothing until a restart that stops every
-// container on the host. AfterWrite is the answer to that (the restart is
-// part of the action, and a daemon that refuses the new file gets the old one
-// back) so each of these is now a fix that is in force when it reports
-// success. They are all IndividualOnly: restarting Docker is the operator's
-// outage to schedule.
+// registerDockerd wires the Docker daemon findings. The daemon reads its
+// configuration only at start, so AfterWrite restarts it as part of the action.
 func registerDockerd(r *Registry) {
 	r.Register("dockerd.no-new-privileges", buildDockerdNoNewPrivileges)
 	r.Register("dockerd.userns-remap", buildDockerdUsernsRemap)
@@ -28,10 +22,8 @@ func registerDockerd(r *Registry) {
 	r.Register("dockerd.group-members", buildDockerdRemoveGroupMember)
 }
 
-// dockerdValidate is `dockerd --validate`, Docker 23's own check of a config
-// file. Older daemons do not have it, fail it on the original file as well,
-// and runEditValidator's control run then sets it aside so it cannot
-// block a good edit.
+// dockerdValidate is Docker 23's own check of a config file. Older daemons fail
+// it on the original file too, and runEditValidator then ignores it.
 var dockerdValidate = []string{"dockerd", "--validate", "--config-file", VerifyPathToken}
 
 var restartDocker = [][]string{{"systemctl", "restart", "docker"}}
@@ -60,8 +52,7 @@ func daemonKeyEdit(p, key, raw, label, benefit, warning string) Action {
 
 // daemonDefaultFix offers a daemon-wide default two ways: written and put in
 // force by restarting Docker now, or written and left for the operator's own
-// restart. The first is what fixes the finding; the second is for the host
-// where now is the wrong time.
+// restart.
 func daemonDefaultFix(f model.Finding, key, raw, label, benefit, risk string) (Fix, error) {
 	p, err := daemonJSONPath(f)
 	if err != nil {
@@ -117,13 +108,10 @@ func buildDockerdLiveRestore(f model.Finding) (Fix, error) {
 			"containers keep running through it.")
 	a.AfterWrite = [][]string{{"systemctl", "reload", "docker"}}
 	// A reload applies the keys the file has and leaves the rest as they are,
-	// so the rollback, which removes the key, needs a restart for the daemon
-	// to drop it. Found by scripts/e2e/individual.sh on a real Docker.
+	// so the rollback, which removes the key, needs a restart.
 	a.AfterRestore = restartDocker
-	// Auto: one daemon.json key with a checkpoint, applied by a reload that
-	// stops no container, on a host the checker has already confirmed is not
-	// a swarm node. Nothing about it can cut off access or has a second
-	// right answer. The restart on rollback is an operator's action.
+	// Auto: the reload stops no container, and the checker reports this only
+	// on a host that is not a swarm node.
 	return Fix{Label: "Keep containers running across daemon restarts", Kind: model.RemediationAuto,
 		Actions: []Action{a}}, nil
 }
@@ -136,9 +124,8 @@ func splitList(s string) []string {
 }
 
 // removeTCPAction takes the network endpoints off whichever source declared
-// them. A finding whose endpoints come from both daemon.json and the unit
-// cannot be one action (Docker refuses to start with hosts in both anyway,
-// so a daemon that answered has them in one) and is declined.
+// them. Docker refuses to start with hosts in both daemon.json and the unit, so
+// a finding that names both is declined.
 func removeTCPAction(f model.Finding) (Action, error) {
 	fileEPs, unitEPs := splitList(f.Metadata["file_endpoints"]), splitList(f.Metadata["unit_endpoints"])
 	benefit := "Nothing on the network can reach the Docker API any more, which closes a port that is root on " +
@@ -228,10 +215,10 @@ func buildDockerdRemoveTCP(f model.Finding) (Fix, error) {
 		IndividualOnly: true, Actions: []Action{a}}, nil
 }
 
-// buildDockerdRequireClientCerts offers both answers to a TLS socket that
-// does not verify clients: remove it, or make it verify. The second is only
-// possible from daemon.json, and only works if a CA is configured, which the
-// daemon's own refusal to start will say, and the revert will undo.
+// buildDockerdRequireClientCerts offers both answers to a TLS socket that does
+// not verify clients: make it verify, or remove it. The first is only possible
+// from daemon.json and needs a configured CA; without one the daemon refuses to
+// start and the edit is reverted.
 func buildDockerdRequireClientCerts(f model.Finding) (Fix, error) {
 	var actions []Action
 	if f.Metadata["unit_endpoints"] == "" && f.Metadata["daemon_json"] != "" {
@@ -256,10 +243,9 @@ func buildDockerdRequireClientCerts(f model.Finding) (Fix, error) {
 		IndividualOnly: true, Actions: actions}, nil
 }
 
-// buildDockerdSocketMode fixes the mode twice: in a docker.socket drop-in, so
-// it survives the next start, and on the live socket, so it is true now.
-// Restarting docker.socket would stop the daemon with it, which is an outage
-// this finding does not need.
+// buildDockerdSocketMode sets the mode in a docker.socket drop-in, so it
+// survives the next start, and on the live socket, so it holds now. Restarting
+// docker.socket would stop the daemon with it.
 func buildDockerdSocketMode(f model.Finding) (Fix, error) {
 	sock := f.Evidence["path"]
 	if sock == "" {

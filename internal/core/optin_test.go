@@ -43,9 +43,7 @@ func hasSource(r model.Report, src model.Source) (finding, domain, axis bool) {
 	return
 }
 
-// An opt-in domain the operator did not ask for leaves no trace: no findings, no domain
-// row, and no N/A axis. A domain that could not run keeps its N/A row; this
-// one was never going to run, and saying N/A on every scan is noise.
+// A domain that could not run keeps its N/A row. This one was never going to run.
 func TestAnOptInDomainIsLeftOutUnlessAskedFor(t *testing.T) {
 	r := optInEngine(t, t.TempDir()).Scan(context.Background(), nil)
 	if f, d, a := hasSource(r, model.SourceForensic); f || d || a {
@@ -69,8 +67,8 @@ func TestOnlyCanNameAnOptInDomainDirectly(t *testing.T) {
 	}
 }
 
-// Turning the domain off between two scans changes nothing on the host, so
-// the delta must not announce its findings resolved.
+// Turning the domain off changes nothing on the host, so the delta must not
+// announce its findings as resolved.
 func TestTurningAnOptInDomainOffResolvesNothing(t *testing.T) {
 	dir := t.TempDir()
 	optInEngine(t, dir, model.SourceForensic).Scan(context.Background(), nil)

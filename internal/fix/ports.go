@@ -40,15 +40,9 @@ func buildRedisDirective(key, line, label, benefit string) Builder {
 	}
 }
 
-// buildUFWDenyPort closes one exposed port with a ufw rule placed ahead of
-// every other, so an earlier allow cannot win. It is the remediation that
-// fits all seventeen products on the ports lists at once; binding each to
-// loopback is a different file and syntax per product, and the finding
-// carries none of them.
-//
-// The checker offers it only where ufw is running and the port is not
-// Docker's, and reads ufw's rules back the same way ufw applies them, so the
-// re-check sees the port closed.
+// buildUFWDenyPort closes one exposed port with a ufw rule placed ahead of every
+// other, so an earlier allow cannot win. The checker offers it only where ufw is
+// running and the port is not Docker's.
 func buildUFWDenyPort(f model.Finding) (Fix, error) {
 	port := f.Evidence["port"]
 	if port == "" {
@@ -58,13 +52,10 @@ func buildUFWDenyPort(f model.Finding) (Fix, error) {
 		return firewalldRejectPort(f, port)
 	}
 	rule := port + "/tcp"
-	// The allow goes first. ufw treats a deny with the same match as an
-	// allow already in the ruleset as a duplicate: "Skipping inserting
-	// existing rule", exit 0, so prepending alone did nothing on exactly the
-	// host this finding fires on, one with that port allowed, while the fix
-	// reported success. Found on a real ufw by scripts/e2e/individual.sh.
-	// Deleting a rule that is not there is also exit 0, and prepend works on
-	// an empty ruleset, so the pair is safe whatever the ruleset held.
+	// The allow goes first. ufw treats a deny with the same match as an existing
+	// allow as a duplicate ("Skipping inserting existing rule", exit 0), so
+	// prepending alone does nothing. Deleting a rule that is not there also
+	// exits 0.
 	cmds := [][]string{{"ufw", "delete", "allow", rule}, {"ufw", "prepend", "deny", rule}}
 	what := f.Service
 	if what == "" {
@@ -86,12 +77,10 @@ func buildUFWDenyPort(f model.Finding) (Fix, error) {
 		}}}, nil
 }
 
-// firewalldRejectPort is buildUFWDenyPort for firewalld: a rich rule that
-// rejects the port, at a negative priority so firewalld applies it before
-// the zone's ports and services, which is what lets it close a port the
-// zone opened, the case this finding fires on. On a real Fedora 44 the port
-// answered from outside with the zone opening it and stopped with this rule.
-// It goes in at runtime and permanently. A reload would drop any rule somebody added without --permanent.
+// firewalldRejectPort is buildUFWDenyPort for firewalld: a rich rule at a
+// negative priority, which firewalld applies before the zone's own ports and
+// services. It is added at runtime and permanently, because a reload would drop
+// any rule somebody added without --permanent.
 func firewalldRejectPort(f model.Finding, port string) (Fix, error) {
 	zone := f.Evidence["zone"]
 	if zone == "" {

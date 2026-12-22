@@ -6,8 +6,8 @@ import (
 	"testing"
 )
 
-// The whole reason this package exists: an operator's comments are still
-// there afterwards, and a one-key change is a one-line diff.
+// The operator's comments must survive, and a one-key change must be a
+// one-line diff.
 func TestSetKeepsEverythingItWasNotAskedToChange(t *testing.T) {
 	src := `{
   // The gateway is reachable from the tailnet only.
@@ -49,8 +49,6 @@ func TestSetKeepsEverythingItWasNotAskedToChange(t *testing.T) {
 		t.Errorf("value not replaced, or the trailing comma was eaten:\n%s", got)
 	}
 
-	// Exactly one line differs. A fix that reflows a config the operator
-	// maintains is a fix whose diff cannot be reviewed.
 	if n := changedLines(src, got); n != 1 {
 		t.Errorf("changed %d lines, want 1:\n%s", n, got)
 	}
@@ -120,9 +118,8 @@ func TestSetRefusesAPathThatIsNotThere(t *testing.T) {
 	}
 }
 
-// A key with a literal dot in it spells the same dotted path as a nested one,
-// and neither this package nor the checker's lookup can tell them apart. The
-// answer is to refuse.
+// A key with a literal dot spells the same path as a nested one, and the
+// checker's lookup cannot tell them apart either.
 func TestAmbiguousDottedKeyIsRefused(t *testing.T) {
 	d, err := Load([]byte(`{"a":{"b":1},"a.b":2}`))
 	if err != nil {
@@ -182,8 +179,7 @@ func TestOverlappingPatchesAreRejected(t *testing.T) {
 	}
 }
 
-// A "//" inside a string is not a comment, and a value containing braces must
-// not end the object early. Both would corrupt a config silently.
+// Mistaking string contents for structure would corrupt the config.
 func TestStringContentsAreNotStructure(t *testing.T) {
 	src := `{"a":"https://example.com/x","b":"} not the end {","c":true}`
 	d, err := Load([]byte(src))
@@ -218,11 +214,8 @@ func TestNoEditsReturnsTheSourceUnchanged(t *testing.T) {
 	}
 }
 
-// FuzzJSON5Edit holds the package's central promise against arbitrary input:
-// an edit either fails completely or produces a document that decodes to the
-// original tree with exactly the one key changed. Silently changing anything
-// else is the failure this exists to catch, because the file being edited is
-// the operator's own and there is no re-encode to fall back to.
+// An edit either fails or produces a document that decodes to the original tree
+// with exactly one key changed.
 func FuzzJSON5Edit(f *testing.F) {
 	f.Add(`{"a":1,"b":{"c":true}}`, "b.c")
 	f.Add("{\n  // note\n  \"a\": \"x\", /* t */\n}\n", "a")

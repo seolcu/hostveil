@@ -64,12 +64,10 @@ func registerSSH(r *Registry) {
 		"Existing workflows that hop through this host using a forwarded agent will stop working."))
 }
 
-// buildKbdInteractive disables keyboard-interactive authentication by
-// setting whichever keyword is in force. The checker records it in
-// the finding: sshd treats ChallengeResponseAuthentication as an alias for
-// KbdInteractiveAuthentication and keeps the first value it sees for either,
-// so writing the modern keyword into a file where the old alias already
-// appears earlier would change nothing while claiming to have fixed it.
+// buildKbdInteractive disables keyboard-interactive authentication by setting
+// whichever keyword is in force. sshd treats ChallengeResponseAuthentication as
+// an alias for KbdInteractiveAuthentication and keeps the first value it sees for
+// either, so adding the modern keyword below the old alias would change nothing.
 func buildKbdInteractive(f model.Finding) (Fix, error) {
 	path, err := sshConfigPath(f)
 	if err != nil {
@@ -99,14 +97,8 @@ func sshConfigPath(f model.Finding) (string, error) {
 	return path, nil
 }
 
-// sshEdit builds an edit action that sets one sshd directive.
-//
-// Every SSH fix carries `sshd -t`, which parses the *effective* config
-// (including whatever the Include directives pull in) and exits non-zero if
-// sshd would refuse it. This is the domain where an unvalidated write is
-// worst: sshd keeps serving from the config it already loaded, so a broken
-// file looks like nothing at all until the next restart, and repairing it
-// then needs the SSH access it just removed.
+// sshEdit builds an edit action that sets one sshd directive. `sshd -t` parses
+// the effective config, Include files too. See Action.VerifyCmd.
 func sshEdit(path, label, benefit, warning, key, value string) Action {
 	return Action{
 		Label:   label,
@@ -136,16 +128,15 @@ func buildSSHAuto(key, value, label, benefit, warning string) Builder {
 	}
 }
 
-// buildRootLogin offers two independent alternatives for PermitRootLogin,
-// so it is a Review fix.
+// buildRootLogin offers two independent alternatives for PermitRootLogin, so it
+// is a Review fix, except where root's password is locked.
 func buildRootLogin(f model.Finding) (Fix, error) {
 	path, err := sshConfigPath(f)
 	if err != nil {
 		return Fix{}, err
 	}
-	// Root's password is locked, so no password login as root works today
-	// and prohibit-password cannot take one away. See markRootLocked in
-	// internal/check/ssh.
+	// No password login as root works today, so prohibit-password cannot take
+	// one away. See markRootLocked in internal/check/ssh.
 	if f.Evidence["root password"] == "locked" {
 		return Fix{
 			Label: "Restrict root login over SSH",

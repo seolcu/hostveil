@@ -18,8 +18,8 @@ func ev(id string, sev model.Severity, src model.Source, rem model.RemediationKi
 	return model.NewFinding(id, "t", sev, src, rem, opts...)
 }
 
-// One published port is reported by three domains; the compose fix removes
-// all three, and a native service on another port is left alone.
+// One published port is reported by three domains. The compose fix removes all
+// three, and leaves a native service on another port alone.
 func TestConsequencesLinkToTheComposeFixThatClosesThem(t *testing.T) {
 	db := ev("compose.ds018", model.SeverityHigh, model.SourceCompose, model.RemediationAuto, "db", "port", "5432")
 	fs := []model.Finding{

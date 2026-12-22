@@ -1,22 +1,19 @@
 package fix_test
 
 import (
-	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/seolcu/hostveil/internal/check"
 	"github.com/seolcu/hostveil/internal/check/checktest"
 	composecheck "github.com/seolcu/hostveil/internal/check/compose"
 	"github.com/seolcu/hostveil/internal/fix"
 	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// One service carrying every setting the risky compose fixes remove, so each
-// fix is checked against the others still standing: clearing its own finding
-// is not enough, it must leave every neighbour exactly as it was.
+// composeRisky carries every setting the risky compose fixes remove, so a fix that
+// also clears a neighbour shows.
 const composeRisky = `services:
   app:
     image: example/app:1.0   # not a datastore, so ds018 stays quiet
@@ -42,37 +39,29 @@ var composeRiskyIDs = []string{
 	"compose.ds016", "compose.ds017", "compose.ds022", "compose.ds009",
 }
 
-// riskyHost is a host carrying composeRisky, read through the runner the
-// compose checker discovers projects with.
-type riskyHost struct {
-	checker *composecheck.Checker
-	runner  *checktest.Runner
-}
-
-func composeRiskyHost(t *testing.T, dir string) riskyHost {
+func composeRiskyHost(t *testing.T, dir string) platform.Env {
 	t.Helper()
 	path := filepath.Join(dir, "docker-compose.yml")
 	if err := os.WriteFile(path, []byte(composeRisky), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return riskyHost{checker: composecheck.New(), runner: checktest.ComposeProjects(map[string]string{"stack": path})}
+	return checktest.ComposeProjects(map[string]string{"stack": path}).Env()
 }
 
 func TestEveryRiskyComposeFixClearsItsFindingAndNoOther(t *testing.T) {
 	for _, id := range composeRiskyIDs {
 		t.Run(id, func(t *testing.T) {
-			checker := composeRiskyHost(t, t.TempDir())
-			before := runRisky(t, checker)
+			env := composeRiskyHost(t, t.TempDir())
+			before := runCheckerIn(t, composecheck.New(), env)
 			f, ok := before[id]
 			if !ok {
 				t.Fatalf("the checker did not flag %s on a host built to trip it; it found %v", id, keysOf(before))
 			}
 			in, out := applyFirstAlternative(t, f)
-			after := runRisky(t, checker)
+			after := runCheckerIn(t, composecheck.New(), env)
 
-			// The cap_add rule reports the first dangerous capability it
-			// meets, so dropping NET_ADMIN surfaces SYS_ADMIN under the same
-			// ID. That is the next finding; this one is gone.
+			// The cap_add rule reports the first dangerous capability it meets, so
+			// dropping NET_ADMIN surfaces SYS_ADMIN under the same ID.
 			if g, still := after[id]; still && g.Evidence["capability"] == f.Evidence["capability"] {
 				t.Errorf("%s survived its own fix.\n--- before ---\n%s\n--- after ---\n%s", id, in, out)
 			}
@@ -94,12 +83,9 @@ func TestEveryRiskyComposeFixClearsItsFindingAndNoOther(t *testing.T) {
 	}
 }
 
-// Every one of these is offered only on its own. A reviewed batch applies the
-// first alternative of anything Review without asking, and these are Review
-// because somebody has to ask.
 func TestRiskyComposeFixesAreReviewAndIndividualOnly(t *testing.T) {
-	checker := composeRiskyHost(t, t.TempDir())
-	found := runRisky(t, checker)
+	env := composeRiskyHost(t, t.TempDir())
+	found := runCheckerIn(t, composecheck.New(), env)
 	for _, id := range composeRiskyIDs {
 		f, ok := found[id]
 		if !ok {
@@ -123,18 +109,4 @@ func TestRiskyComposeFixesAreReviewAndIndividualOnly(t *testing.T) {
 			}
 		}
 	}
-}
-
-func runRisky(t *testing.T, h riskyHost) map[string]model.Finding {
-	t.Helper()
-	fs, err := h.checker.Check(context.Background(), h.runner.Env())
-	var pe *check.PartialError
-	if err != nil && !errors.As(err, &pe) {
-		t.Fatalf("compose check: %v", err)
-	}
-	out := map[string]model.Finding{}
-	for _, f := range fs {
-		out[f.ID] = f
-	}
-	return out
 }

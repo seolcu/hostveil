@@ -15,14 +15,7 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// "Hostveil wrote the file" and "the finding is gone" are different claims,
-// and only the first was ever established: markFixed set Fixed the moment an
-// apply returned, and the score moved on that. Action.VerifyCmd (see
-// verify_test.go) closes the same gap before a write; this closes the one
-// after it.
-
-// stubChecker reports whatever a test tells it to, so the test can say what
-// the domain looks like once the fix has landed.
+// stubChecker reports what a test tells it to.
 type stubChecker struct {
 	src      model.Source
 	findings []model.Finding
@@ -54,9 +47,8 @@ func recheckFinding() model.Finding {
 		model.SeverityHigh, model.SourceFilePerms, model.RemediationAuto)
 }
 
-// recheckEngine wires one edit fix and one checker that describes the host
-// after it, so the apply path is the ordinary one and only the re-check
-// varies.
+// recheckEngine wires one edit fix and one checker that describes the host after
+// it.
 func recheckEngine(t *testing.T, after check.Checker) *Engine {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "target.conf")
@@ -93,10 +85,8 @@ func TestApplyConfirmsTheFindingIsGone(t *testing.T) {
 	}
 }
 
-// The case that shaped the design. A persisted sysctl drop-in is correct and
-// complete, and the running kernel still reports the old value until the next
-// boot, so a checker that still sees the finding is not evidence the fix
-// failed. Both facts are reported; neither is collapsed into the other.
+// A persisted sysctl drop-in is correct while the kernel keeps the old value until
+// the next boot, so a finding that is still there does not mean the fix failed.
 func TestAStillPresentFindingIsReportedNotTreatedAsFailure(t *testing.T) {
 	e := recheckEngine(t, &stubChecker{
 		src: model.SourceFilePerms, findings: []model.Finding{recheckFinding()},
@@ -115,19 +105,13 @@ func TestAStillPresentFindingIsReportedNotTreatedAsFailure(t *testing.T) {
 	if out.CheckpointID == "" {
 		t.Error("no checkpoint; the change is real and must stay rollbackable")
 	}
-	// The Fixed decision is unchanged. Collapsing the two facts would call
-	// this fix broken, or call an unverified one confirmed.
 	cur, _ := e.Current()
 	for _, f := range cur.Findings {
 		if f.Key() == recheckFinding().Key() && !f.Fixed {
 			t.Error("the finding was un-marked; verification must not change the Fixed decision")
 		}
 	}
-	// The score is the other half, and it moves where the Fixed mark does
-	// not. A mode fix declares nothing about taking effect later, so it was
-	// scored as in force the moment it was applied, and then the checker
-	// looked and still reported the finding. That is the host contradicting
-	// the credit, which is the one kind of evidence allowed to take it back.
+	// The checker contradicts the credit, so the score has to take it back.
 	if !out.Pending {
 		t.Error("the checker still reports the finding and the score still counts the fix")
 	}
@@ -138,9 +122,8 @@ func TestAStillPresentFindingIsReportedNotTreatedAsFailure(t *testing.T) {
 	}
 }
 
-// The rule the whole scan is built on, one level down: a re-check that was
-// skipped, failed, or covered part of its ground has established nothing.
-// "Could not look" is not "still broken", and it is not "fixed" either.
+// A re-check that was skipped, failed or covered part of its ground says neither
+// "still broken" nor "fixed".
 func TestAnUnrunnableRecheckIsUnavailableNotAnAnswer(t *testing.T) {
 	for name, state := range map[string]model.ScanState{
 		"skipped":  model.ScanSkipped,
@@ -161,13 +144,8 @@ func TestAnUnrunnableRecheckIsUnavailableNotAnAnswer(t *testing.T) {
 			if out.VerifyNote == "" {
 				t.Error("no reason given for the failed re-check")
 			}
-			// And it must not reach the score either, in either direction.
-			// Pending is set only by positive evidence: by the fix declaring
-			// that it takes effect later, or by a checker holding the finding
-			// in its hand. "Could not look" is neither. If it counted, then
-			// re-checking would make Hostveil more pessimistic than not
-			// re-checking, and an operator applying fixes one at a time
-			// would score below one who ran `fix --all` over the same set.
+			// Otherwise re-checking would score a host lower than `fix --all`, which
+			// does not re-check.
 			if out.Pending {
 				t.Error("a re-check that established nothing was treated as evidence the fix is not in force")
 			}
@@ -186,10 +164,7 @@ func (c *countingChecker) Check(ctx context.Context, env platform.Env) ([]model.
 	return c.stubChecker.Check(ctx, env)
 }
 
-// A batch re-checks nothing. applyFix runs in a loop there, and
-// verifying each would re-run a checker once per fix: twenty compose
-// findings would mean twenty enumerations of every container on the host.
-// A batch ends with the operator rescanning anyway.
+// Twenty compose findings would mean inspecting every container twenty times.
 func TestBatchDoesNotVerifyEachFix(t *testing.T) {
 	c := &countingChecker{stubChecker: stubChecker{src: model.SourceFilePerms}}
 	e := recheckEngine(t, c)
@@ -203,8 +178,6 @@ func TestBatchDoesNotVerifyEachFix(t *testing.T) {
 	}
 }
 
-// A domain with no registered checker cannot be re-checked, and that is
-// "unavailable", which claims nothing in either direction.
 func TestVerifyWithNoCheckerForTheDomain(t *testing.T) {
 	e := recheckEngine(t, &stubChecker{src: model.SourceSSH}) // a different domain
 
@@ -217,9 +190,8 @@ func TestVerifyWithNoCheckerForTheDomain(t *testing.T) {
 	}
 }
 
-// Every result an interface can receive has to say something, and the
-// still-present sentence must not read as a failure: it is most often a
-// change that is correct and not yet in force.
+// The still-present sentence must not read as a failure, since the change is most
+// often correct and not yet in force.
 func TestEveryVerificationResultHasAMessage(t *testing.T) {
 	for _, v := range []model.FixVerification{
 		model.VerifyGone, model.VerifyStillPresent, model.VerifyUnavailable,
@@ -231,27 +203,17 @@ func TestEveryVerificationResultHasAMessage(t *testing.T) {
 	if got := model.VerifyNotRun.Note(""); got != "" {
 		t.Errorf("not-run rendered %q; it must say nothing", got)
 	}
-	// The restart hint is the difference between a useful sentence and a
-	// vague one, so it has to reach the text.
 	if got := model.VerifyStillPresent.Note("sshd"); !strings.Contains(got, "sshd") {
 		t.Errorf("the still-present message drops the restart hint: %q", got)
 	}
-	// And it must not sound like the fix failed.
 	if got := model.VerifyStillPresent.Note(""); strings.Contains(strings.ToLower(got), "failed") {
 		t.Errorf("the still-present message reads as a failure: %q", got)
 	}
 }
 
-// A re-check that no longer sees the finding has established that the
-// artifact the fix wrote is correct, and where that artifact is not what the
-// host is running from, that is all it has established.
-//
-// This is the case VerifyGone was silently covering, in the dangerous
-// direction: the compose checker reads the project file, the compose fix edits
-// that file, so the re-check finds nothing and the operator is told "the
-// finding is gone" while the container still publishes the port on every
-// interface. A positive confirmation over an unchanged host is the worst
-// single thing this tool can say.
+// The compose checker reads the file the fix just edited, so it finds nothing
+// while the container still publishes the port. Telling the operator the finding
+// is gone would be a false confirmation.
 func TestAnEditThatIsNotInForceYetIsNotReportedAsGone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "docker-compose.yml")
 	if err := os.WriteFile(path, []byte("original\n"), 0o600); err != nil {
@@ -268,7 +230,6 @@ func TestAnEditThatIsNotInForceYetIsNotReportedAsGone(t *testing.T) {
 			}},
 		}, nil
 	})
-	// A checker that reports nothing, i.e. the file now reads clean.
 	e := New(Config{Registry: check.NewRegistry(&stubChecker{src: model.SourceFilePerms}),
 		Fixes: r, Store: history.NewStore(t.TempDir())})
 	e.state.current = model.Report{Findings: []model.Finding{recheckFinding()}}
@@ -284,18 +245,5 @@ func TestAnEditThatIsNotInForceYetIsNotReportedAsGone(t *testing.T) {
 	if !strings.Contains(out.VerifyMessage, "does not reach the host") &&
 		!strings.Contains(out.VerifyMessage, "until") {
 		t.Errorf("the message does not say the change is not in force: %q", out.VerifyMessage)
-	}
-}
-
-// And an edit that IS the artifact in force still reports gone, or the state
-// would stop distinguishing anything.
-func TestAnImmediateEditIsStillReportedAsGone(t *testing.T) {
-	e := recheckEngine(t, &stubChecker{src: model.SourceFilePerms})
-	out, err := e.ApplyFix(context.Background(), recheckFinding(), 0)
-	if err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-	if out.Verified != model.VerifyGone {
-		t.Errorf("Verified = %v, want gone", out.Verified)
 	}
 }

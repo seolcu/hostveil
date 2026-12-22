@@ -5,14 +5,8 @@ import (
 	"fmt"
 )
 
-// Decode parses a JSON5 document into a generic tree.
-//
-// Strict JSON is tried first and the strip pass only runs when that fails,
-// so an ordinary JSON config never pays for the tolerance. The tolerance is
-// not a nicety: OpenClaw documents its config as JSON5 and users comment it
-// heavily, so without it a commented config would be unparseable, every
-// OpenClaw host would report Degraded, and a flag that means "partial
-// coverage" everywhere means nothing anywhere.
+// Decode parses a JSON5 document into a generic tree. Strict JSON is tried
+// first, so an ordinary JSON config skips the Strip pass.
 func Decode(b []byte) (map[string]any, error) {
 	var m map[string]any
 	if err := json.Unmarshal(b, &m); err == nil {
@@ -24,14 +18,12 @@ func Decode(b []byte) (map[string]any, error) {
 	return m, nil
 }
 
-// Strip removes line comments, block comments, and trailing commas, converts
-// single-quoted strings to double-quoted JSON strings, and quotes bare object
-// keys, leaving something encoding/json will accept.
+// Strip removes comments and trailing commas, converts single-quoted strings to
+// double-quoted ones and quotes bare object keys, leaving something
+// encoding/json accepts.
 //
-// It tracks both double- and single-quoted string literals so a "//" inside a
-// value (a URL, most often) is never mistaken for a comment. Comments are
-// replaced by nothing, except for the newline that ends a line comment, which
-// is kept so that a trailing comma before it is still recognised.
+// It tracks string literals, so a "//" inside a value is kept. The newline that
+// ends a line comment is kept too.
 func Strip(b []byte) []byte {
 	out := make([]byte, 0, len(b))
 	var quote byte
@@ -119,9 +111,8 @@ func Strip(b []byte) []byte {
 	return normalizeJSON5(out)
 }
 
-// normalizeJSON5 quotes bare object keys and removes any trailing comma whose
-// next non-space character closes an object or array. Single-quoted strings
-// and comments have already been normalized by Strip.
+// normalizeJSON5 quotes bare object keys and removes trailing commas. It
+// expects Strip to have removed comments and single quotes already.
 func normalizeJSON5(b []byte) []byte {
 	out := make([]byte, 0, len(b))
 	var stack []byte

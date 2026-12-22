@@ -1,7 +1,6 @@
-// Package core is Hostveil's shared engine: the single object every UI
-// (CLI, TUI, Web) calls. All scanning, scoring, and fix
-// preview/apply/rollback orchestration lives here exactly once, so no UI
-// ever re-implements it.
+// Package core is Hostveil's shared engine, the single object every UI (CLI,
+// TUI, web) calls. Scanning, scoring and the preview, apply and rollback of
+// fixes live here.
 package core
 
 import (
@@ -26,15 +25,11 @@ type Config struct {
 	Store    *history.Store         // nil = default per-user dir
 	Runner   platform.CommandRunner // nil = platform.DefaultRunner
 	AI       ai.Explainer           // nil = ai.Noop (advisory AI disabled)
-	// Version is the Hostveil build version, carried only so a crash record
-	// (internal/diagnostics) written from inside a fix or a checker names the
-	// build it happened on. Empty is fine: cmd/hostveil is the only caller
-	// that has a real one to give, and every core test that never sets it
-	// still gets a usable, if blank, record.
+	// Version is the build version, carried for crash records
+	// (internal/diagnostics). It may be empty.
 	Version string
-	// OptIn names the opt-in domains (model.Source.OptIn) a full scan runs.
-	// The rest of the opt-in domains are left out of the scan, the report
-	// and the score, as if they were not registered. ScanOptions.Only can
+	// OptIn names the opt-in domains (model.Source.OptIn) a full scan runs. The
+	// others are left out as if they were not registered. ScanOptions.Only can
 	// still name one directly.
 	OptIn []model.Source
 }
@@ -51,19 +46,15 @@ type Engine struct {
 	optIn    []model.Source
 
 	// applyMu serializes everything that mutates the host or replaces the
-	// current report: scans, fix applications, and rollbacks. It is always
-	// taken OUTSIDE the report state's own lock, never while holding it.
+	// current report: scans, fixes and rollbacks. The web dashboard serves
+	// requests concurrently, and two edits of one file at once would lose the
+	// first while both checkpoints record success.
 	//
-	// Without it the web dashboard (which serves requests concurrently)
-	// could run two applyEdits against one compose file at once. Each reads
-	// the file, transforms its own copy, and writes; the later write erases
-	// the earlier fix while both checkpoints record success and both findings
-	// are marked Fixed. That is silent data loss in the one subsystem whose
-	// entire promise is that changes are recorded and reversible.
+	// It is always taken outside the report state's own lock.
 	applyMu sync.Mutex
 
-	// state is the last scan and everything derived from it. It carries
-	// its own lock, which is always taken INSIDE applyMu, never around it.
+	// state is the last scan and everything derived from it. Its own lock is
+	// always taken inside applyMu.
 	state reportState
 }
 
@@ -94,19 +85,10 @@ type ScanOptions struct {
 // Partial reports whether the options describe less than a full scan.
 func (o ScanOptions) Partial() bool { return len(o.Only) > 0 }
 
-// PlannedDomains names the domains a scan with these options will run, in the
-// order the registry holds them.
-//
-// A progress display needs a denominator and the event stream cannot supply
-// one: a checker reports when it starts and when it finishes, so a reader can
-// count what has happened and never what is left. model.AllSources() is the
-// wrong answer: it is the domains that exist, including ones this engine
-// was not built with, and it ignores Only entirely.
-//
-// The selection is shared with ScanWith. A plan that
-// disagrees with the run is worse than no plan: a bar that reaches eleven of
-// twelve and stops there reads as a hang, which is the one thing a progress
-// display exists to rule out.
+// PlannedDomains names the domains a scan with these options will run, in
+// registry order, so that a progress display knows how many to expect. It shares
+// its selection with ScanWith, because a plan that disagrees with the run leaves
+// a progress bar short of its end.
 func (e *Engine) PlannedDomains(opts ScanOptions) []model.Source {
 	planned := e.plannedCheckers(opts)
 	out := make([]model.Source, 0, len(planned))
@@ -133,35 +115,28 @@ func (e *Engine) plannedCheckers(opts ScanOptions) []check.Checker {
 	return subset
 }
 
-// Scan runs every checker concurrently, scores the merged findings, stores
-// the result as the engine's current report, and returns it. progress may
-// be nil; if non-nil it receives a ScanEvent as each checker starts and
-// finishes.
+// Scan runs every checker concurrently, scores the merged findings, stores the
+// result as the current report and returns it. If progress is non-nil it
+// receives a ScanEvent as each checker starts and finishes.
 func (e *Engine) Scan(ctx context.Context, progress chan<- model.ScanEvent) model.Report {
 	return e.ScanWith(ctx, progress, ScanOptions{})
 }
 
 // ScanWith is Scan with domain selection.
 //
-// A partial scan is never persisted and computes no delta. Saving it would
-// make the partial report the baseline: the next full scan would announce
-// every finding from the skipped domains as newly appeared, and the
-// operator's last complete report on disk would have been overwritten by a
-// narrower one. The in-memory current report is still replaced, so a fix
-// in the same process works on what was just scanned.
+// A partial scan is not persisted and computes no delta. As a baseline it would
+// make the next full scan report every finding of the skipped domains as new.
+// The in-memory report is still replaced, so a fix in the same process works on
+// what was just scanned.
 func (e *Engine) ScanWith(ctx context.Context, progress chan<- model.ScanEvent, opts ScanOptions) model.Report {
-	// A scan replaces the current report wholesale, so it must not overlap a
-	// fix: the replacement would drop the Fixed flag the fix had just set,
-	// and the scan would be reading files another goroutine is mid-write on.
+	// A scan that overlapped a fix would drop the Fixed flag the fix had just
+	// set, and could read a file while it is being written.
 	e.applyMu.Lock()
 	defer e.applyMu.Unlock()
 
-	// Checkers are read-only and run concurrently, and several of them ask
-	// the host the same questions: `docker compose ls`, `docker inspect`
-	// over every container, the firewall probe. The cache collapses those to
-	// one execution each for the duration of this scan. It does
-	// not replace e.runner: fixes run through the uncached one, because an
-	// exec fix mutates the host and must never be served from a cache.
+	// Several checkers ask the host the same questions, so they share a cache
+	// for this scan. Fixes keep the uncached runner, because they change the
+	// host.
 	env := platform.Detect(ctx, platform.NewScanCache(e.runner))
 	results := check.NewRegistry(e.plannedCheckers(opts)...).Run(ctx, env, progress)
 
@@ -179,10 +154,8 @@ func (e *Engine) ScanWith(ctx context.Context, progress chan<- model.ScanEvent, 
 			Reason:       r.Reason,
 			FindingCount: len(valid),
 		})
-		// Stack is set only when the domain's own recover in check.runOne
-		// caught a panic. The domain has already degraded gracefully by the
-		// time this runs: this only decides whether a trace survives to be
-		// found by `hostveil diagnostics` afterward.
+		// The domain has already degraded by now. This keeps the trace for
+		// `hostveil diagnostics`.
 		if r.Stack != "" {
 			diagnostics.RecordCrash(e.store.Dir(),
 				diagnostics.NewRecord(e.version, "scan", "checker "+r.Source.String(), r.Reason, []byte(r.Stack)))
@@ -198,25 +171,14 @@ func (e *Engine) ScanWith(ctx context.Context, progress chan<- model.ScanEvent, 
 		Domains:  domains,
 	}
 
-	// A cancelled scan describes nothing. Every exec'd checker dies the
-	// instant the context is cancelled, so what is left is a report whose
-	// domains are empty because they were killed, and installing it would replace a good report with that, in
-	// memory and on disk. Worse, it becomes the baseline: the next scan diffs
-	// against it and reports every finding on the host as newly appeared.
-	//
-	// The dashboard hit this by the shortest possible route. handleRescan
-	// passed the request's context, so closing the browser tab mid-rescan
-	// cancelled the scan, and /api/result then served a scan that never ran.
-	// The request context is no longer the scan's (see ListenAndServe's
-	// BaseContext), but the rule belongs here: any caller may cancel, and
-	// none of them wants the wreckage kept.
+	// A cancelled scan describes nothing, because its commands were killed.
+	// Keeping it would replace a good report, and as the baseline it would make
+	// the next scan report every finding as new.
 	if err := ctx.Err(); err != nil {
 		return report
 	}
 
-	// Compute the delta against the previous saved scan (for the re-check
-	// loop), then persist this one. A partial scan does neither: see
-	// ScanWith.
+	// See ScanWith for why a partial scan does neither.
 	var delta model.Delta
 	if !opts.Partial() {
 		delta = e.deltaAgainstLast(report)
@@ -229,9 +191,8 @@ func (e *Engine) ScanWith(ctx context.Context, progress chan<- model.ScanEvent, 
 }
 
 // withoutUnaskedOptIn drops the axis of every opt-in domain this scan did not
-// run. Every other domain that did not run stays, as N/A: that one could not
-// look, and the report says so. An opt-in domain the operator did not ask for was
-// never going to look, and an N/A row for it on every scan would be noise.
+// run. Any other domain that did not run stays as N/A, because the scan could
+// not look at it.
 func withoutUnaskedOptIn(b model.ScoreBreakdown, states map[model.Source]model.ScanState) model.ScoreBreakdown {
 	b.Axes = slices.DeleteFunc(b.Axes, func(a model.ScoreAxis) bool {
 		_, ran := states[a.Source]
@@ -240,12 +201,11 @@ func withoutUnaskedOptIn(b model.ScoreBreakdown, states map[model.Source]model.S
 	return b
 }
 
-// LastDelta returns how the most recent scan differed from the one before
-// it (resolved / new / still-present findings).
+// LastDelta returns how the most recent scan differed from the one before it.
 func (e *Engine) LastDelta() model.Delta { return e.state.delta() }
 
-// deltaAgainstLast loads the previously saved scan and diffs it against the
-// fresh report. A missing or unreadable prior scan yields an empty delta.
+// deltaAgainstLast diffs the report against the previously saved scan. A missing
+// or unreadable prior scan yields an empty delta.
 func (e *Engine) deltaAgainstLast(curr model.Report) model.Delta {
 	data, ok, err := e.store.LastReport()
 	if err != nil || !ok {
@@ -266,64 +226,38 @@ func (e *Engine) persist(r model.Report) {
 	_ = e.store.SaveReport(history.NewScanID(), data)
 }
 
-// Current returns the last stored report and whether a scan has run.
-//
-// The findings are copied. Report is a struct but Findings is a
-// slice, so returning it by value hands the caller the same backing array
-// the engine keeps mutating: markFixed writes Fixed on those elements
-// under the lock while the caller reads them outside it. The web dashboard
-// hit exactly that: `go test -race` reports a write in markFixed against a
-// concurrent read in json.Encoder from /api/result. Copying makes the
-// returned report a snapshot, which is what every caller already assumed.
+// Current returns the last stored report and whether a scan has run. The
+// findings are a copy (see reportState).
 func (e *Engine) Current() (model.Report, bool) { return e.state.snapshot() }
 
-// classify settles a finding's remediation between two sources of truth.
+// classify settles each finding's remediation between its checker and the fix
+// registry.
 //
-// The fix registry decides whether a fix exists at all: a finding whose
-// checker intended a fix but has none registered is demoted to Manual, so
-// a UI never shows a fix button that leads nowhere. That direction is
-// absolute.
+// The registry decides whether a fix exists: a fixable finding with none becomes
+// Manual, so that no UI offers a fix that is not there. The checker decides how
+// much judgment applying it needs, because a fix's shape does not say whether it
+// is safe unattended. The standard for each kind is on fix.Default.
 //
-// The checker decides how much human judgment applying it needs, and the
-// registry cannot talk it down. A registered fix is shaped Auto when it
-// has a single mechanical action, which is a statement about the fix's
-// *form*. It says nothing about whether it is safe to run unattended in a batch. Where
-// the checker asked for Review, Review wins: see the standard in
-// internal/fix/register.go for what each kind means.
-//
-// It also attaches the reason a finding has no fix, because this is the one
-// place that knows a finding ended up without one. A checker cannot say it:
-// it does not know what the registry holds. The registry cannot say it
-// either: a finding it has a fix for can still arrive here unfixable,
-// because the checker asked for Manual and the stricter side wins.
+// It also attaches the reason a finding has no fix, since only this step knows
+// both sides.
 func (e *Engine) classify(findings []model.Finding) {
 	for i := range findings {
-		if e.fixes != nil {
-			// Through buildFix, so a fix whose shape contradicts its kind is
-			// treated exactly like one that failed to build: demoted here
-			// before it can be offered and fail at apply.
-			if fx, ok, err := e.buildFix(findings[i]); ok && err == nil && fx.Kind.IsFixable() {
-				findings[i].Remediation = resolvedKind(findings[i].Remediation, fx)
-				// Actions[0] is the recommendation; the same one
-				// `fix --all --review` applies without asking and every UI
-				// preselects. buildFix already ran fix.Validate as part of
-				// `err == nil`, so Actions has at least one element here
-				// (Auto=1, Review>=1) with no bounds check needed.
-				findings[i].FixBenefit = fx.Actions[0].Benefit
-				findings[i].FixSideEffect = fx.Actions[0].Warning
-				findings[i].IndividualOnly = fx.IndividualOnly
-			} else if findings[i].Remediation.IsFixable() {
-				findings[i].Remediation = model.RemediationManual
-			}
+		// Through buildFix, so that a malformed fix is demoted here before it can
+		// be offered.
+		if fx, ok, err := e.buildFix(findings[i]); ok && err == nil && fx.Kind.IsFixable() {
+			findings[i].Remediation = resolvedKind(findings[i].Remediation, fx)
+			// Actions[0] is the recommendation, which batches apply and UIs
+			// preselect. fix.Validate guarantees it exists.
+			findings[i].FixBenefit = fx.Actions[0].Benefit
+			findings[i].FixSideEffect = fx.Actions[0].Warning
+			findings[i].IndividualOnly = fx.IndividualOnly
 		} else if findings[i].Remediation.IsFixable() {
 			findings[i].Remediation = model.RemediationManual
 		}
 		if !findings[i].Remediation.IsFixable() {
-			// A checker that already said why keeps its own words. The
-			// registry answers by ID, and an ID can be registered while a
-			// particular *finding* of it is unfixable: a container started
-			// with `docker run` has no compose file to edit, so overwriting
-			// here would replace a specific reason with an empty one.
+			// A checker that already said why keeps its own words. fix.WhyNoFix
+			// answers by ID, and one finding of a fixable ID can be unfixable: a
+			// container started with `docker run` has no compose file to edit.
 			if findings[i].WhyNoFix == "" {
 				findings[i].WhyNoFix = fix.WhyNoFix(findings[i].ID)
 			}
@@ -331,26 +265,11 @@ func (e *Engine) classify(findings []model.Finding) {
 	}
 }
 
-// resolvedKind is the remediation a user is shown: the checker's declared
-// kind against the registered fix's effective one, taking whichever demands
-// more human involvement.
+// resolvedKind is the remediation a user is shown: the stricter of the
+// checker's declared kind and the registered fix's effective one.
 //
 // RemediationKind is ordered by caution (Unset < Auto < Review < Manual <
-// Unavailable), so "stricter wins" is simply the larger of the two, and the
-// zero value falls out correctly for free; a checker that declared no
-// opinion is the least cautious thing on the scale and defers to the
-// registry.
-//
-// The unfixable end is why this is a plain max. It used to be a special case. That case returned the registry's kind whenever the checker
-// declared Manual or Unavailable, which is the exact inverse of the rule
-// stated everywhere else in the repo: the checker saying "there is nothing
-// safe to automate here" was overruled by a fix builder that happens to match
-// the ID. Two places relied on the stated rule in their comments and were
-// saved instead by their builder returning an error: internal/check/compose
-// forces every runtime-only container finding to Manual because there is no
-// compose file to edit, and internal/fix/compose refuses digest-pinned image
-// references. Accidentally right in both, and a builder that grew a fallback
-// would have turned either into a fix button leading nowhere.
+// Unavailable), so that is a plain max, and Unset defers to the registry.
 func resolvedKind(declared model.RemediationKind, fx fix.Fix) model.RemediationKind {
 	registered := fx.EffectiveKind()
 	if declared > registered {
@@ -359,10 +278,8 @@ func resolvedKind(declared model.RemediationKind, fx fix.Fix) model.RemediationK
 	return registered
 }
 
-// validFindings drops any malformed finding so an unclassified or
-// unsourced finding can never reach a UI. Well-behaved checkers (which
-// build via model.NewFinding) never produce these; this is the last line
-// of defense enforcing the model's invariants.
+// validFindings drops malformed findings before they reach a UI. Checkers that
+// build with model.NewFinding never produce one.
 func validFindings(in []model.Finding) []model.Finding {
 	out := make([]model.Finding, 0, len(in))
 	for _, f := range in {
@@ -373,17 +290,10 @@ func validFindings(in []model.Finding) []model.Finding {
 	return out
 }
 
-// ScoreHistory returns the headline score of every retained scan, oldest
-// first, so a UI can show whether the host is getting better.
+// ScoreHistory returns the headline score of every retained scan, oldest first.
 //
-// The data has been on disk since the store was written (thirty snapshots,
-// kept and pruned) and nothing ever read more than the newest one. Every
-// interface showed "since last scan" and nothing longer, which answers
-// "did that round of fixes help?" but not "is this host improving?".
-//
-// A snapshot that will not unmarshal is skipped, and an unscorable scan
-// keeps Applicable false: a run where every domain was skipped has no score, and
-// drawing it as 0 would invent a cliff.
+// A snapshot that will not unmarshal is skipped. A scan in which every domain
+// was skipped keeps Applicable false, because it has no score and is not a 0.
 func (e *Engine) ScoreHistory() ([]model.ScorePoint, error) {
 	snaps, err := e.store.ListReports()
 	if err != nil {

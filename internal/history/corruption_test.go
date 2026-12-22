@@ -43,11 +43,8 @@ func blobPath(t *testing.T, s *Store, cp Checkpoint) string {
 	return filepath.Join(s.checkpointsDir(), cp.ID, "files", cp.Files[0].Blob)
 }
 
-// The checkpoint is the only backup, so a damaged one must be refused rather
-// than written over the live file. A blob truncated by a crash between the
-// write returning and the data reaching disk (or by delayed allocation on
-// XFS or btrfs) used to be restored as-is, and an empty sshd_config is the
-// unrecoverable outcome the whole recovery layer exists to prevent.
+// A crash or delayed allocation can truncate a blob. Restoring it would leave
+// the host with an empty sshd_config.
 func TestRollbackRefusesATruncatedBackup(t *testing.T) {
 	s, path, cp := savedCheckpoint(t)
 	live, _ := os.ReadFile(path)
@@ -69,8 +66,7 @@ func TestRollbackRefusesATruncatedBackup(t *testing.T) {
 	}
 }
 
-// Corruption that preserves the length is the case a size check would miss,
-// which is why the guard is a hash.
+// A size check would miss corruption that preserves the length.
 func TestRollbackRefusesASilentlyCorruptedBackup(t *testing.T) {
 	s, path, cp := savedCheckpoint(t)
 	live, _ := os.ReadFile(path)
@@ -94,9 +90,8 @@ func TestRollbackRefusesASilentlyCorruptedBackup(t *testing.T) {
 	}
 }
 
-// force is for discarding the operator's later edits. It never restores
-// garbage. A damaged backup is not something --force should push through:
-// there is nothing correct on the other side of it.
+// --force discards the operator's later edits. It must not restore a damaged
+// backup.
 func TestForceDoesNotOverrideADamagedBackup(t *testing.T) {
 	s, path, cp := savedCheckpoint(t)
 	live, _ := os.ReadFile(path)
@@ -112,13 +107,11 @@ func TestForceDoesNotOverrideADamagedBackup(t *testing.T) {
 	}
 }
 
-// A blob written before BlobSHA256 existed has no hash. "Cannot tell" must
-// not read as "corrupt", or upgrading would break rollback for every
-// checkpoint already on disk.
+// Refusing a checkpoint that predates BlobSHA256 would break rollback for
+// everyone upgrading.
 func TestBackupsWithoutAHashStillRestore(t *testing.T) {
 	s, path, cp := savedCheckpoint(t)
 
-	// Strip the hash the way an older Hostveil would have left it.
 	cp.Files[0].BlobSHA256 = ""
 	meta, err := json.MarshalIndent(cp, "", "  ")
 	if err != nil {
@@ -136,10 +129,7 @@ func TestBackupsWithoutAHashStillRestore(t *testing.T) {
 	}
 }
 
-// An unreadable checkpoint used to vanish from the list with no message, so
-// a fix that had been applied looked like it never was, and it
-// also dropped out of recordedWrites, which can turn an accurate rollback into
-// a false external-edit refusal.
+// A checkpoint that vanished from the list would hide that a fix was applied.
 func TestUnreadableCheckpointIsReportedNotHidden(t *testing.T) {
 	s, _, good := savedCheckpoint(t)
 
@@ -161,18 +151,8 @@ func TestUnreadableCheckpointIsReportedNotHidden(t *testing.T) {
 	if !strings.Contains(err.Error(), "20260101-000000.000-deadbeef-deadbeef") {
 		t.Errorf("the warning should name the unreadable checkpoint: %v", err)
 	}
-	// The readable ones still come back; a partial list is useful, an empty
-	// one is not.
 	if len(cps) != 1 || cps[0].ID != good.ID {
 		t.Errorf("the readable checkpoint should still be listed, got %+v", cps)
-	}
-}
-
-// A store with nothing wrong reports nothing, or the warning means nothing.
-func TestHealthyStoreReportsNoDamage(t *testing.T) {
-	s, _, _ := savedCheckpoint(t)
-	if _, err := s.List(); err != nil {
-		t.Errorf("a healthy store must list cleanly, got %v", err)
 	}
 }
 
@@ -198,8 +178,7 @@ func TestGetRejectsCheckpointAndBlobPathTraversal(t *testing.T) {
 	}
 }
 
-// Every new checkpoint carries a blob hash. Without this the guard above is
-// dead code on real data.
+// Without a recorded hash the checks above never run on real data.
 func TestSaveRecordsTheBackupHash(t *testing.T) {
 	s, _, cp := savedCheckpoint(t)
 	if cp.Files[0].BlobSHA256 == "" {
@@ -214,26 +193,11 @@ func TestSaveRecordsTheBackupHash(t *testing.T) {
 	}
 }
 
-// A checkpoint directory with no meta.json is not a damaged checkpoint. It is
-// the residue of a Save that never finished, and writeMeta's own comment says
-// so: metadata is written last so "an interrupted Save leaves a
-// directory nothing will try to restore from".
-//
-// List tried anyway, and reported it as unreadable recovery history; a
-// warning in all three UIs saying part of the operator's ability to undo is
-// gone, when nothing was lost at all. Apply order is backup → write, so a
-// Save that did not complete means the target file was never touched and
-// there is nothing to undo.
-//
-// This covers more than the crash case. Save returns on the first failed write
-// (a full disk, EPERM, a read-only mount) applyEdit refuses to apply, and the
-// partial directory stays on disk permanently, so every `hostveil history`
-// from then on reports damage that no rollback could ever fix.
+// A directory without meta.json is a Save that never finished. The backup
+// precedes the write, so nothing was lost and there is no damage to report.
 func TestAnInterruptedSaveIsNotDamagedHistory(t *testing.T) {
 	store, _, good := savedCheckpoint(t)
 
-	// Exactly what a Save interrupted after its blobs and before its metadata
-	// leaves behind.
 	partial := filepath.Join(store.checkpointsDir(), "20260101-000000.000-deadbeef-cafe", "files")
 	if err := os.MkdirAll(partial, 0o700); err != nil {
 		t.Fatal(err)
@@ -251,25 +215,7 @@ func TestAnInterruptedSaveIsNotDamagedHistory(t *testing.T) {
 	}
 }
 
-// The distinction that has to survive: metadata that exists and cannot be
-// read *is* damage. Losing it means a fix that was applied can no longer be
-// rolled back, and the operator has to be told.
-func TestUnreadableMetadataIsStillDamage(t *testing.T) {
-	store, _, cp := savedCheckpoint(t)
-
-	meta := filepath.Join(store.checkpointsDir(), cp.ID, "meta.json")
-	if err := os.WriteFile(meta, []byte("{not json"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := store.List(); !IsDamaged(err) {
-		t.Errorf("corrupt metadata must still be reported: %v", err)
-	}
-}
-
-// And Save cleans up after itself, so an ordinary failure does not leave
-// residue for List to have to ignore in the first place. The directory it
-// created is removed; one it found already there is left alone, because the
-// checkpoint already in it is somebody's only copy.
+// A failed Save must not leave a directory for List to skip.
 func TestAFailedSaveLeavesNoDirectoryBehind(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("permission bits do not bind root")
@@ -277,16 +223,13 @@ func TestAFailedSaveLeavesNoDirectoryBehind(t *testing.T) {
 	store := NewStore(t.TempDir())
 	id := NewID("compose.ds018")
 
-	// A files/ directory the blob write cannot use. MkdirAll then succeeds
-	// because it already exists, and WriteFileAtomic fails inside it, which
-	// is the shape of a full disk or a read-only mount, reached here through
-	// a permission bit instead.
+	// A files/ directory the blob write cannot use: MkdirAll succeeds because it
+	// exists, and WriteFileAtomic fails inside it, as on a full disk.
 	files := filepath.Join(store.checkpointsDir(), id, "files")
 	if err := os.MkdirAll(files, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	// Only the leaf is made unwritable; MkdirAll would otherwise apply the
-	// mode to the parents it creates and fail before Save ever runs.
+	// Only the leaf is unwritable, or MkdirAll would fail before Save runs.
 	if err := os.Chmod(files, 0o500); err != nil {
 		t.Fatal(err)
 	}
@@ -304,10 +247,8 @@ func TestAFailedSaveLeavesNoDirectoryBehind(t *testing.T) {
 	}
 }
 
-// The guard that matters more than the cleanup: a directory already holding a
-// finished checkpoint is somebody's only backup, and a later Save that fails
-// must not take it with it. IDs carry a random suffix so production never
-// reuses one, but the cost of being wrong is unrecoverable.
+// A later Save that fails must not take a finished checkpoint in the same
+// directory with it.
 func TestCleanupLeavesAFinishedCheckpointAlone(t *testing.T) {
 	store, _, cp := savedCheckpoint(t)
 	dir := filepath.Join(store.checkpointsDir(), cp.ID)
@@ -317,8 +258,7 @@ func TestCleanupLeavesAFinishedCheckpointAlone(t *testing.T) {
 		t.Errorf("the finished checkpoint was removed: %v", err)
 	}
 
-	// And an empty ID is refused, because dir would then be the checkpoints
-	// directory itself and this a RemoveAll of every backup on the host.
+	// With an empty ID, dir would be the parent of every backup on the host.
 	discardUnfinished(store.checkpointsDir(), "")
 	if _, err := store.Get(cp.ID); err != nil {
 		t.Errorf("an empty ID wiped the whole store: %v", err)

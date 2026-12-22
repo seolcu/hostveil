@@ -11,15 +11,12 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// Discover lists the compose projects docker knows about via
-// `docker compose ls --format json` and parses each project's config file.
+// Discover lists the compose projects docker knows about and resolves each
+// one's effective configuration.
 //
-// A project that fails to parse is skipped: one broken stack must not blind the checker to the other
-// twelve. The paths of those projects are returned as the second value, and
-// callers must not drop it: a skipped project is ground the scan did not
-// cover, and reporting ScanDone over a subset is how "I couldn't look"
-// becomes "nothing there". A compose file the scan cannot read, or one whose
-// ports the typed model rejects, is enough to trigger it.
+// A project that cannot be resolved is skipped so that it does not hide the
+// others. Its path is in the second value, which callers must report: a skipped
+// project is ground the scan did not cover.
 func Discover(ctx context.Context, r platform.CommandRunner) ([]Project, []string, error) {
 	out, err := r.Run(ctx, "docker", "compose", "ls", "--all", "--format", "json")
 	if err != nil {
@@ -43,8 +40,6 @@ func parseDiscovery(ctx context.Context, r platform.CommandRunner, out []byte) (
 	for _, e := range entries {
 		files := configFiles(e.ConfigFiles)
 		if len(files) == 0 {
-			// docker knows the project but names no config file for it, so
-			// there is nothing to audit and nothing we failed to read either.
 			continue
 		}
 		proj, err := effectiveProject(ctx, r, files)
@@ -61,33 +56,14 @@ func parseDiscovery(ctx context.Context, r platform.CommandRunner, out []byte) (
 	return projects, skipped, nil
 }
 
-// effectiveProject returns the project as docker composes it from all of
-// its files.
+// effectiveProject returns the project as docker composes it from all of its
+// files, by asking `docker compose config`.
 //
-// Hostveil used to read the *first* path out of ConfigFiles and audit that.
-// That is not a partial view of a layered project, it is a wrong one, and in
-// the dangerous direction. `docker compose up` reads
-// docker-compose.override.yml with no flag asked for, and `-f base.yml -f
-// prod.yml` is the standard production pattern, so several files is the
-// ordinary case. Compose *appends* port mappings across files, which docker shows for a base binding redis to
-// loopback and an override publishing it:
-//
-//	ports:
-//	  - {host_ip: 127.0.0.1, target: 6379, published: "6379"}
-//	  - {target: 6379, published: "6379"}
-//
-// Effective state: published on every interface. Reading the base file alone
-// sees the loopback binding, finds nothing, and reports an exposed datastore
-// as clean.
-//
-// So the merge is asked of the tool that owns it. This is the same move as
-// reading kernel parameters through the file systemd-sysctl will
-// apply and unit properties through `systemctl show`: a checker that
-// re-implements somebody else's precedence rules is a checker that will
-// disagree with reality on the hosts that matter.
-//
-// `config` also interpolates, so a `${REDIS_PORT}:6379` mapping resolves the
-// way it will at run time instead of parsing as a literal.
+// Reading one file gives a wrong answer. Compose appends port mappings across
+// files, so a base file that binds redis to loopback and an override that
+// publishes it leave it published on every interface. `config` also
+// interpolates, so a `${REDIS_PORT}:6379` mapping resolves as it will at run
+// time.
 func effectiveProject(ctx context.Context, r platform.CommandRunner, files []string) (Project, error) {
 	argv := make([]string, 0, len(files)*2+2)
 	argv = append(argv, "compose")
@@ -99,10 +75,7 @@ func effectiveProject(ctx context.Context, r platform.CommandRunner, files []str
 	merged, err := r.Run(ctx, "docker", argv...)
 	if err == nil {
 		proj, perr := Parse(files[0], merged)
-		// Every file, including ones the merged content is not labelled with.
-		// The label answers "what is this project called"; the list answers
-		// "which file decides this setting", and only the second is a
-		// question a fix can act on.
+		// Every file, because a fix has to find the one that decides a setting.
 		proj.Files = files
 		if perr == nil {
 			withRawEnvironment(ctx, r, &proj, argv)
@@ -110,13 +83,10 @@ func effectiveProject(ctx context.Context, r platform.CommandRunner, files []str
 		return proj, perr
 	}
 
-	// docker would not answer: an unset variable a mapping demands, a file it
-	// cannot read, a compose version too old for the flags. With one file
-	// there is no merge to lose (that file *is* the project, modulo
-	// interpolation) so fall back to reading it and keep auditing. With
-	// several, the merge is the whole question and guessing at it would put
-	// back the wrong answer this exists to remove; the caller reports it as
-	// ground not covered instead.
+	// docker would not answer: an unset variable a mapping demands, or a
+	// compose too old for the flags. A single file is the whole project apart
+	// from interpolation, so read it directly. With several, the merge cannot be
+	// guessed, and the caller reports the project as not covered.
 	if len(files) == 1 {
 		proj, perr := ParseFile(files[0])
 		proj.Files = files
@@ -126,9 +96,8 @@ func effectiveProject(ctx context.Context, r platform.CommandRunner, files []str
 		strings.Join(files, ", "), err)
 }
 
-// configFiles splits docker's comma-separated ConfigFiles field, in the order
-// docker reports it, which is the order compose merged them in, and the
-// order `-f` has to repeat for the merge to come out the same.
+// configFiles splits docker's comma-separated ConfigFiles field. The order is
+// the merge order, which `-f` has to repeat.
 func configFiles(s string) []string {
 	var out []string
 	for _, f := range strings.Split(s, ",") {
@@ -142,12 +111,10 @@ func configFiles(s string) []string {
 // withRawEnvironment reads the project again with --no-interpolate and keeps
 // each service's environment and env_file as the files write them.
 //
-// The merged config substitutes ${VAR} from .env and inlines every env_file
-// into environment, dropping the env_file key. So a password moved out of
-// the compose file, which is what compose.dr005 tells the operator to do,
-// came back as a literal in environment and was reported as hardcoded, and
-// compose.dr004 never saw an env_file at all. A compose too old for
-// --no-interpolate leaves the project as it was.
+// The merged config substitutes ${VAR} from .env and inlines every env_file into
+// environment, so a password that is not in the compose file would look
+// hardcoded there. A compose too old for --no-interpolate leaves the project as
+// it was.
 func withRawEnvironment(ctx context.Context, r platform.CommandRunner, proj *Project, argv []string) {
 	rawArgv := append(slices.Clone(argv), "--no-interpolate")
 	out, err := r.Run(ctx, "docker", rawArgv...)

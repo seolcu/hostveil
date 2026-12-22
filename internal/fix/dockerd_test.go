@@ -65,8 +65,7 @@ func TestRemovingAFileEndpointKeepsTheOtherHosts(t *testing.T) {
 	}
 }
 
-// Removing the only host would leave Docker with no socket at all, which is
-// not the default it sounds like.
+// An empty hosts list leaves Docker with no socket at all.
 func TestRemovingTheOnlyHostLeavesTheUnixSocket(t *testing.T) {
 	f := dockerdFinding("dockerd.api-unauthenticated", map[string]string{
 		"daemon_json": "/etc/docker/daemon.json", "file_endpoints": "tcp://0.0.0.0:2375", "file_hosts": "tcp://0.0.0.0:2375",
@@ -158,8 +157,7 @@ func TestGroupMemberRemovalNamesOneAccount(t *testing.T) {
 	}
 }
 
-// Turning live-restore on is a reload; turning it back off is not, because a
-// reload leaves alone the keys the file no longer has. The rollback must
+// A reload leaves alone the keys the file no longer has, so the rollback must
 // restart Docker, and the warning must say so.
 func TestLiveRestoreRollsBackWithARestart(t *testing.T) {
 	fx, err := buildDockerdLiveRestore(dockerdFinding("dockerd.live-restore", map[string]string{"daemon_json": "/etc/docker/daemon.json"}, nil))

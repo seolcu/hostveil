@@ -7,12 +7,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The drop-in has to end up with exactly one assignment, in a [Service]
-// section, whatever it started as.
-//
-// A bare directive outside a section is not a systemd override (systemd
-// ignores it) and two assignments of the same key is not wrong so much as
-// evidence of a tool that does not know what it has already done.
+// systemd ignores a directive outside a section, so the drop-in must end up with
+// one assignment, under [Service], whatever it started as.
 func TestTheDropInEndsWithOneAssignmentInTheRightSection(t *testing.T) {
 	tr := setServiceDirective("NoNewPrivileges", "NoNewPrivileges=yes")
 
@@ -22,7 +18,6 @@ func TestTheDropInEndsWithOneAssignmentInTheRightSection(t *testing.T) {
 		want string
 	}{
 		{
-			// The ordinary case: the file is absent, so the finding fired.
 			name: "no file at all",
 			in:   "",
 			want: "[Service]\nNoNewPrivileges=yes\n",
@@ -33,15 +28,11 @@ func TestTheDropInEndsWithOneAssignmentInTheRightSection(t *testing.T) {
 			want: "[Service]\nRestart=always\nNoNewPrivileges=yes\n",
 		},
 		{
-			// Applying a fix twice is not an error the operator should have
-			// to avoid.
 			name: "already says it",
 			in:   "[Service]\nNoNewPrivileges=yes\n",
 			want: "[Service]\nNoNewPrivileges=yes\n",
 		},
 		{
-			// Replaced. systemd takes the last assignment so
-			// appending would work and read as a tool that cannot see.
 			name: "explicitly says no",
 			in:   "[Service]\nNoNewPrivileges=no\n",
 			want: "[Service]\nNoNewPrivileges=yes\n",
@@ -52,16 +43,13 @@ func TestTheDropInEndsWithOneAssignmentInTheRightSection(t *testing.T) {
 			want: "[Service]\nNoNewPrivileges=yes\n",
 		},
 		{
-			// A section has to be made. Without one the directive belongs to
-			// nothing.
 			name: "no [Service] section",
 			in:   "[Unit]\nDescription=x\n",
 			want: "[Unit]\nDescription=x\n\n[Service]\nNoNewPrivileges=yes\n",
 		},
 		{
-			// Under [Service]; the end of the
-			// file is inside [Install], where systemd would ignore it. The
-			// SSH domain learned this about Match blocks.
+			// The end of the file is inside [Install], where systemd would
+			// ignore the directive.
 			name: "a section follows [Service]",
 			in:   "[Service]\nRestart=always\n\n[Install]\nWantedBy=multi-user.target\n",
 			want: "[Service]\nRestart=always\nNoNewPrivileges=yes\n\n[Install]\nWantedBy=multi-user.target\n",
@@ -92,8 +80,6 @@ func TestTheDropInEndsWithOneAssignmentInTheRightSection(t *testing.T) {
 	}
 }
 
-// The path travels with the finding, so a finding without it is a bug
-// worth failing on.
 func TestTheFixRefusesAFindingThatCarriesNoPath(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -106,24 +92,22 @@ func TestTheFixRefusesAFindingThatCarriesNoPath(t *testing.T) {
 			model.WithMetadata("dropin", "/tmp/x.conf"))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := buildSystemdNoNewPrivileges(tc.f); err == nil {
+			if _, err := narrowSystemdDirectives[0].build(tc.f); err == nil {
 				t.Error("built a fix with nothing to write to")
 			}
 		})
 	}
 }
 
-// The re-check after this fix will still report the finding, because the
-// checker asks systemd for the effective configuration and systemd has not
-// re-read the file. TakesEffectOn is what turns that from a silent lie into a
-// sentence, so its absence would be the defect.
+// The re-check still reports the finding until systemd re-reads the file, so
+// TakesEffectOn has to say what is missing.
 func TestTheFixSaysWhatHasToHappenForItToTakeEffect(t *testing.T) {
 	f := model.NewFinding("systemd.no-new-privileges", "t", model.SeverityLow,
 		model.SourceSystemd, model.RemediationReview,
 		model.WithService("gitea.service"),
 		model.WithMetadata("dropin", "/etc/systemd/system/gitea.service.d/50-hostveil.conf"))
 
-	fx, err := buildSystemdNoNewPrivileges(f)
+	fx, err := narrowSystemdDirectives[0].build(f)
 	if err != nil {
 		t.Fatal(err)
 	}

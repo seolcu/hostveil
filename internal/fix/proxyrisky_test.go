@@ -108,9 +108,8 @@ func TestTraefikFlagLeavesTheRestOfTheCommand(t *testing.T) {
 	}
 }
 
-// A reload goes to the admin address in the file being loaded, which after a
-// rollback is the exposed one the running Caddy no longer listens on. The
-// rollback must address the API where the fix put it.
+// caddy sends a reload to the admin address in the file being loaded, which after
+// a rollback is one the running Caddy no longer listens on.
 func TestCaddyRollbackReloadsThroughLoopback(t *testing.T) {
 	fx, err := buildCaddyAdminLoopback(proxyFinding("proxy.admin-api-exposed",
 		map[string]string{"config": "/etc/caddy/Caddyfile"}, map[string]string{"caddy_host": "true"}))
@@ -124,7 +123,6 @@ func TestCaddyRollbackReloadsThroughLoopback(t *testing.T) {
 }
 
 func TestNginxSingleLineAutoindexAndSelectiveTLSRewrite(t *testing.T) {
-	// Single-line nginx block autoindex.
 	fxAI, err := buildNginxNoAutoindex(proxyFinding("proxy.directory-listing",
 		map[string]string{"config": "/etc/nginx/conf.d/app.conf"}, nil))
 	if err != nil {
@@ -139,7 +137,7 @@ func TestNginxSingleLineAutoindexAndSelectiveTLSRewrite(t *testing.T) {
 		t.Errorf("autoindex got %q", aiOut)
 	}
 
-	// Never downgrade TLSv1.3-only directive while upgrading deprecated line.
+	// A TLSv1.3-only directive must not be downgraded.
 	fxTLS, err := buildNginxModernTLS(proxyFinding("proxy.tls-deprecated-protocols",
 		map[string]string{"config": "/etc/nginx/conf.d/app.conf"}, nil))
 	if err != nil {
@@ -162,11 +160,11 @@ func TestCaddyAdminOnlyRewritesGlobalBlockAndTraefikMultiFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// No global block: site block containing "admin" must be refused.
+	// A site block containing "admin" must be refused.
 	if _, err := fxCaddy.Actions[0].Transform([]byte("example.com {\n  admin :2019\n}\n")); err == nil {
 		t.Error("expected error when admin is outside global options block")
 	}
-	// Global block + site block: only global block admin is rewritten.
+	// Only the global block's admin is rewritten.
 	caddyIn := "{\n  admin 0.0.0.0:2019\n}\nexample.com {\n  respond <<EOF\n  admin 0.0.0.0:2019\n  EOF\n}\n"
 	caddyOut, err := fxCaddy.Actions[0].Transform([]byte(caddyIn))
 	if err != nil {
@@ -177,7 +175,7 @@ func TestCaddyAdminOnlyRewritesGlobalBlockAndTraefikMultiFile(t *testing.T) {
 		t.Errorf("caddy got:\n%s\nwant:\n%s", caddyOut, wantCaddy)
 	}
 
-	// Traefik multi-file compose recreate passes all -f files.
+	// The recreate passes every -f file.
 	dir := t.TempDir()
 	f1 := dir + "/docker-compose.yml"
 	f2 := dir + "/docker-compose.override.yml"

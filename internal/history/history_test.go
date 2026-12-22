@@ -10,10 +10,8 @@ import (
 	"time"
 )
 
-// TestNewIDIsUniquePerCall guards the checkpoint-ID collision directly.
-// The timestamp resolves to a millisecond and the finding-hash suffix is
-// constant per finding ID, so a batch fix applying the same finding to
-// several services mints IDs in a tight loop like this one.
+// The timestamp resolves to a millisecond, so a batch that applies one finding
+// to several services mints its IDs in a loop like this one.
 func TestNewIDIsUniquePerCall(t *testing.T) {
 	const n = 1000
 	seen := make(map[string]bool, n)
@@ -26,11 +24,8 @@ func TestNewIDIsUniquePerCall(t *testing.T) {
 	}
 }
 
-// TestCollidingCheckpointsDoNotClobberBackups is the reason the ID has to
-// be unique: checkpoints are the only backup mechanism, so two checkpoints
-// sharing a directory means the second Save overwrites the first's blob
-// with the already-modified file. Rolling back would then restore an
-// intermediate state and the original bytes would be unrecoverable.
+// Two checkpoints sharing a directory would replace the first backup with the
+// already-modified file, and the original bytes would be lost.
 func TestCollidingCheckpointsDoNotClobberBackups(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
@@ -41,8 +36,7 @@ func TestCollidingCheckpointsDoNotClobberBackups(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Two fixes for the same finding ID against the same file, applied back
-	// to back: the exact shape of a batch fix over several services.
+	// Two fixes for the same finding ID against the same file, back to back.
 	first, err := store.Save(Checkpoint{ID: NewID("compose.ds018"), FindingID: "compose.ds018"},
 		map[string][]byte{path: orig})
 	if err != nil {
@@ -63,8 +57,6 @@ func TestCollidingCheckpointsDoNotClobberBackups(t *testing.T) {
 		t.Fatalf("both checkpoints got ID %s: the second clobbered the first", first.ID)
 	}
 
-	// Rolling the first checkpoint back must restore the true original, not
-	// whatever the second checkpoint captured.
 	if _, err := store.Rollback(first.ID); err != nil {
 		t.Fatalf("rollback: %v", err)
 	}
@@ -95,11 +87,8 @@ func TestExecCheckpointIsNotReversible(t *testing.T) {
 	}
 }
 
-// TestListOrderIsDeterministicWithinAMillisecond: CreatedAt resolves to a
-// millisecond, so a batch fix produces several checkpoints with an
-// identical timestamp. sort.Slice is not stable, so without a tiebreak the
-// history list would come back in a different order on each call and rows
-// would appear to shuffle themselves under the cursor.
+// A batch fix writes several checkpoints with one timestamp, and rows would
+// otherwise move under the cursor between refreshes.
 func TestListOrderIsDeterministicWithinAMillisecond(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
@@ -108,8 +97,6 @@ func TestListOrderIsDeterministicWithinAMillisecond(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Same finding ID and the same instant: exactly what `fix --all` over
-	// several services produces.
 	stamp := time.Now().UTC()
 	for i := 0; i < 8; i++ {
 		cp := Checkpoint{ID: NewID("compose.ds018"), FindingID: "compose.ds018", CreatedAt: stamp}
@@ -139,7 +126,6 @@ func TestListOrderIsDeterministicWithinAMillisecond(t *testing.T) {
 	}
 }
 
-// TestListIsNewestFirst pins the ordering every UI's history view relies on.
 func TestListIsNewestFirst(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
@@ -148,11 +134,8 @@ func TestListIsNewestFirst(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Save does not stamp CreatedAt (the engine does, in core.applyEdit)
-	// so the test has to. Without it all three carried the zero time, the
-	// assertion below was vacuously true, and the ordering was
-	// being decided by the ID tiebreak. Flipping After to Before in List
-	// left the whole suite green.
+	// Save does not stamp CreatedAt. Without distinct times the ID tiebreak
+	// would decide the order and this would pass on a reversed sort.
 	base := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
 	want := []string{"newest", "middle", "oldest"}
 	for i, id := range []string{"oldest", "middle", "newest"} {
@@ -194,12 +177,8 @@ func findingIDs(cps []Checkpoint) []string {
 	return out
 }
 
-// NewScanID lacked the random suffix that NewID's own doc comment argues is
-// mandatory, twelve lines above it. The timestamp resolves to a millisecond,
-// so two scans starting within one produced the same filename and the second
-// silently replaced the first, and the delta is computed from the newest
-// snapshot, so a lost one makes the next scan compare against the wrong
-// baseline.
+// Two scans in one millisecond must not share a filename: the delta would
+// then be computed against the wrong baseline.
 func TestScanIDsAreUniqueWithinAMillisecond(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 2000; i++ {
@@ -211,9 +190,7 @@ func TestScanIDsAreUniqueWithinAMillisecond(t *testing.T) {
 	}
 }
 
-// The timestamp must stay the prefix: scanFiles sorts lexically and treats
-// that order as chronological, so a suffix that disturbed it would make
-// LastReport return something other than the newest scan.
+// scanFiles sorts lexically and treats that order as chronological.
 func TestScanIDsSortChronologically(t *testing.T) {
 	first := NewScanID()
 	time.Sleep(2 * time.Millisecond)
@@ -223,25 +200,6 @@ func TestScanIDsSortChronologically(t *testing.T) {
 	}
 }
 
-// Two snapshots written in the same millisecond must both survive.
-func TestConcurrentScanSnapshotsDoNotClobber(t *testing.T) {
-	store := NewStore(t.TempDir())
-	for i := 0; i < 5; i++ {
-		if err := store.SaveReport(NewScanID(), []byte(`{"n":1}`)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	names, err := scanFiles(store.scansDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(names) != 5 {
-		t.Errorf("wrote 5 snapshots, %d survived: %v", len(names), names)
-	}
-}
-
-// Retention is executed on every save but nothing asserted it works, so a
-// broken prune would grow the directory forever without a test noticing.
 func TestScanSnapshotsArePrunedToMaxScans(t *testing.T) {
 	store := NewStore(t.TempDir())
 	for i := 0; i < maxScans+15; i++ {
@@ -256,16 +214,13 @@ func TestScanSnapshotsArePrunedToMaxScans(t *testing.T) {
 	if len(names) != maxScans {
 		t.Errorf("retained %d snapshots, want the %d cap", len(names), maxScans)
 	}
-	// The newest must be the survivors.
 	if _, ok, err := store.LastReport(); err != nil || !ok {
 		t.Errorf("LastReport after pruning: ok=%v err=%v", ok, err)
 	}
 }
 
-// Rollback used to overwrite whatever was on disk with no checks at all: no
-// hash, no mtime, not even an existence test. Apply a fix to sshd_config,
-// hand-edit it for an hour, roll back, and the hour was gone, permanently,
-// because rollback writes no checkpoint of its own.
+// Rollback writes no checkpoint of its own, so an overwritten hand edit cannot
+// be recovered.
 func TestRollbackRefusesToDiscardExternalEdits(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
@@ -288,13 +243,11 @@ func TestRollbackRefusesToDiscardExternalEdits(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Untouched since the fix: rollback proceeds.
 	if _, err := store.Rollback(cp.ID); err != nil {
 		t.Fatalf("an unmodified file should roll back cleanly: %v", err)
 	}
 
-	// The fix is applied again, which writes a new checkpoint, and then the
-	// operator edits the file after it.
+	// The fix is applied again, and the operator then edits the file.
 	if err := os.WriteFile(path, applied, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -319,12 +272,10 @@ func TestRollbackRefusesToDiscardExternalEdits(t *testing.T) {
 	if ext.Path != path {
 		t.Errorf("error names %q, want %q", ext.Path, path)
 	}
-	// Declining must change nothing.
 	if got, _ := os.ReadFile(path); string(got) != string(edited) {
 		t.Errorf("a refused rollback modified the file:\n%s", got)
 	}
 
-	// Force is the escape hatch, and it really does discard.
 	if _, err := store.RollbackForce(cp.ID); err != nil {
 		t.Fatalf("force: %v", err)
 	}
@@ -333,10 +284,8 @@ func TestRollbackRefusesToDiscardExternalEdits(t *testing.T) {
 	}
 }
 
-// Two fixes to the same file in sequence: what `fix --all` does with two
-// findings in one compose file: must not look like tampering. By the time
-// the first checkpoint is rolled back the file holds what the SECOND fix
-// wrote, which Hostveil is responsible for.
+// By the time the first checkpoint is rolled back, the file holds what the
+// second Hostveil fix wrote.
 func TestSequentialFixesToOneFileAreNotTampering(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
@@ -371,9 +320,8 @@ func TestSequentialFixesToOneFileAreNotTampering(t *testing.T) {
 	}
 }
 
-// A checkpoint written before AppliedSHA256 existed records no hash. That is
-// "cannot tell", and refusing every such rollback would break recovery for
-// anyone upgrading, so it proceeds, as it always did.
+// A checkpoint that predates AppliedSHA256 means "cannot tell". Refusing it
+// would break recovery for everyone upgrading.
 func TestOldCheckpointsWithoutHashesStillRollBack(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
@@ -394,15 +342,8 @@ func TestOldCheckpointsWithoutHashesStillRollBack(t *testing.T) {
 	}
 }
 
-// Checkpoints are backups, so they are capped far more loosely than scan
-// snapshots, but they are capped. Nothing removed them before, and each
-// holds a full copy of every file its fix touched, so a long-lived host grew
-// its state directory without bound and paid for it on every history view.
-//
-// The IDs are old. Recent checkpoints are held back from the cap
-// (see minRetention), so dating these a year ago is what puts them in the
-// cap's reach at all, and it is what the cap is for: backups from past
-// sessions. This session's own backups stay.
+// The IDs are a year old because recent checkpoints are held back from the cap
+// (minRetention).
 func TestCheckpointsArePrunedOldestFirst(t *testing.T) {
 	s := NewStore(t.TempDir())
 
@@ -432,9 +373,7 @@ func TestCheckpointsArePrunedOldestFirst(t *testing.T) {
 		t.Errorf("kept %d checkpoints, want the cap of %d", len(kept), maxCheckpoints)
 	}
 
-	// The newest must survive: pruning from that end would strip the record
-	// the external-edit check reads, making a rollback of an untouched file
-	// look like tampering.
+	// The external-edit check needs the newest record.
 	newest := ids[len(ids)-1]
 	if _, err := s.Get(newest); err != nil {
 		t.Errorf("the newest checkpoint was pruned: %v", err)
@@ -444,24 +383,13 @@ func TestCheckpointsArePrunedOldestFirst(t *testing.T) {
 	}
 }
 
-// agedID mints a checkpoint ID that looks like it was written at t. It has to
-// go through the real layout: pruning reads the age out of the directory name
-// (see idTime), so an ID in any other shape is one the cap cannot date.
+// agedID mints a checkpoint ID that looks as if it was written at t.
 func agedID(t time.Time) string {
-	return t.Format("20060102-150405.000") + "-aaaaaaaa-" + fmt.Sprintf("%08x", t.UnixNano()%0xffffffff)
+	return t.Format(idTimeLayout) + "-aaaaaaaa-" + fmt.Sprintf("%08x", t.UnixNano()%0xffffffff)
 }
 
-// The guarantee the count cap cannot make on its own: a fix stays rollbackable
-// after it is applied.
-//
-// pruneCheckpoints runs on every save, so a `fix --all` that writes more than
-// maxCheckpoints in one run used to prune its own earliest checkpoints; the
-// fixes it applied first became unrollbackable the instant they were applied.
-// The cap's comment says that must never happen and then relies on 200 being a
-// big enough number, which is a hope with no mechanism behind it: no-new-privileges
-// and a missing restart policy are both Auto and both fire on nearly every
-// stock compose service, so a host with a hundred services reaches the cap in
-// a single batch.
+// A batch that writes more than maxCheckpoints must not prune the backups of
+// its own first fixes.
 func TestRecentCheckpointsAreHeldBackFromTheCap(t *testing.T) {
 	s := NewStore(t.TempDir())
 
@@ -488,12 +416,11 @@ func TestRecentCheckpointsAreHeldBackFromTheCap(t *testing.T) {
 	}
 }
 
-// A batch is protected, but the checkpoints it finds already on disk are not:
-// the cap still has to bound a long-lived host's state directory.
+// Recent checkpoints are held back, and the cap still trims the older ones
+// already on disk.
 func TestTheCapStillTrimsOlderCheckpoints(t *testing.T) {
 	s := NewStore(t.TempDir())
 
-	// A year of accumulated backups, then one fresh fix.
 	old := time.Now().UTC().Add(-365 * 24 * time.Hour)
 	var oldest string
 	for i := range maxCheckpoints {
@@ -529,45 +456,17 @@ func TestTheCapStillTrimsOlderCheckpoints(t *testing.T) {
 	}
 }
 
-// If NewID's shape ever drifts from what pruning parses, every checkpoint
-// becomes undatable, and undatable means prunable, so the hold above would
-// silently stop protecting anything while every other test still passed.
-func TestNewIDCarriesADateThePrunerCanRead(t *testing.T) {
-	at, ok := idTime(NewID("ssh.rootlogin"))
-	if !ok {
-		t.Fatal("pruning cannot read a timestamp out of a freshly minted checkpoint ID")
-	}
-	if d := time.Since(at); d < 0 || d > time.Minute {
-		t.Errorf("the ID's timestamp is %v away from now", d)
-	}
-}
-
-// A batch fix must not prune the backups it is in the middle of writing:
-// a checkpoint discarded moments after it was created is a fix that became
-// unrollbackable the instant it was applied.
-func TestOneBatchFitsUnderTheCheckpointCap(t *testing.T) {
-	s := NewStore(t.TempDir())
-	dir := t.TempDir()
-
-	// Comfortably more findings than any single `fix --all` produces.
-	const batch = 60
-	for i := range batch {
-		path := filepath.Join(dir, fmt.Sprintf("f%d", i))
-		if err := os.WriteFile(path, []byte("orig"), 0o600); err != nil {
-			t.Fatal(err)
+// A timestamp that pruning cannot read makes every checkpoint prunable, and one
+// that ListReports cannot read empties the trend. Neither gives an error.
+func TestMintedIDsCarryAReadableDate(t *testing.T) {
+	for _, id := range []string{NewID("ssh.rootlogin"), NewScanID()} {
+		at, ok := idTime(id)
+		if !ok {
+			t.Fatalf("no timestamp can be read out of the freshly minted ID %q", id)
 		}
-		cp := Checkpoint{ID: NewID("compose.ds018"), FindingID: "compose.ds018", CreatedAt: time.Now()}
-		if _, err := s.Save(cp, map[string][]byte{path: []byte("orig")}); err != nil {
-			t.Fatal(err)
+		if d := time.Since(at); d < 0 || d > time.Minute {
+			t.Errorf("the timestamp of %q is %v away from now", id, d)
 		}
-	}
-
-	kept, err := s.List()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(kept) != batch {
-		t.Errorf("a %d-fix batch left %d checkpoints; every one must survive its own session", batch, len(kept))
 	}
 }
 
@@ -619,8 +518,7 @@ func TestInvalidCheckpointIDsAndBlobsAreRejected(t *testing.T) {
 	dir := t.TempDir()
 	store := NewStore(dir)
 
-	// Place a sibling scans file and a decoy meta.json in the parent directory
-	// so traversal attempts would hit real files if allowed.
+	// Files a traversal would reach if it were allowed.
 	scansDir := filepath.Join(dir, "scans")
 	if err := os.MkdirAll(scansDir, 0o700); err != nil {
 		t.Fatal(err)

@@ -20,12 +20,9 @@ var enterpriseURI = regexp.MustCompile(`https?://enterprise\.proxmox\.com/(debia
 // pve-enterprise for PVE, enterprise for Ceph.
 var enterpriseComponent = regexp.MustCompile(`(^|[ \t])(pve-enterprise|enterprise)([ \t]*\r?\n?$|[ \t])`)
 
-// buildProxmoxNoSubscription rewrites the one enterprise source file in place
-// to the no-subscription repository: the same path on download.proxmox.com,
-// with the enterprise component replaced. It is one file, signed by the same
-// Proxmox release key, so it is one edit with a checkpoint, which is what
-// the two-step "disable one, add the other" it used to be declined for was
-// not.
+// buildProxmoxNoSubscription rewrites the one enterprise source file in place to
+// the no-subscription repository: the same path on download.proxmox.com, signed
+// by the same Proxmox release key.
 func buildProxmoxNoSubscription(f model.Finding) (Fix, error) {
 	p := f.Evidence["sources"]
 	if p == "" || strings.Contains(p, ", ") {
@@ -67,8 +64,8 @@ func rewriteProxmoxEnterprise(in []byte) ([]byte, bool) {
 	lines := strings.SplitAfter(string(in), "\n")
 	changed := false
 
-	// Group into stanzas separated by blank/whitespace-only lines while keeping
-	// every original line ending intact.
+	// Stanzas are separated by whitespace-only lines. Every original line
+	// ending is kept.
 	rewriteStanza := func(start, end int) {
 		deb822Match := false
 		deb822Disabled := false

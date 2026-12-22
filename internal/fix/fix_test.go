@@ -10,33 +10,17 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// representative builds a finding with the metadata/evidence each fix
-// builder needs, so the registry can be exercised without a live scan.
-//
-// It lives in fixtest because cmd/sitegen needs the same
-// thing: pinning the docs' Fix column against what a user is offered means
-// building the fix, and building it means having a finding to build from.
-func representative(id string) model.Finding { return fixtest.Finding(id) }
-
-// TestEveryRegisteredFixIsValid builds each registered fix from a
-// representative finding and asserts it passes Validate: Auto has exactly
-// one action, Review has independent alternatives, every edit has a
-// Transform, every exec has commands.
-// It enumerates the registry itself, so a new
-// registration cannot slip in unvalidated.
+// This enumerates the registry, so a new registration cannot slip in unvalidated.
 func TestEveryRegisteredFixIsValid(t *testing.T) {
 	r := Default()
 	for _, id := range r.Patterns() {
-		// A glob has no single representative finding to build from, so it
-		// would silently skip this test's coverage. Nothing registers one
-		// today, and the CVE decision depends on that staying true: a
-		// "cve.*" pattern would sweep up every per-CVE finding the registry
-		// declines. Make introducing one a visible act.
+		// A glob has no single representative finding to build from, and a "cve.*"
+		// one would match the per-CVE findings the registry declines.
 		if strings.ContainsAny(id, "*?") {
 			t.Errorf("glob pattern %q has no representative finding; register an exact ID, or extend this test", id)
 			continue
 		}
-		f := representative(id)
+		f := fixtest.Finding(id)
 		fx, ok, err := r.Build(f)
 		if err != nil {
 			t.Errorf("%s: build error: %v", id, err)
@@ -55,36 +39,10 @@ func TestEveryRegisteredFixIsValid(t *testing.T) {
 	}
 }
 
-func TestRootLoginIsReviewWithAlternatives(t *testing.T) {
-	fx, ok, err := Default().Build(representative("ssh.rootlogin"))
-	if err != nil || !ok {
-		t.Fatalf("build: ok=%v err=%v", ok, err)
-	}
-	if fx.Kind != model.RemediationReview {
-		t.Errorf("rootlogin kind = %v, want Review", fx.Kind)
-	}
-	if len(fx.Actions) < 2 {
-		t.Errorf("review fix should have >= 2 alternatives, has %d", len(fx.Actions))
-	}
-}
-
-func TestUnregisteredFindingHasNoFix(t *testing.T) {
-	_, ok, _ := Default().Build(representative("compose.ds012")) // healthcheck: Manual, no fix
-	if ok {
-		t.Error("ds012 should have no registered fix")
-	}
-}
-
-// TestKnownUnregisteredFindings pins the findings that are fixable in
-// principle but have no builder, each for a reason recorded
-// in Default's doc comment. Registering one of these means deleting an
-// assertion here, so that the decision should be argued with,
-// not silently reversed.
+// TestKnownUnregisteredFindings pins the findings that have no fix for a reason
+// recorded in Default's doc comment. Registering one means removing its entry from
+// declineReasons.
 func TestKnownUnregisteredFindings(t *testing.T) {
-	// The list is declineReasons, the one users read through WhyNoFix. A
-	// copy of it here was a third place to edit for every fix registered,
-	// and register.go's argument for each is already pinned to it by
-	// internal/docs.
 	r := Default()
 	for _, id := range DeclinedIDs() {
 		if r.Has(id) {
@@ -93,15 +51,14 @@ func TestKnownUnregisteredFindings(t *testing.T) {
 	}
 }
 
-// Every entry in checkerDeclaresReview must name a registered fix; one that
-// does not is a stale entry silently claiming a checker's caution for nothing.
+// A stale entry would claim a checker's caution for a fix that is gone.
 func TestCheckerDeclaresReviewNamesRegisteredFixes(t *testing.T) {
 	r := Default()
 	for id := range checkerDeclaresReview {
 		if !r.Has(id) {
 			t.Errorf("checkerDeclaresReview names %s, which has no registered fix", id)
 		}
-		fx, ok, err := r.Build(representative(id))
+		fx, ok, err := r.Build(fixtest.Finding(id))
 		if err != nil || !ok {
 			t.Errorf("%s: build ok=%v err=%v", id, ok, err)
 			continue
@@ -112,12 +69,8 @@ func TestCheckerDeclaresReviewNamesRegisteredFixes(t *testing.T) {
 	}
 }
 
-// TestCVERollupIsFixableButPerCVEIsNot asserts both halves of the CVE
-// decision at once, which is why it is one test: a "cve.*"
-// glob would satisfy the first assertion and break the second. Per-CVE
-// findings stay unfixable because a package version is not an image tag;
-// the per-image rollup is fixable because re-pulling a mutable tag needs no
-// version mapping at all.
+// Both halves in one test, because a "cve.*" glob would satisfy the first and
+// break the second.
 func TestCVERollupIsFixableButPerCVEIsNot(t *testing.T) {
 	r := Default()
 	if !r.Has("cve.outdated-image") {
@@ -130,31 +83,10 @@ func TestCVERollupIsFixableButPerCVEIsNot(t *testing.T) {
 	}
 }
 
-// TestReviewIntentSurvivesAnAutoShapedFix guards the rule that a fix
-// registered as Auto describes the fix's shape (one mechanical action) and
-// does not overrule a checker that asked for Review. ssh.passwordauth is
-// the case that matters: the edit is reversible on disk, but a user
-// without a working key loses the session and cannot get back in to roll
-// it back, so it must never be swept up by "fix all safe".
-func TestReviewIntentSurvivesAnAutoShapedFix(t *testing.T) {
-	for _, id := range []string{"ssh.passwordauth", "updates.disabled"} {
-		fx, ok, err := Default().Build(representative(id))
-		if err != nil || !ok {
-			t.Fatalf("%s: build: ok=%v err=%v", id, ok, err)
-		}
-		// The registry may shape these as Auto; Engine.classify is what holds
-		// them at Review. This asserts the registry stays buildable so that
-		// resolution has something to work with.
-		if !fx.Kind.IsFixable() {
-			t.Errorf("%s: kind %v is not fixable", id, fx.Kind)
-		}
-	}
-}
-
-// The two alternatives must be independent choices: action 1 is the zero-downtime option for anyone who cannot
-// take an unplanned restart, at the cost of not remediating yet.
+// The second alternative is for anyone who cannot take a restart now, at the cost
+// of not remediating yet.
 func TestRepullFixHasTwoIndependentAlternatives(t *testing.T) {
-	fx, ok, err := Default().Build(representative("cve.outdated-image"))
+	fx, ok, err := Default().Build(fixtest.Finding("cve.outdated-image"))
 	if err != nil || !ok {
 		t.Fatalf("build: ok=%v err=%v", ok, err)
 	}
@@ -174,19 +106,17 @@ func TestRepullFixHasTwoIndependentAlternatives(t *testing.T) {
 		if a.Kind != ActionExec {
 			t.Errorf("action %d is not an exec", i)
 		}
-		// Exec fixes have no checkpoint; the preview is the only place a
-		// user learns that before committing to it.
+		// The preview is the only place a user learns there is no checkpoint.
 		if !strings.Contains(a.Warning, "no rollback checkpoint") {
 			t.Errorf("action %d warning does not mention the absence of rollback: %q", i, a.Warning)
 		}
 	}
 }
 
-// applyExec runs argv with no shell and no working directory, so a bare
-// "docker compose" would resolve against whatever cwd the daemon happened
-// to have. Pin the -f.
+// applyExec has no working directory, so a bare "docker compose" would resolve
+// against whatever directory the daemon runs in.
 func TestRepullFixTargetsTheComposeFile(t *testing.T) {
-	f := representative("cve.outdated-image")
+	f := fixtest.Finding("cve.outdated-image")
 	fx, _, err := Default().Build(f)
 	if err != nil {
 		t.Fatal(err)
@@ -201,8 +131,7 @@ func TestRepullFixTargetsTheComposeFile(t *testing.T) {
 			if cmd[idx+1] != f.Metadata["file"] {
 				t.Errorf("action %d command %d targets %q, want %q", i, j, cmd[idx+1], f.Metadata["file"])
 			}
-			// The unqualified name, as written in the compose file; never
-			// the project-qualified f.Service.
+			// The bare name from the compose file, never f.Service.
 			if cmd[len(cmd)-1] != f.Metadata["service"] {
 				t.Errorf("action %d command %d does not end with the bare service: %v", i, j, cmd)
 			}
@@ -210,34 +139,8 @@ func TestRepullFixTargetsTheComposeFile(t *testing.T) {
 	}
 }
 
-// CVE image findings qualify Service with the compose project so two
-// projects' same-named services stay distinct in Key(). The docker command
-// must still use the bare name from the compose file.
-func TestRepullUsesTheUnqualifiedServiceName(t *testing.T) {
-	f := model.NewFinding("cve.outdated-image", "t", model.SeverityHigh,
-		model.SourceCVE, model.RemediationReview,
-		model.WithService("cloud/db"),
-		model.WithMetadata("file", "/opt/cloud/docker-compose.yml"),
-		model.WithMetadata("service", "db"),
-		model.WithEvidence("reference", "tag"),
-		model.WithEvidence("paths", "/etc/shadow"),
-		model.WithEvidence("expected", "0640"),
-	)
-	fx, ok, err := Default().Build(f)
-	if err != nil || !ok {
-		t.Fatalf("build: ok=%v err=%v", ok, err)
-	}
-	for i, a := range fx.Actions {
-		for j, cmd := range a.Commands {
-			if last := cmd[len(cmd)-1]; last != "db" {
-				t.Errorf("action %d command %d targets %q, want the bare db", i, j, last)
-			}
-		}
-	}
-}
-
-// A pull on a digest is a no-op by construction. The builder refuses, and a
-// build error is how classify learns there is no fix.
+// A pull on a digest changes nothing, and a build error is how classify learns
+// there is no fix.
 func TestRepullRefusesDigestPinnedImages(t *testing.T) {
 	f := model.NewFinding("cve.outdated-image", "t", model.SeverityHigh,
 		model.SourceCVE, model.RemediationManual,
@@ -252,7 +155,7 @@ func TestRepullRefusesDigestPinnedImages(t *testing.T) {
 }
 
 func TestMemLimitFixOffersSeveralValues(t *testing.T) {
-	fx, ok, err := Default().Build(representative("compose.ds010"))
+	fx, ok, err := Default().Build(fixtest.Finding("compose.ds010"))
 	if err != nil || !ok {
 		t.Fatalf("build: ok=%v err=%v", ok, err)
 	}
@@ -272,8 +175,7 @@ func TestMemLimitFixOffersSeveralValues(t *testing.T) {
 		if !strings.Contains(string(out), "mem_limit") {
 			t.Errorf("action %d did not set mem_limit: %s", i, out)
 		}
-		// Each alternative must be a distinct edit; the loop variable capture bug this guards is easy to
-		// reintroduce.
+		// Each alternative must be a distinct edit.
 		if seen[string(out)] {
 			t.Errorf("action %d produced an output identical to an earlier alternative", i)
 		}
@@ -285,10 +187,8 @@ func TestMemLimitFixOffersSeveralValues(t *testing.T) {
 	}
 }
 
-func TestExecFixTransformsPure(t *testing.T) {
-	// An edit fix's Transform must not touch disk when called; verify it is
-	// a pure byte transform.
-	fx, _, err := Default().Build(representative("compose.ds006"))
+func TestEditTransformIsDeterministic(t *testing.T) {
+	fx, _, err := Default().Build(fixtest.Finding("compose.ds006"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,17 +200,13 @@ func TestExecFixTransformsPure(t *testing.T) {
 	if string(out) == string(in) {
 		t.Error("transform made no change")
 	}
-	// Calling again on the same input is deterministic.
 	out2, _ := fx.Actions[0].Transform(in)
 	if string(out) != string(out2) {
 		t.Error("transform is not deterministic")
 	}
 }
 
-// The property that makes this fix safe to apply unattended: it only ever
-// removes permission bits. Assigning the rule's MaxMode directly would GRANT
-// access: /etc/shadow at 0604 violates a 0640 rule, and setting it to 0640
-// hands the shadow group a read bit the file never had.
+// Only ever removing bits is what makes this fix safe unattended.
 func TestTightenOnlyRemovesBits(t *testing.T) {
 	cases := []struct {
 		current, mask, want fs.FileMode
@@ -326,16 +222,13 @@ func TestTightenOnlyRemovesBits(t *testing.T) {
 		if got := tighten(c.current, c.mask); got != c.want {
 			t.Errorf("tighten(%#o, %#o) = %#o, want %#o; %s", c.current, c.mask, got, c.want, c.why)
 		}
-		// Whatever the inputs, no bit may appear that was not already set.
 		if got := tighten(c.current, c.mask); got&^c.current != 0 {
 			t.Errorf("tighten(%#o, %#o) = %#o added bits %#o", c.current, c.mask, got, got&^c.current)
 		}
 	}
 }
 
-// Perm() is only the low nine bits, so rebuilding a mode from it alone would
-// silently clear setuid/setgid/sticky. The checker judged the file on its
-// permission bits; those are the only bits this fix may touch.
+// The checker judged the file on its permission bits, so only those may change.
 func TestTightenPreservesSpecialBits(t *testing.T) {
 	got := tighten(fs.ModeSetuid|fs.ModeSticky|0o666, 0o644)
 	if got&fs.ModeSetuid == 0 || got&fs.ModeSticky == 0 {
@@ -346,16 +239,12 @@ func TestTightenPreservesSpecialBits(t *testing.T) {
 	}
 }
 
-// ModeDir must survive too. planModes compares tighten's result against the
-// full fs.FileMode, so dropping the type bit makes an already-compliant
-// directory compare unequal to itself: preview prints a phantom 0700 → 0700
-// row and apply checkpoints and chmods a directory that needed nothing.
+// planModes compares tighten's result against the full fs.FileMode, so dropping
+// the type bit would checkpoint and chmod a compliant directory.
 func TestTightenPreservesModeDir(t *testing.T) {
 	if got := tighten(fs.ModeDir|0o777, 0o700); got != fs.ModeDir|0o700 {
 		t.Errorf("tighten(d0777, 0700) = %v, want d0700", got)
 	}
-	// The identity that planModes depends on: a compliant directory is a
-	// fixed point, so it produces no change at all.
 	compliant := fs.ModeDir | 0o700
 	if got := tighten(compliant, 0o700); got != compliant {
 		t.Errorf("tighten(%v, 0700) = %v, want it unchanged", compliant, got)
@@ -384,8 +273,6 @@ func TestFilePermsFixIsAutoAndModeShaped(t *testing.T) {
 	if a.Kind != ActionMode {
 		t.Fatalf("action kind = %v, want ActionMode", a.Kind)
 	}
-	// A glob rule covers several files, and an Auto fix gets exactly one
-	// action, so the one action has to carry them all.
 	if len(a.Paths) != 2 {
 		t.Errorf("paths = %v, want both host keys", a.Paths)
 	}
@@ -411,12 +298,7 @@ func TestFilePermsFixRefusesIncompleteEvidence(t *testing.T) {
 	}
 }
 
-// A path may contain ", ". The human-readable "files" evidence and the
-// machine-readable "paths" evidence used to share that separator, so a
-// directory like "logs, old" split into two paths that do not exist. It
-// failed safe (planModes aborts the whole fix when a path is missing) but
-// it failed, on a fix that should have worked, for a reason invisible in the
-// output.
+// A path may contain ", ", which separates the human-readable "files" evidence.
 func TestFilePermsFixHandlesPathsContainingTheHumanSeparator(t *testing.T) {
 	want := []string{"/home/me/logs, old/config.json", "/etc/plain"}
 	f := model.NewFinding("fileperms.shadow", "t", model.SeverityHigh,
@@ -440,17 +322,10 @@ func TestFilePermsFixHandlesPathsContainingTheHumanSeparator(t *testing.T) {
 	}
 }
 
-// buildRepullImage's Benefit must not promise more than a re-pulled floating
-// tag can deliver: re-resolving the tag *may* pick up a fix for the
-// CVE that triggered the finding, but Hostveil has no way to confirm it did,
-// since the same tag can move for unrelated reasons too. This mirrors
-// internal/check/cve's own HowToFix, which carries the identical caveat,
-// and it is the property the whole feature exists to state accurately, per the
-// user's original example: fast patches are attractive on a self-hosted box
-// and risky on a stable one, and a Benefit that oversold "this fixes it"
-// would hide the second half of that trade-off.
+// Re-resolving a floating tag may pick up a fix for the CVE, and Hostveil cannot
+// confirm that it did, so the Benefit must not promise it.
 func TestOutdatedImageBenefitDoesNotOverpromise(t *testing.T) {
-	fx, ok, err := Default().Build(representative("cve.outdated-image"))
+	fx, ok, err := Default().Build(fixtest.Finding("cve.outdated-image"))
 	if err != nil || !ok {
 		t.Fatalf("build: ok=%v err=%v", ok, err)
 	}

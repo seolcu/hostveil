@@ -11,33 +11,20 @@ import (
 )
 
 // composeProjectLabel is set by Docker Compose on every container it creates.
-// Its presence is how a container started by `docker run` is told apart from
-// one this package already audits through its compose file.
 const composeProjectLabel = "com.docker.compose.project"
 
 // Container is a running container that no compose file describes, normalized
-// into the same Service shape the compose rules already audit.
-//
-// The two are not interchangeable. A compose service can be
-// fixed by editing its file; a container started with `docker run` has no
-// file to edit, and its settings live only in the daemon's record of how it
-// was created. Callers must not offer a file-editing fix for one of these.
+// into the Service shape the compose rules audit. It has no file to edit, so
+// callers must not offer a file-editing fix for it.
 type Container struct {
-	// Name is the container name with Docker's leading slash removed.
-	Name string
-	// Service is the normalized view the audit rules consume.
+	// Name is the container name without Docker's leading slash.
+	Name    string
 	Service Service
 }
 
 // DiscoverContainers returns running containers that Docker Compose did not
-// create.
-//
-// Without this the compose and CVE checkers see only what `docker compose ls`
-// reports, so a hand-started `docker run -d --privileged -p 6379:6379 redis`
-// (the most dangerous object likely to be on the box) produced no findings
-// on either of the two highest-weighted axes. Those axes were not reporting
-// "nothing wrong"; they were reporting on a subset of the containers and
-// scoring as if it were all of them.
+// create, such as one started by `docker run --privileged`. `docker compose ls`
+// does not report them.
 func DiscoverContainers(ctx context.Context, r platform.CommandRunner) ([]Container, error) {
 	out, err := r.Run(ctx, "docker", "ps", "--quiet", "--no-trunc")
 	if err != nil {
@@ -61,7 +48,6 @@ type dockerContainer struct {
 	Config struct {
 		Image       string            `json:"Image"`
 		User        string            `json:"User"`
-		Env         []string          `json:"Env"`
 		Labels      map[string]string `json:"Labels"`
 		Healthcheck *struct {
 			Test []string `json:"Test"`
@@ -118,9 +104,9 @@ func parseInspect(raw []byte) ([]Container, error) {
 	return out, nil
 }
 
-// toService maps the daemon's record of a container onto the Service fields
-// the rules read. Fields with no meaningful runtime equivalent are left zero
-// and the caller skips the rules that depend on them: see the checker.
+// toService maps the daemon's record of a container onto the Service fields the
+// rules read. Fields with no runtime equivalent are left zero, and the checker
+// skips the rules that depend on them.
 func (e dockerContainer) toService(name string) Service {
 	s := Service{
 		Name:        name,
@@ -138,9 +124,8 @@ func (e dockerContainer) toService(name string) Service {
 		Ports:       inspectPorts(e.HostConfig.PortBindings),
 		Volumes:     inspectVolumes(e.HostConfig.Binds, e.Mounts),
 	}
-	// Docker reports "no restart policy" as the empty string on older
-	// daemons and as "no" on newer ones; the rule already treats both as
-	// unset, so no normalization is needed here.
+	// "No restart policy" is the empty string on older daemons and "no" on newer
+	// ones. The rule treats both as unset.
 	if e.Config.Healthcheck != nil && len(e.Config.Healthcheck.Test) > 0 &&
 		!strings.EqualFold(strings.TrimSpace(e.Config.Healthcheck.Test[0]), "NONE") {
 		s.Healthcheck = &Healthcheck{Test: e.Config.Healthcheck.Test}
@@ -151,9 +136,8 @@ func (e dockerContainer) toService(name string) Service {
 	return s
 }
 
-// inspectPorts converts PortBindings ("6379/tcp" -> [{HostIp, HostPort}])
-// into the normalized Port list. Only bindings with a host port are
-// published; a container port with no binding is not reachable from the host.
+// inspectPorts converts PortBindings ("6379/tcp" -> [{HostIp, HostPort}]) into
+// the normalized Port list. A container port with no host port is not published.
 func inspectPorts(bindings map[string][]hostIP) []Port {
 	var ports []Port
 	for spec, binds := range bindings {
@@ -171,9 +155,8 @@ func inspectPorts(bindings map[string][]hostIP) []Port {
 			})
 		}
 	}
-	// Map iteration order is random and these ports reach a finding's
-	// evidence, so a stable order keeps repeat scans from producing a delta
-	// that reports a change that did not happen.
+	// Map order is random and these ports reach a finding's evidence, where a
+	// different order would show up as a change between scans.
 	sort.Slice(ports, func(i, j int) bool {
 		if ports[i].HostPort != ports[j].HostPort {
 			return ports[i].HostPort < ports[j].HostPort
@@ -183,9 +166,9 @@ func inspectPorts(bindings map[string][]hostIP) []Port {
 	return ports
 }
 
-// inspectVolumes converts HostConfig.Binds ("/src:/dst:ro") and top-level
-// Mounts (created by `--mount type=bind,...`) into the normalized Volume list,
-// deduplicating entries that Docker reports in both fields.
+// inspectVolumes converts HostConfig.Binds ("/src:/dst:ro") and the top-level
+// Mounts (from `--mount type=bind,...`) into the normalized Volume list. Docker
+// can report one mount in both.
 func inspectVolumes(binds []string, mounts []dockerMount) []Volume {
 	type mountKey struct{ src, dst string }
 	cleanPath := func(p string) string {
@@ -202,8 +185,7 @@ func inspectVolumes(binds []string, mounts []dockerMount) []Volume {
 			continue
 		}
 		v := Volume{Source: parts[0], Target: parts[1]}
-		// A source that starts with / is a host path; anything else is a
-		// named volume, which cannot be a sensitive host directory.
+		// A source without a leading / is a named volume.
 		v.Bind = strings.HasPrefix(v.Source, "/")
 		for _, opt := range parts[2:] {
 			for _, o := range strings.Split(opt, ",") {

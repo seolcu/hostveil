@@ -22,19 +22,14 @@ type modeChange struct {
 	uid, gid, toUID int
 }
 
-// planModes stats every path and computes its new mode, purely. It reports
-// only the paths that would change, so a fix cannot claim credit
-// for files that were already compliant.
+// planModes computes each path's new mode without changing anything, and reports
+// only the paths that would change.
 //
-// A stat failure aborts the whole plan: a fix
-// that silently tightened three of four files would report success while
-// leaving the fourth exposed.
+// A stat failure aborts the whole plan, because tightening three of four files
+// would report success with the fourth still exposed.
 //
-// Lstat plus a type check, never Stat. Mode fixes reach into user homes
-// (agent.config-perms), where the path is the account's to shape: a symlink
-// left where the config file was would send root's chmod to whatever the
-// link points at. Refusing loudly keeps the no-silent-partial-success
-// rule above.
+// It uses Lstat and a type check. Some paths are in user homes, where the account
+// can leave a symlink that would send root's chmod to its target.
 func planModes(a fix.Action) ([]modeChange, error) {
 	var changes []modeChange
 	for _, p := range a.Paths {
@@ -70,21 +65,10 @@ func planModes(a fix.Action) ([]modeChange, error) {
 	return changes, nil
 }
 
-// modeTable renders a plan that has already been made.
+// modeTable renders a plan that has already been made. applyMode passes the plan
+// it is about to apply, so the recorded summary describes the same changes.
 //
-// It is separate from previewMode so that applyMode can describe the very
-// changes it is about to make. applyMode used to call planModes and then
-// previewMode, which planned again: two Lstat passes over the same paths
-// inside one apply, and two chances for the answer to differ. The paths it
-// chmod'ed and recorded for rollback came from the first pass while the
-// summary stored in the checkpoint came from the second, so a mode altered
-// between them left the checkpoint describing a set that was never applied.
-// Rollback still worked, since the restore data came from the first pass;
-// the record of what happened was the part that lied.
-//
-// The column is measured in display columns. len() counts bytes, which
-// misaligns the arrows for any path that is not ASCII, and paths come from
-// the operator.
+// Paths are padded by display width, because they may not be ASCII.
 func modeTable(changes []modeChange) string {
 	if len(changes) == 0 {
 		return "Permissions are already as strict as required."

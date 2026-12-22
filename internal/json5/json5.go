@@ -1,30 +1,13 @@
 // Package json5 reads JSON5 and rewrites one value in it without disturbing
-// anything else in the file.
+// the rest of the file. OpenClaw configs are JSON5 with many comments, which a
+// round trip through encoding/json would delete.
 //
-// It exists for the agent domain. OpenClaw documents its config as JSON5 and
-// operators comment it heavily, so the config on a real host carries line
-// comments, block comments and trailing commas: none of which survive a
-// round trip through encoding/json. That is why every agent config-key
-// finding was declined a fix: the only available editor would have deleted
-// the operator's own notes from a file it was asked to harden.
+// Set only replaces a value at a key path that already exists. The findings
+// served here fired on a value the checker read, so the path is there.
 //
-// The scope is one operation. Set replaces the value at a
-// dotted key path that ALREADY EXISTS, and there is no insert, no delete,
-// and no re-encode. Every finding this serves fired because the checker read
-// a bad value at that path, so the path is present by construction, and
-// refusing to create one keeps the hardest part of a JSON5 editor (deciding
-// where a new key goes among somebody's comments) out of the code entirely.
-//
-// # Why there is no fallback
-//
-// internal/compose/edit.go does minimal text surgery too, and when it cannot
-// prove the result correct it falls back to re-encoding the whole document
-// through yaml.v3. That is safe there because yaml.v3 preserves comments.
-//
-// There is no such fallback here. Re-encoding JSON5 through encoding/json is
-// exactly the data loss this package exists to avoid, so a rendering that
-// cannot be proven correct is an error, never a quieter kind of success.
-// Bytes returns that error and the fix is not offered.
+// internal/compose falls back to re-encoding when it cannot prove a text edit
+// correct, because yaml.v3 keeps comments. No such fallback is possible here:
+// an edit that cannot be proven correct is an error, and the fix is not offered.
 package json5
 
 import (
@@ -35,10 +18,8 @@ import (
 	"strings"
 )
 
-// Doc is a JSON5 document with a recorded set of pending value replacements.
-// Mutations are held in memory; callers render with Bytes and decide whether
-// to write. Nothing here touches disk, which is what lets a fix's Transform
-// stay pure and a preview stay a diff.
+// Doc is a JSON5 document with a set of pending value replacements. Nothing
+// here touches disk: callers render with Bytes and decide whether to write.
 type Doc struct {
 	src   []byte
 	spans map[string]span // dotted path -> byte extent of its value
@@ -77,13 +58,9 @@ func (d *Doc) Has(path string) bool {
 	return ok
 }
 
-// Set records that the value at a dotted path becomes v, which must be a
-// value encoding/json can marshal: the callers pass strings and bools.
-//
-// An absent path is an error. See the package
-// comment: every finding served here fired on a value that was read, so a
-// path that is not there means the file changed under the fix or the finding
-// was built wrong, and both are worth reporting.
+// Set records that the value at a dotted path becomes v, which must be a value
+// encoding/json can marshal. An absent path is an error, because it means the
+// file changed under the fix or the finding was built wrong.
 func (d *Doc) Set(path string, v any) error {
 	if d.amb[path] {
 		return fmt.Errorf("key path %q is ambiguous: a key in this document contains a literal '.'", path)
@@ -101,13 +78,9 @@ func (d *Doc) Set(path string, v any) error {
 	return nil
 }
 
-// Bytes renders the document with the recorded replacements applied.
-//
-// The rendering is verified before it is returned: the result is re-parsed
-// and compared against the original tree with exactly the recorded edits
-// applied to it. A mismatch means the text surgery changed something it was
-// not asked to, and that is an error: never a fallback, because the only
-// fallback available would discard the comments this package exists to keep.
+// Bytes renders the document with the recorded replacements applied. The
+// result is parsed again and compared with the original tree plus exactly
+// those edits, and any other difference is an error.
 func (d *Doc) Bytes() ([]byte, error) {
 	if len(d.order) == 0 {
 		return append([]byte(nil), d.src...), nil
@@ -169,7 +142,6 @@ func (d *Doc) Bytes() ([]byte, error) {
 }
 
 // assign writes v at a dotted path in a decoded tree, for verification only.
-// The path is known to exist, so a missing node is a bug.
 func assign(m map[string]any, dotted string, v any) error {
 	parts := strings.Split(dotted, ".")
 	cur := m
@@ -180,8 +152,8 @@ func assign(m map[string]any, dotted string, v any) error {
 		}
 		cur = next
 	}
-	// Through the same round trip the comparison value takes, so a Go string
-	// and a decoded JSON string compare equal.
+	// Through the round trip the comparison value takes, so a Go string and a
+	// decoded JSON string compare equal.
 	var normalized any
 	b, err := json.Marshal(v)
 	if err != nil {
@@ -194,8 +166,8 @@ func assign(m map[string]any, dotted string, v any) error {
 	return nil
 }
 
-// clone deep-copies a decoded tree so verification never mutates the
-// document's own record of what it parsed.
+// clone deep-copies a decoded tree, so verification does not change the
+// document's own copy.
 func clone(v any) any {
 	switch t := v.(type) {
 	case map[string]any:

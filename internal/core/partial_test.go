@@ -11,8 +11,7 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// stepRunner fails the nth command it is asked to run, so a multi-command
-// exec fix can be stopped part-way.
+// stepRunner fails the nth command it is asked to run.
 type stepRunner struct {
 	failAt int // 1-based; 0 never fails
 	seen   int
@@ -28,8 +27,7 @@ func (r *stepRunner) Run(_ context.Context, _ string, _ ...string) ([]byte, erro
 	return nil, nil
 }
 
-// twoStepFix mirrors the shape of the real updates fix: install a package,
-// then enable its timer. The first command changes the host.
+// twoStepFix has the shape of the updates fix. Its first command changes the host.
 func twoStepFix() *fix.Registry {
 	r := fix.NewRegistry()
 	r.Register("updates.testfix", func(model.Finding) (fix.Fix, error) {
@@ -58,10 +56,8 @@ func execEngine(t *testing.T, r *stepRunner) (*Engine, model.Finding) {
 	return e, f
 }
 
-// The first command installs a package; the second fails. Returning before
-// the Save left the host changed with no history entry at all, reported only
-// as "failed", so the operator was told nothing happened while a package
-// sat newly installed and unnamed.
+// A package is installed by the time the second command fails, so the operator
+// needs a record of it.
 func TestAPartiallyAppliedExecFixIsRecorded(t *testing.T) {
 	e, f := execEngine(t, &stepRunner{failAt: 2})
 
@@ -83,15 +79,11 @@ func TestAPartiallyAppliedExecFixIsRecorded(t *testing.T) {
 	if !strings.Contains(cps[0].Label, "partially applied") {
 		t.Errorf("the record should say it is partial, got %q", cps[0].Label)
 	}
-	// Only what ran is recorded; a command that never executed must
-	// not appear in the log of what was done to this host.
 	if len(cps[0].Commands) != 1 {
 		t.Errorf("recorded %d commands, want only the one that ran: %v", len(cps[0].Commands), cps[0].Commands)
 	}
 }
 
-// Nothing ran, so the host is untouched. A checkpoint here would clutter the
-// history with an entry that undoes nothing and describes no change.
 func TestAnExecFixThatFailsImmediatelyLeavesNoRecord(t *testing.T) {
 	e, f := execEngine(t, &stepRunner{failAt: 1})
 
@@ -107,8 +99,6 @@ func TestAnExecFixThatFailsImmediatelyLeavesNoRecord(t *testing.T) {
 	}
 }
 
-// The ordinary path still records every command and does not call itself
-// partial.
 func TestAFullyAppliedExecFixIsRecordedWhole(t *testing.T) {
 	e, f := execEngine(t, &stepRunner{})
 

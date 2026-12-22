@@ -6,8 +6,7 @@ import (
 	"github.com/seolcu/hostveil/internal/fix/fixtest"
 )
 
-// A key that matches no registration is a sentence no one will ever see, and
-// a typo in an ID is exactly how one would get there.
+// A key that matches no registration is advice nobody would see.
 func TestEveryCheckFirstNamesARegisteredFix(t *testing.T) {
 	r := Default()
 	for id, text := range checkFirst {

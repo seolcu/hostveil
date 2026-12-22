@@ -8,9 +8,8 @@ import (
 	"time"
 )
 
-// A checkpoint that records an owner puts it back on rollback. Chowning to
-// one's own uid and gid is the one ownership change an unprivileged test can
-// make, and it still runs the whole restore path.
+// Chowning to one's own uid and gid is the one ownership change an
+// unprivileged test can make, and it runs the whole restore path.
 func TestRollbackRestoresARecordedOwner(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "shadow")
 	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
@@ -40,8 +39,7 @@ func TestRollbackRestoresARecordedOwner(t *testing.T) {
 	}
 }
 
-// A checkpoint written before owners were recorded has none, and a rollback
-// must not invent one.
+// A checkpoint with no recorded owner must not make rollback invent one.
 func TestAModeOnlyCheckpointLeavesTheOwnerAlone(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "f")
 	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {

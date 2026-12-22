@@ -11,17 +11,9 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// filepermsRoundTripIDs mirrors registerFilePerms' exact IDs.
-// TestFilepermsRoundTripCoversEveryRegisteredID cross-checks this list
-// against the registry mechanically, so a new rule does not go untested
-// silently: the same check is what caught fileperms.compiler being absent
-// from an earlier draft of this list.
-//
-// fileperms.compiler's production rule targets two absolute glob Patterns
-// (/usr/bin/*-linux-gnu-as, /usr/bin/*-linux-gnu-ld.bfd), which cannot resolve inside a temp dir. Like the other glob-backed
-// IDs here (sudoers-dropins, cron, systemd-units, hostkey), the fixture
-// substitutes a plain single path: glob expansion itself is
-// fileperms_test.go's job.
+// filepermsRoundTripIDs mirrors registerFilePerms' IDs;
+// TestFilepermsRoundTripCoversEveryRegisteredID holds the two together. The
+// glob-backed rules get a plain single path here.
 func filepermsRoundTripIDs() []string {
 	return []string{
 		"fileperms.shadow", "fileperms.passwd", "fileperms.group",
@@ -60,16 +52,9 @@ func TestFilepermsRoundTripCoversEveryRegisteredID(t *testing.T) {
 	}
 }
 
-// Every registered ID uses buildTightenMode (ActionMode),
-// so this uses applyFirstAlternativeMode.
-//
-// Each case is a single-rule fileperms.Checker over one temp file chmod'd to
-// 0666, which is a superset of every registered MaxMode's r/w bits (none set
-// execute), so tighten() always lands exactly on MaxMode, and a single-rule
-// checker means there is no second finding the "no other finding" direction
-// could confuse with cross-contamination from a shared fixture. MaxMode
-// itself comes from fileperms.DefaultRules(), the production table, rather
-// than a copy held here.
+// Each case is a single-rule checker over one file at 0666, which has every r/w
+// bit any MaxMode allows, so tighten must land on MaxMode from the production
+// table.
 func TestEveryFilePermsFixActuallyClearsTheFindingItClaimsToFix(t *testing.T) {
 	maxModes := map[string]os.FileMode{}
 	for _, r := range filepermscheck.DefaultRules() {

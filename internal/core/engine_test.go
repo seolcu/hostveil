@@ -18,8 +18,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// fakeRunner scripts LookPath and Run so the compose checker can be driven
-// end-to-end without a real Docker daemon.
+// fakeRunner scripts LookPath and Run, so the compose checker runs end to end
+// without a Docker daemon.
 type fakeRunner struct {
 	present    map[string]bool
 	lsJSON     string
@@ -37,7 +37,6 @@ func (f fakeRunner) Run(_ context.Context, name string, args ...string) ([]byte,
 	switch {
 	case name == "docker" && strings.Join(args, " ") == "compose ls --all --format json":
 		return []byte(f.lsJSON), nil
-	// Checkers probe the daemon before trusting the CLI's presence.
 	case name == "docker" && strings.Join(args, " ") == "version --format {{.Server.Version}}":
 		if f.daemonDown {
 			return nil, errors.New("Cannot connect to the Docker daemon at unix:///var/run/docker.sock")
@@ -74,7 +73,6 @@ func TestEngineScanEndToEnd(t *testing.T) {
 
 	report := engine.Scan(context.Background(), nil)
 
-	// The two top-severity misconfigurations must surface.
 	ids := map[string]bool{}
 	for _, f := range report.Findings {
 		ids[f.ID] = true
@@ -89,7 +87,6 @@ func TestEngineScanEndToEnd(t *testing.T) {
 		t.Error("expected privileged finding")
 	}
 
-	// The container axis must be applicable and the score reduced.
 	var containerApplicable bool
 	for _, ax := range report.Score.Axes {
 		if ax.Source == model.SourceCompose {
@@ -103,21 +100,17 @@ func TestEngineScanEndToEnd(t *testing.T) {
 		t.Errorf("score should be reduced, got %d", report.Score.Overall)
 	}
 
-	// Findings must be sorted most-severe-first.
 	if len(report.Findings) >= 2 && report.Findings[0].Severity > report.Findings[1].Severity {
 		t.Error("findings not sorted by severity")
 	}
 
-	// Current() should return the stored report.
 	if cur, ran := engine.Current(); !ran || len(cur.Findings) != len(report.Findings) {
 		t.Error("Current() did not return the stored report")
 	}
 }
 
-// A partial scan must not become the baseline: persisting it would make
-// the next full scan report every finding from the skipped domains as
-// newly appeared, and it would overwrite the operator's last complete
-// report on disk. The unselected axes must come out N/A, never 100.
+// As a baseline, a partial scan would make the next full scan report every finding
+// of the skipped domains as new. The unselected axes must come out N/A.
 func TestPartialScanIsNotPersistedAndExcludesUnselectedAxes(t *testing.T) {
 	dir := t.TempDir()
 	composePath := filepath.Join(dir, "docker-compose.yml")
@@ -165,8 +158,6 @@ func TestPartialScanIsNotPersistedAndExcludesUnselectedAxes(t *testing.T) {
 	}
 }
 
-// TestEngineSkipsComposeWithoutDocker verifies graceful skip: no Docker,
-// no error, compose axis N/A, clean score.
 func TestEngineSkipsComposeWithoutDocker(t *testing.T) {
 	engine := New(Config{
 		Registry: check.NewRegistry(composecheck.New()),
@@ -182,23 +173,15 @@ func TestEngineSkipsComposeWithoutDocker(t *testing.T) {
 			t.Errorf("compose domain state = %v, want skipped", d.State)
 		}
 	}
-	// This engine registers only the compose checker, so skipping it leaves
-	// no axis at all, and a score with nothing behind it is N/A. A real host runs the other eight checkers and gets a
-	// number; see TestEngineSkipsDockerDomainsWhenDaemonUnreachable.
+	// Only the compose checker is registered, so skipping it leaves no axis.
 	if report.Score.Applicable {
 		t.Error("a report with every axis excluded must not claim an applicable score")
 	}
 }
 
-// TestEngineSkipsDockerDomainsWhenDaemonUnreachable is the regression guard
-// for the bug that motivated PartialError and the daemon probe: running
-// without access to the Docker socket (no sudo, not in the docker group) used
-// to leave the CLI on PATH, so Available() said yes, every check silently found
-// nothing, and the domain reported Done. Its axis was then scored a perfect
-// 100: the CVE scan in particular claiming a clean bill of health for a host
-// it had never looked at.
-//
-// The axis must be N/A, and the reason must be actionable.
+// Without access to the Docker socket the CLI is still on PATH. The domains must
+// not report Done and score 100 for a host they could not look at, and the reason
+// must say what to do.
 func TestEngineSkipsDockerDomainsWhenDaemonUnreachable(t *testing.T) {
 	engine := New(Config{
 		Registry: check.NewRegistry(composecheck.New(), cvecheck.New()),
@@ -210,9 +193,8 @@ func TestEngineSkipsDockerDomainsWhenDaemonUnreachable(t *testing.T) {
 	report := engine.Scan(context.Background(), nil)
 
 	for _, d := range report.Domains {
-		// The CVE domain still has the host's own packages to scan, so it
-		// runs; with neither half reachable it reports an error instead of
-		// a skip. Either way it is never Done, which is the claim that lied.
+		// The CVE domain still tries the host's own packages, so it reports an
+		// error where the others report a skip.
 		if d.State == model.ScanDone || (d.Source != model.SourceCVE && d.State != model.ScanSkipped) {
 			t.Errorf("%s domain state = %v, want skipped (or, for cve, not done)", d.Source, d.State)
 		}
@@ -227,18 +209,9 @@ func TestEngineSkipsDockerDomainsWhenDaemonUnreachable(t *testing.T) {
 	}
 }
 
-// TestClassifyTakesTheMoreCautiousKind pins both directions of the rule
-// that settles a finding's remediation.
-//
-// Down: the registry decides whether a fix exists at all, so a finding
-// whose checker wanted a fix but has none registered becomes Manual and no
-// UI can offer a button that leads nowhere.
-//
-// Up: the checker decides how much human judgment applying it needs, and a
-// fix registered as Auto (a statement about its shape, one mechanical
-// action) cannot talk it down. Without this, ssh.passwordauth ships as
-// Auto and "fix all safe" disables password logins unattended on a host
-// the user may only reach by password.
+// The registry decides whether a fix exists. The checker can ask for more human
+// judgment than the fix's shape does: ssh.passwordauth as Auto would disable
+// password logins unattended on a host reached only by password.
 func TestClassifyTakesTheMoreCautiousKind(t *testing.T) {
 	e := New(Config{Fixes: fix.Default()})
 
@@ -267,13 +240,13 @@ func TestClassifyTakesTheMoreCautiousKind(t *testing.T) {
 			why:  "a reversible, unambiguous compose edit is safe unattended",
 		},
 		{
-			name: "fixable but unregistered is demoted to Manual",
+			name: "fixable with no fix that builds is demoted to Manual",
 			finding: model.NewFinding("compose.ds016", "docker socket", model.SeverityHigh,
 				model.SourceCompose, model.RemediationReview,
 				model.WithService("app"),
 				model.WithMetadata("file", "/tmp/docker-compose.yml")),
 			want: model.RemediationManual,
-			why:  "no registered fix means no fix button",
+			why:  "the finding names no mount to remove, so there is no fix button",
 		},
 		{
 			name: "CVE image rollup keeps its fix",
@@ -308,11 +281,11 @@ func TestClassifyTakesTheMoreCautiousKind(t *testing.T) {
 			why:  "the checker no longer emits these, and no builder may ever match one",
 		},
 		{
-			name: "firewall has no fix at all",
+			name: "a firewall fix without the SSH ports is demoted to Manual",
 			finding: model.NewFinding("firewall.inactive", "no firewall", model.SeverityHigh,
 				model.SourceFirewall, model.RemediationReview),
 			want: model.RemediationManual,
-			why:  "enabling a firewall over SSH is not automatable safely",
+			why:  "enabling a firewall without knowing the SSH port could cut off access",
 		},
 	}
 
@@ -361,18 +334,8 @@ func (r *tallyRunner) count(cmd string) int {
 	return r.calls[cmd]
 }
 
-// TestScanAsksTheHostEachQuestionOnce pins the scan-scoped command cache.
-//
-// Checkers are read-only and run concurrently, and several independently
-// need the same facts: the compose and CVE checkers both enumerate compose
-// projects and both inspect the containers Compose did not create, and the
-// ports checker re-probes the firewall the firewall checker just probed.
-// Each of those ran twice per scan, concurrently, and `docker inspect`
-// over every container on a busy host is megabytes of output to fetch and
-// parse for the second time.
-//
-// Deduplicating at the runner is what keeps the
-// checkers ignorant of each other; this test is what keeps that true.
+// The compose and CVE checkers both enumerate compose projects and containers.
+// The scan cache answers the second one without running docker again.
 func TestScanAsksTheHostEachQuestionOnce(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")
@@ -383,7 +346,6 @@ func TestScanAsksTheHostEachQuestionOnce(t *testing.T) {
 
 	r := &tallyRunner{calls: map[string]int{}, composeF: path}
 	engine := New(Config{
-		// Two checkers that each need the full container inventory.
 		Registry: check.NewRegistry(composecheck.New(), cvecheck.New()),
 		Store:    history.NewStore(t.TempDir()),
 		Runner:   r,
@@ -401,9 +363,8 @@ func TestScanAsksTheHostEachQuestionOnce(t *testing.T) {
 	}
 }
 
-// The cache belongs to the scan. A fix runs commands that
-// change the host, and serving one of those from a cache would mean the
-// second `ufw allow` of a session silently never happened.
+// A fix's commands change the host. From a cache, the second `ufw allow` of a
+// session would never run.
 func TestFixCommandsBypassTheScanCache(t *testing.T) {
 	r := &tallyRunner{calls: map[string]int{}}
 	engine := New(Config{Store: history.NewStore(t.TempDir()), Runner: r})
@@ -418,9 +379,8 @@ func TestFixCommandsBypassTheScanCache(t *testing.T) {
 	}
 }
 
-// cancelEngine builds an engine over a real compose file, so a scan produces
-// findings when it is allowed to finish and the cancelled case is a genuine
-// contrast with the cancelled one.
+// cancelEngine builds an engine over a real compose file, so that a scan which
+// finishes has findings.
 func cancelEngine(t *testing.T) *Engine {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "docker-compose.yml")
@@ -439,12 +399,8 @@ func cancelEngine(t *testing.T) *Engine {
 	})
 }
 
-// A cancelled scan describes nothing (every exec'd checker dies the instant
-// the context is cancelled) so it must not replace a good report. The
-// dashboard reached this by the shortest route: closing a browser tab
-// mid-rescan cancelled the scan, and the near-empty result became both the
-// current report and the delta baseline, so the next scan reported every
-// finding on the host as newly appeared.
+// A cancelled scan's commands were killed, so its empty result must not replace a
+// good report.
 func TestCancelledScanDoesNotReplaceTheCurrentReport(t *testing.T) {
 	e := cancelEngine(t)
 	good := e.Scan(context.Background(), nil)
@@ -466,28 +422,14 @@ func TestCancelledScanDoesNotReplaceTheCurrentReport(t *testing.T) {
 	}
 }
 
-// The saved scan is what the next run diffs against, so persisting a
-// cancelled one poisons the delta long after the scan itself is forgotten.
+// A persisted cancelled scan would be the baseline of the next delta.
 func TestCancelledScanIsNotPersisted(t *testing.T) {
-	store := history.NewStore(t.TempDir())
-	path := filepath.Join(t.TempDir(), "docker-compose.yml")
-	if err := os.WriteFile(path, []byte("services:\n  cache:\n    image: redis\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	e := New(Config{
-		Registry: check.NewRegistry(composecheck.New()),
-		Store:    store,
-		Runner: fakeRunner{
-			present: map[string]bool{"docker": true},
-			lsJSON:  `[{"Name":"demo","ConfigFiles":"` + path + `"}]`,
-		},
-	})
-
+	e := cancelEngine(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	e.Scan(ctx, nil)
 
-	if _, ok, _ := store.LastReport(); ok {
+	if _, ok, _ := e.store.LastReport(); ok {
 		t.Error("a cancelled scan was written to the store")
 	}
 }

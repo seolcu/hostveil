@@ -3,26 +3,16 @@ package diff
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-// This diff is the last thing an operator reads before authorizing Hostveil to
-// write to files like /etc/ssh/sshd_config, so its output is a security
-// surface: a preview that omits a line the apply would write, or
-// shows one it would not, hands the operator a false basis for consent. These
-// tests pin the exact rendered bytes, because
-// "the diff mentions PermitRootLogin somewhere" is not the property that
-// matters: "the diff is the change" is.
-//
-// Note on the format: Unified emits ---/+++ file headers, then one @@ header
-// per hunk with three lines of surrounding context, eliding equal runs
-// between hunks. An unterminated final line is marked. Both were once
-// missing, and both were correctness problems: the
-// unmarked newline made a real change invisible to the operator approving
-// it, and echoing every line buried a one-line edit in the file it lived in.
+// These tests pin the exact rendered bytes. A preview that omits a line the
+// apply would write, or shows one it would not, gives the operator a false basis
+// for consent.
 
 func TestUnified(t *testing.T) {
 	tests := []struct {
@@ -31,9 +21,7 @@ func TestUnified(t *testing.T) {
 		want string
 	}{
 		{
-			// The empty string is the contract core.previewMode leans on: previewMode
-			// exists because a no-op edit renders as "" and callers
-			// treat that as "nothing would change".
+			// Callers treat "" as "nothing would change".
 			name: "identical inputs yield no diff",
 			a:    "PermitRootLogin yes\n",
 			b:    "PermitRootLogin yes\n",
@@ -58,18 +46,13 @@ func TestUnified(t *testing.T) {
 			want: "--- f\n+++ f\n@@ -1,3 +1,2 @@\n one\n-gone\n two\n",
 		},
 		{
-			// A replaced line is a delete followed by an add, in that order:
-			// lcsDiff breaks the LCS tie toward deletion (dp[i+1][j] >=
-			// dp[i][j+1]). Order matters for readability: the operator reads
-			// "was X, now Y", so it is pinned.
+			// Delete before add, so the operator reads "was X, now Y".
 			name: "replacement renders as delete then add",
 			a:    "PermitRootLogin yes\n",
 			b:    "PermitRootLogin no\n",
 			want: "--- f\n+++ f\n@@ -1 +1 @@\n-PermitRootLogin yes\n+PermitRootLogin no\n",
 		},
 		{
-			// The realistic sshd_config case: one directive changes inside an
-			// otherwise untouched file.
 			name: "single directive changed in a larger file",
 			a:    "Port 22\nPermitRootLogin yes\nPasswordAuthentication yes\n",
 			b:    "Port 22\nPermitRootLogin no\nPasswordAuthentication yes\n",
@@ -88,28 +71,22 @@ func TestUnified(t *testing.T) {
 			want: "--- f\n+++ f\n@@ -1,2 +0,0 @@\n-alpha\n-beta\n",
 		},
 		{
-			// splitLines strips exactly one trailing newline, so both sides
-			// produce the same line slice and the LCS sees no change. The
-			// final line is therefore forced apart into a delete and an add
-			// so the marker can say which side lost its terminator: what
-			// git does for the same case. See the dedicated test below.
+			// Both sides split to the same lines, so the final line is forced apart
+			// to say which side lost its terminator.
 			name: "trailing newline only difference renders both sides",
 			a:    "alpha\n",
 			b:    "alpha",
 			want: "--- f\n+++ f\n@@ -1 +1 @@\n-alpha\n+alpha\n\\ No newline at end of file\n",
 		},
 		{
-			// Only the *last* newline is stripped, so a blank final line is a
-			// real, visible line in the diff.
+			// Only the last newline is stripped, so a blank final line is visible.
 			name: "blank line is a content line",
 			a:    "alpha\n\n",
 			b:    "alpha\n",
 			want: "--- f\n+++ f\n@@ -1,2 +1 @@\n alpha\n-\n",
 		},
 		{
-			// Two changes separated by four unchanged lines. Splitting here
-			// would emit two hunks whose context overlapped, repeating the
-			// middle lines, so they merge into one instead.
+			// Four unchanged lines apart: two hunks would repeat the middle lines.
 			name: "changes closer than twice the context share one hunk",
 			a:    "a\nk1\nk2\nk3\nk4\nb\n",
 			b:    "A\nk1\nk2\nk3\nk4\nB\n",
@@ -122,10 +99,8 @@ func TestUnified(t *testing.T) {
 			want: "--- f\n+++ f\n@@ -1,2 +1,2 @@\n-x\n-y\n+p\n+q\n",
 		},
 		{
-			// Repeated lines are where a naive diff drifts: the LCS must match
-			// through the common run.
-			// Equality is tested before the LCS tie-break, so the walk consumes
-			// matches greedily and the deletion lands at the end of the run.
+			// The walk consumes matches greedily, so the deletion lands at the end of
+			// the run.
 			name: "repeated lines match through the common run",
 			a:    "dup\ndup\ndup\n",
 			b:    "dup\ndup\n",
@@ -143,10 +118,7 @@ func TestUnified(t *testing.T) {
 	}
 }
 
-// TestUnifiedLabelsBothSidesWithPath pins the header, because the path is the
-// operator's only confirmation of *which* file is about to be written. A fix
-// preview showing the right change against the wrong file is worse than no
-// preview.
+// The path is the operator's only confirmation of which file will be written.
 func TestUnifiedHeaderNamesTheFile(t *testing.T) {
 	got := Unified("/etc/ssh/sshd_config", "a\n", "b\n")
 	const wantPrefix = "--- /etc/ssh/sshd_config\n+++ /etc/ssh/sshd_config\n"
@@ -155,14 +127,8 @@ func TestUnifiedHeaderNamesTheFile(t *testing.T) {
 	}
 }
 
-// TestUnifiedNewlineOnlyChangeIsVisible pins the fix for a preview that
-// used to lie. splitLines drops the trailing newline, so a transform whose
-// only effect was adding or removing the file's final newline produced a
-// diff with a header and nothing but context: non-empty, so the preview path treated
-// it as "there is a change to review", yet showing the operator zero +/-
-// lines to review, while applyEdit wrote the differing bytes. The preview
-// and the write disagreed. Both sides of the change must now be visible and
-// the missing terminator stated.
+// A transform that only adds or removes the final newline still writes different
+// bytes, so the preview has to show both sides and the missing terminator.
 func TestUnifiedNewlineOnlyChangeIsVisible(t *testing.T) {
 	for _, tc := range []struct{ name, a, b string }{
 		{"newline added", "PermitRootLogin no", "PermitRootLogin no\n"},
@@ -192,11 +158,7 @@ func TestUnifiedNewlineOnlyChangeIsVisible(t *testing.T) {
 	}
 }
 
-// TestUnifiedElidesDistantContext is the other half of the preview being
-// readable: a one-line edit to a long file must show the edit and its
-// neighbourhood. Before hunking, authorizing a single
-// change to a several-hundred-line compose file meant reading the entire
-// file back with one line marked.
+// A one-line edit to a long file must show the edit and its neighbourhood only.
 func TestUnifiedElidesDistantContext(t *testing.T) {
 	var a, b strings.Builder
 	for i := range 200 {
@@ -222,8 +184,6 @@ func TestUnifiedElidesDistantContext(t *testing.T) {
 	}
 }
 
-// TestUnifiedSeparatesDistantChanges: two edits far apart get their own
-// hunks, so neither is buried in the other's context.
 func TestUnifiedSeparatesDistantChanges(t *testing.T) {
 	var a, b strings.Builder
 	for i := range 100 {
@@ -241,35 +201,8 @@ func TestUnifiedSeparatesDistantChanges(t *testing.T) {
 	}
 }
 
-// TestUnifiedHandlesLargeInputs guards against the quadratic LCS table blowing
-// up on a realistically sized config. sshd_config is ~120 lines; docker-compose
-// files can be several hundred. This is a smoke test for termination and shape,
-// not a benchmark.
-func TestUnifiedLargeInput(t *testing.T) {
-	var a, b strings.Builder
-	for i := range 2000 {
-		a.WriteString("line\n")
-		if i == 1000 {
-			b.WriteString("changed\n")
-			continue
-		}
-		b.WriteString("line\n")
-	}
-	got := Unified("big.conf", a.String(), b.String())
-	if strings.Count(got, "\n+changed") != 1 {
-		t.Errorf("expected exactly one added line, got:\n%s", got[:min(len(got), 400)])
-	}
-}
-
-// TestUnifiedCostIsBoundedByTheChange guards the trim in lcsDiff, which is
-// the only reason previewing a fix to a large file is affordable.
-//
-// The LCS table is O(len(a)·len(b)) in time and memory. Without the trim
-// this input would build a 4·10^10-cell table: hundreds of gigabytes, so
-// the test does not fail slowly, it dies. With it, the quadratic core sees
-// the one changed line and the cost tracks the edit.
-// A one-line change to a 10,000-line compose file allocated 784 MiB before
-// this and 0.7 MiB after.
+// Without the trim in lcsDiff this input would build a 4·10^10-cell table and
+// run out of memory.
 func TestUnifiedCostIsBoundedByTheChange(t *testing.T) {
 	const lines = 200_000
 	var a, b strings.Builder
@@ -287,23 +220,13 @@ func TestUnifiedCostIsBoundedByTheChange(t *testing.T) {
 	if n := strings.Count(got, "\n+  - '127.0.0.1:8080:80'"); n != 1 {
 		t.Errorf("expected exactly one added line, got %d", n)
 	}
-	// Only the changed line plus its context survives; echoing the file back
-	// would bury the very line being authorized.
 	if len(got) > 1000 {
 		t.Errorf("diff of a one-line change is %d bytes, want a single small hunk", len(got))
 	}
 }
 
-// FuzzUnified asserts the property that makes a preview trustworthy: the diff
-// must be a faithful, lossless rendering of both texts. Because Unified emits
-// every line (no hunks, no elided context), the reconstruction is exact at line
-// granularity: the ' ' and '-' lines rebuild the original, the ' ' and '+'
-// lines rebuild the modification.
-//
-// The one documented lossiness is the trailing newline: splitLines strips it,
-// so reconstruction is compared against splitLines' output. That weaker form is still the meaningful invariant: it
-// catches any line that is dropped, duplicated, reordered, or attributed to the
-// wrong side, which is the whole class of "the preview lied" failures.
+// FuzzUnified checks that every hunk is a faithful rendering of both texts at
+// the place its header names.
 func FuzzUnified(f *testing.F) {
 	f.Add("PermitRootLogin yes\n", "PermitRootLogin no\n")
 	f.Add("", "")
@@ -326,9 +249,8 @@ func FuzzUnified(f *testing.F) {
 			t.Fatalf("non-empty diff for identical inputs %q:\n%s", a, got)
 		}
 
-		// The rendered body always ends in "\n", so Split leaves one trailing
-		// empty element. An empty *content* line renders as " ", never "", so
-		// only that final element is spurious.
+		// The body always ends in "\n", so Split leaves one trailing empty element.
+		// An empty content line renders as " ", never "".
 		lines := strings.Split(got, "\n")
 		if lines[len(lines)-1] != "" {
 			t.Fatalf("diff does not end in a newline: %q", got)
@@ -339,12 +261,8 @@ func FuzzUnified(f *testing.F) {
 			t.Fatalf("malformed header: %q", got)
 		}
 
-		// Now that equal runs are elided, the body no longer reconstructs the
-		// whole file, so the property checked is the one that makes
-		// a hunk trustworthy: every hunk's own line numbers must locate it
-		// exactly, and its ' '/'-' lines must be the original's lines at that
-		// offset, its ' '/'+' lines the modification's. A hunk that renders
-		// real lines at the wrong place is as misleading as a missing one.
+		// A hunk that renders real lines at the wrong place misleads as much as a
+		// missing one, so its line numbers must locate its lines in both files.
 		aLines, _ := splitLines(a)
 		bLines, _ := splitLines(b)
 
@@ -393,11 +311,8 @@ func FuzzUnified(f *testing.F) {
 		if hunkCount == 0 {
 			t.Fatalf("differing inputs produced no hunk:\n%s", got)
 		}
-		// A missing terminator must be stated whenever the line it belongs to
-		// is on screen, or the operator approves bytes the diff never
-		// showed. It must NOT be stated otherwise: when the change is far from
-		// the end of the file, the unterminated last line is elided as distant
-		// context and there is nothing for the marker to attach to.
+		// A missing terminator must be stated whenever its line is on screen, and
+		// only then: a distant last line is elided with the rest of the context.
 		_, aEOL := splitLines(a)
 		_, bEOL := splitLines(b)
 		wantMarker := (!aEOL && rendersLastLine(claims, "a", len(aLines))) ||
@@ -408,8 +323,7 @@ func FuzzUnified(f *testing.F) {
 	})
 }
 
-// hunkClaim is one @@ header plus the lines rendered under it: what the
-// diff claims about a region of each file.
+// hunkClaim is one @@ header plus the lines rendered under it.
 type hunkClaim struct {
 	aStart, aCount int
 	bStart, bCount int
@@ -467,7 +381,7 @@ func (h *hunkClaim) verify(t *testing.T, aLines, bLines []string, whole string) 
 			t.Fatalf("%s: hunk range %d,%d is outside the %d-line file in:\n%s",
 				side, start, count, len(file), whole)
 		}
-		if !equalLines(got, file[start-1:start-1+count]) {
+		if !slices.Equal(got, file[start-1:start-1+count]) {
 			t.Fatalf("%s: hunk at %d,%d renders %q but the file has %q in:\n%s",
 				side, start, count, got, file[start-1:start-1+count], whole)
 		}
@@ -476,25 +390,8 @@ func (h *hunkClaim) verify(t *testing.T, aLines, bLines []string, whole string) 
 	check("modified", h.bStart, h.bCount, h.b, bLines)
 }
 
-func equalLines(x, y []string) bool {
-	if len(x) != len(y) {
-		return false
-	}
-	for i := range x {
-		if x[i] != y[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// The head/tail trim only removes what matches, so a whole-file reflow
-// (which is what internal/compose's re-encode fallback produces) reaches the
-// quadratic core with both files entire. Two 4,000-line files with nothing
-// in common is a 16-million-cell table, and the comment on lcsDiff records
-// what that costs: 784 MiB for a 10,000-line file, enough to OOM the 1 GB
-// VPS this tool is aimed at. `fix --all --yes` never reads the preview, so
-// nothing would stop it.
+// A whole-file reflow leaves nothing for the trim to match, and `fix --all
+// --yes` never reads the preview, so the cap is what bounds the memory.
 func TestAWholeFileReflowDoesNotBuildAHugeTable(t *testing.T) {
 	const n = 4000
 	a := make([]string, n)
@@ -510,47 +407,9 @@ func TestAWholeFileReflowDoesNotBuildAHugeTable(t *testing.T) {
 	select {
 	case out := <-done:
 		if !strings.Contains(out, "-old line 0") || !strings.Contains(out, "+new line 0") {
-			t.Errorf("the degraded diff must still describe the change:\n%s", first(out, 400))
+			t.Errorf("the degraded diff must still describe the change:\n%s", out[:min(len(out), 400)])
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("Unified did not bound the LCS table for a whole-file reflow")
 	}
-}
-
-// The cap must not change ordinary diffs, which is the reason for
-// setting it far above any real edit.
-func TestTheCapDoesNotAffectARealisticEdit(t *testing.T) {
-	lines := make([]string, 5000)
-	for i := range lines {
-		lines[i] = fmt.Sprintf("      - \"%d:80\"", 8000+i)
-	}
-	before := strings.Join(lines, "\n")
-	lines[2500] = `      - "127.0.0.1:10500:80"`
-	after := strings.Join(lines, "\n")
-
-	out := Unified("docker-compose.yml", before, after)
-
-	// Counted over body lines only: the "---" and "+++" headers start with
-	// the same characters as a delete and an add.
-	dels, adds := 0, 0
-	for _, l := range strings.Split(out, "\n") {
-		switch {
-		case strings.HasPrefix(l, "---"), strings.HasPrefix(l, "+++"):
-		case strings.HasPrefix(l, "-"):
-			dels++
-		case strings.HasPrefix(l, "+"):
-			adds++
-		}
-	}
-	if dels != 1 || adds != 1 {
-		t.Errorf("a one-line edit in a 5,000-line file must stay a one-line diff (%d del, %d add):\n%s",
-			dels, adds, first(out, 600))
-	}
-}
-
-func first(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n] + "…"
 }

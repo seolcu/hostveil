@@ -10,10 +10,7 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// commentedAgentConfig is the file this whole path exists for: JSON5 with the
-// operator's own reasoning written into it. If a fix reflows this, the fix is
-// worse than no fix: the operator opens the file afterwards and cannot find
-// what they wrote or tell what Hostveil changed.
+// commentedAgentConfig is JSON5 with the operator's own notes written into it.
 const commentedAgentConfig = `{
   "gateway": {
     // "so I can reach it from the tablet in the kitchen"
@@ -41,9 +38,8 @@ func agentConfigFinding(t *testing.T, path string) model.Finding {
 	)
 }
 
-// TestAgentConfigApplyRollbackRoundTrip is the differentiator on the file
-// type that motivated internal/json5: apply changes exactly one value, every
-// comment survives, and rollback restores the file byte for byte.
+// Apply changes one value and keeps every comment, and rollback restores the file
+// byte for byte.
 func TestAgentConfigApplyRollbackRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "openclaw.json")
@@ -79,7 +75,6 @@ func TestAgentConfigApplyRollbackRoundTrip(t *testing.T) {
 		}
 	}
 
-	// One line changed, which is what makes the diff reviewable.
 	before := strings.Split(commentedAgentConfig, "\n")
 	nowLines := strings.Split(got, "\n")
 	if len(before) != len(nowLines) {
@@ -110,9 +105,8 @@ func TestAgentConfigApplyRollbackRoundTrip(t *testing.T) {
 	}
 }
 
-// TestAgentConfigApplyRefusesASymlinkedTarget is the obligation register.go
-// records for any fix reaching into a home: the account owns every component
-// of that path, Hostveil is root, and a preview renders whatever it read.
+// The account owns every component of a path in its home, and Hostveil runs as
+// root and shows what it read in the preview.
 func TestAgentConfigApplyRefusesASymlinkedTarget(t *testing.T) {
 	dir := t.TempDir()
 	secret := filepath.Join(dir, "secret.json")
@@ -133,7 +127,6 @@ func TestAgentConfigApplyRefusesASymlinkedTarget(t *testing.T) {
 	if _, err := e.ApplyFix(context.Background(), f, 0); err == nil {
 		t.Error("apply followed a symlink into a file it was not pointed at")
 	}
-	// And nothing was written through it.
 	still, err := os.ReadFile(secret)
 	if err != nil {
 		t.Fatal(err)

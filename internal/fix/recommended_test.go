@@ -9,18 +9,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// Actions[0] is what Hostveil recommends, and it is what an operator who does
-// not read the alternatives gets: every interface lists them in this order,
-// the TUI and the dashboard preselect the first, and `fix --all --review`
-// applies index 0 without asking.
-//
-// That was recorded in three prose comments and enforced by nothing. One
-// builder disagreed with it: ds010 led with the *smallest* memory limit while
-// the warning beside every alternative said "Start generous… and tighten
-// later", so a reviewed batch capped every unlimited container at 512m.
-//
-// So the recommendation is named here, per fix, in words. A test that only
-// asserted "the order is deterministic" would have passed throughout.
+// recommendedFirst names the alternative each Review fix must lead with.
+// `fix --all --review` applies index 0 without asking.
 var recommendedFirst = map[string]struct{ label, why string }{
 	"ssh.rootlogin": {
 		label: "prohibit-password",
@@ -68,7 +58,6 @@ var recommendedFirst = map[string]struct{ label, why string }{
 	},
 }
 
-// The sysctl fixes all share one shape, so they share one entry.
 const sysctlRecommendedWhy = "the drop-in is file-backed, so it leaves a checkpoint and survives a reboot; `sysctl -w` does neither. " +
 	"register.go argues that neither dominates for a person, and it is right, but a batch is not a person, and only one of the two can be undone."
 
@@ -106,7 +95,6 @@ func TestTheFirstAlternativeIsTheRecommendedOne(t *testing.T) {
 	}
 }
 
-// And the entries do not outlive the fixes they describe.
 func TestNoRecommendationNamesAFixThatIsGone(t *testing.T) {
 	r := fix.Default()
 	for id := range recommendedFirst {

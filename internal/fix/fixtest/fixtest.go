@@ -1,32 +1,17 @@
-// Package fixtest builds findings the fix registry can be exercised with,
-// so a caller can ask "what would a user be offered for this ID?"
-// without a live scan.
-//
-// It is exported for the same reason internal/check/checktest is: the answer
-// is needed outside the package that knows it. cmd/sitegen's docs tests pin
-// the checks table's Fix column against the registry, and the column is what
-// a user reads, which means resolving the fix, which means building it.
+// Package fixtest builds findings the fix registry can be exercised with, so a
+// caller can ask what a user is offered for an ID without a live scan. cmd/sitegen
+// and internal/docs use it as well as the fix package's tests.
 package fixtest
 
 import "github.com/seolcu/hostveil/internal/model"
 
 // Finding returns a finding for id carrying the union of the metadata and
-// evidence every registered builder reads.
+// evidence every registered builder reads, so a builder that starts reading a new
+// key fails here. The source and severity are placeholders, and Review resolves
+// against any fix without hiding it.
 //
-// One finding with every key: a builder that
-// starts reading a new key fails loudly here (its Build errors) instead of
-// being silently skipped, and no caller has to know which domain an ID
-// belongs to. The source and severity are placeholders (no builder reads
-// either) and the declared remediation is Review, the value
-// that resolves against anything without hiding it.
-//
-// Several builders interpolate a value straight into the Action.Label or
-// .Warning a user reads, and cmd/sitegen's fix-actions page renders those
-// strings verbatim on the public docs site, so a path here is picked to
-// read as a plausible real one. That is why "file"
-// and "dropin" are not under /tmp: cmd/sitegen/fixactions_test.go fails the
-// build if a rendered action text contains "/tmp/", specifically to catch a
-// value added here without that in mind.
+// cmd/sitegen renders these values on the public docs site, so each path is a
+// plausible real one. Its tests reject "/tmp/".
 func Finding(id string) model.Finding {
 	return model.NewFinding(id, "t", model.SeverityHigh, model.SourceCompose, model.RemediationReview,
 		model.WithService("app"),

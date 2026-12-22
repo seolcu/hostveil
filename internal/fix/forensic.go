@@ -9,15 +9,10 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// registerForensic registers the forensic-readiness fixes. Each one makes
-// the host keep evidence it was throwing away; none of them changes what any
-// service can do, which is why the only thing they share with the hardening
-// fixes is the checkpoint.
-//
-// They are all Review. Writing the file is reversible, but each has a cost
-// only the operator can weigh: a persistent journal and longer rotation use
-// disk, and an audit rule on a web application that does start programs
-// (an image converter shelling out, a cron-style PHP job) fills the audit log.
+// registerForensic registers the forensic-readiness fixes. They are all Review,
+// because each has a cost only the operator can weigh: a persistent journal and
+// longer rotation use disk, and an audit rule on a web application that starts
+// programs fills the audit log.
 func registerForensic(r *Registry) {
 	r.Register("forensic.journald-volatile", buildJournaldPersistent)
 	r.Register("forensic.journald-retention", buildJournaldRetention)
@@ -109,8 +104,8 @@ func setINIKey(section, key, value string) func([]byte) ([]byte, error) {
 	}
 }
 
-// These match internal/check/forensic, which names the same file and key in
-// its how-to-fix text, and the key is what the triage add-on searches for.
+// These match internal/check/forensic, and the triage add-on searches for the
+// keys.
 const (
 	auditRulesPath         = "/etc/audit/rules.d/90-hostveil-service-exec.rules"
 	auditKey               = "hostveil-svc-exec"
@@ -139,25 +134,32 @@ func buildIdentityAudit(f model.Finding) (Fix, error) {
 			Kind:            ActionEdit,
 			Path:            identityAuditRulesPath,
 			CreateIfMissing: true,
-			Transform: func(in []byte) ([]byte, error) {
-				out := string(in)
-				if out == "" {
-					out = "# Written by Hostveil: watch core account, sudo, and SSH configuration files.\n"
-				}
-				if !strings.HasSuffix(out, "\n") {
-					out += "\n"
-				}
-				for _, r := range identityAuditRules {
-					if !strings.Contains(out, r) {
-						out += r + "\n"
-					}
-				}
-				return []byte(out), nil
-			},
+			Transform: addAuditRules(
+				"# Written by Hostveil: watch core account, sudo, and SSH configuration files.\n", identityAuditRules),
 			AfterWrite:   augenrulesLoad,
 			AfterRestore: augenrulesLoad,
 		}},
 	}, nil
+}
+
+// addAuditRules appends the rules the file does not have yet, starting a new
+// file with header.
+func addAuditRules(header string, rules []string) func([]byte) ([]byte, error) {
+	return func(in []byte) ([]byte, error) {
+		out := string(in)
+		if out == "" {
+			out = header
+		}
+		if !strings.HasSuffix(out, "\n") {
+			out += "\n"
+		}
+		for _, r := range rules {
+			if !strings.Contains(out, r) {
+				out += r + "\n"
+			}
+		}
+		return []byte(out), nil
+	}
 }
 
 var augenrulesLoad = [][]string{{"augenrules", "--load"}}
@@ -185,30 +187,13 @@ func buildServiceExecAudit(f model.Finding) (Fix, error) {
 			Kind:            ActionEdit,
 			Path:            auditRulesPath,
 			CreateIfMissing: true,
-			Transform: func(in []byte) ([]byte, error) {
-				out := string(in)
-				if out == "" {
-					out = "# Written by Hostveil: record programs started by web-server accounts.\n"
-				}
-				if !strings.HasSuffix(out, "\n") {
-					out += "\n"
-				}
-				for _, r := range rules {
-					if !strings.Contains(out, r) {
-						out += r + "\n"
-					}
-				}
-				return []byte(out), nil
-			},
+			Transform: addAuditRules(
+				"# Written by Hostveil: record programs started by web-server accounts.\n", rules),
 			AfterWrite:   augenrulesLoad,
 			AfterRestore: augenrulesLoad,
 		}},
 	}, nil
 }
-
-// logrotate rewriting. This mirrors the checker's reading of the file
-// (blocks, the rotate count, the period, size-only rotation) and only ever
-// raises a rotate count, so it cannot shorten anything.
 
 var lrPeriodDays = map[string]int{"daily": 1, "weekly": 7, "monthly": 30, "yearly": 365}
 
@@ -221,6 +206,8 @@ func lrRotateFor(period string) int {
 
 var lrRotate = regexp.MustCompile(`^(\s*)rotate\s+(\d+)\s*$`)
 
+// raiseLogrotate mirrors the checker's reading of the file (blocks, the rotate
+// count, the period, size-only rotation) and only ever raises a rotate count.
 func raiseLogrotate(defPeriod string, defRotate int) func([]byte) ([]byte, error) {
 	return func(in []byte) ([]byte, error) {
 		lines := strings.Split(string(in), "\n")

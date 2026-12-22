@@ -8,12 +8,9 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// registryOf registers one fix under id. Both helpers below build Auto-shaped
-// fixes (exactly one action, which is all the shape rule means) so
-// buildFix's fix.Validate pass succeeds and the resolution under test is
-// reached. A fix that fails Validate is treated as one that failed to build
-// and never gets there, which is how a test can look like it pins a
-// resolution rule while exercising the fallback.
+// registryOf registers one Auto-shaped fix under id. It has to pass fix.Validate,
+// or classify would treat it as a fix that failed to build and the resolution
+// rule would not run.
 func registryOf(id string, a fix.Action) *fix.Registry {
 	r := fix.NewRegistry()
 	r.Register(id, func(model.Finding) (fix.Fix, error) {
@@ -41,83 +38,29 @@ func execAction() fix.Action {
 	}
 }
 
-// TestACheckerDeclaringManualIsNotOverruledByTheRegistry pins the direction
-// the resolution rule was missing.
-//
-// "Stricter wins" is stated in classify's own comment, in AGENTS.md, and in
-// two checkers that rely on it by name, and it did not hold at the unfixable
-// end. A checker declaring Manual was handed straight back to the registry,
-// so any fix builder matching the ID overruled the one layer that had looked
-// at the host and concluded there was nothing safe to automate.
-//
-// Both in-tree callers survived it by accident: internal/check/compose forces
-// runtime-only container findings to Manual and was saved by the compose
-// builders failing to find a file, and internal/fix/compose refuses
-// digest-pinned references itself. A builder growing a fallback would have
-// turned either into a fix button leading nowhere.
-func TestACheckerDeclaringManualIsNotOverruledByTheRegistry(t *testing.T) {
-	e := New(Config{Fixes: registryOf("compose.ds016", editAction()), Store: history.NewStore(t.TempDir())})
-
-	findings := []model.Finding{model.NewFinding(
-		"compose.ds016", "Port published on all interfaces",
-		model.SeverityHigh, model.SourceCompose, model.RemediationManual)}
-
-	e.classify(findings)
-
-	if got := findings[0].Remediation; got != model.RemediationManual {
-		t.Fatalf("checker declared Manual, registry shaped Auto, classify said %v; "+
-			"the registry decides whether a fix exists, never how much judgment it needs", got)
-	}
-	if findings[0].IsFixable() {
-		t.Error("a finding the checker said cannot be safely automated is offering a fix button")
+// The registry decides whether a fix exists, and the checker how much judgment
+// applying it needs. A CVE with no upstream patch stays Unavailable even where
+// a builder matches its ID, and a checker with no opinion defers to the fix.
+func TestTheStricterKindWinsOverARegisteredAutoFix(t *testing.T) {
+	for declared, want := range map[model.RemediationKind]model.RemediationKind{
+		model.RemediationUnset:       model.RemediationAuto,
+		model.RemediationManual:      model.RemediationManual,
+		model.RemediationUnavailable: model.RemediationUnavailable,
+	} {
+		e := New(Config{Fixes: registryOf("ssh.rootlogin", editAction()), Store: history.NewStore(t.TempDir())})
+		findings := []model.Finding{{
+			ID: "ssh.rootlogin", Title: "t", Severity: model.SeverityHigh,
+			Source: model.SourceSSH, Remediation: declared,
+		}}
+		e.classify(findings)
+		if got := findings[0].Remediation; got != want {
+			t.Errorf("checker declared %v, registry shaped Auto, classify said %v, want %v", declared, got, want)
+		}
 	}
 }
 
-// Unavailable is the same rule at the other unfixable value, and the one with
-// a live claimant: a CVE with no upstream patch stays Unavailable even where
-// a registered builder would match the ID. Scoring reads Remediation to
-// decide what a finding is worth, so overruling it here would move the
-// score too.
-func TestUnavailableSurvivesARegisteredFix(t *testing.T) {
-	e := New(Config{Fixes: registryOf("cve.outdated-image", editAction()), Store: history.NewStore(t.TempDir())})
-
-	findings := []model.Finding{model.NewFinding(
-		"cve.outdated-image", "Image ships known vulnerabilities",
-		model.SeverityHigh, model.SourceCVE, model.RemediationUnavailable)}
-
-	e.classify(findings)
-
-	if got := findings[0].Remediation; got != model.RemediationUnavailable {
-		t.Fatalf("checker declared Unavailable, classify said %v", got)
-	}
-}
-
-// A checker with no opinion is the least cautious thing on the scale and
-// defers to the registry: the case the old special-cased branch existed to
-// serve, which a plain max serves for free because Unset is the zero value.
-func TestAnUnsetCheckerDefersToTheRegistry(t *testing.T) {
-	e := New(Config{Fixes: registryOf("ssh.rootlogin", editAction()), Store: history.NewStore(t.TempDir())})
-
-	findings := []model.Finding{{
-		ID: "ssh.rootlogin", Title: "t",
-		Severity: model.SeverityHigh, Source: model.SourceSSH,
-	}}
-
-	e.classify(findings)
-
-	if got := findings[0].Remediation; got != model.RemediationAuto {
-		t.Fatalf("a checker that declared nothing got %v, want the registry's Auto", got)
-	}
-}
-
-// TestPreviewReportsTheSameKindTheFindingCarries is the contradiction
-// PreviewFix was producing on its own.
-//
-// It applied the checker-versus-registry half of the resolution and not the
-// exec floor, so an exec fix a finding correctly carried as Review previewed
-// as "Auto", on exactly the fixes where "safe to apply unattended" is
-// the claim being ruled out. A user reading the preview was told the opposite
-// of what the list said, with no way to tell which was right.
+// A preview labelled Auto for a finding listed as Review would tell the user that
+// a command with no rollback is safe unattended.
 func TestPreviewReportsTheSameKindTheFindingCarries(t *testing.T) {
 	e := New(Config{Fixes: registryOf("updates.disabled", execAction()), Store: history.NewStore(t.TempDir())})
 
@@ -138,16 +81,9 @@ func TestPreviewReportsTheSameKindTheFindingCarries(t *testing.T) {
 	}
 }
 
-// A finding whose ID has a registered fix can still be unfixable in
-// particular: a container started with `docker run` has no compose file for
-// the fix to edit, and the checker that demotes it says so.
-//
-// classify used to overwrite that with fix.WhyNoFix(id), which answers from
-// the declined list and has nothing for a registered ID. So on any host
-// running containers outside Compose, up to seven findings reached the
-// terminal's "WHY THERE IS NO FIX BUTTON" panel and the dashboard's with
-// nothing in them: the one state internal/fix/decline.go exists to prevent,
-// reached by a route no test covered.
+// A container started with `docker run` has no compose file to edit. fix.WhyNoFix
+// has nothing for an ID that has a fix, so it must not replace the checker's own
+// reason with an empty one.
 func TestAFindingKeepsTheReasonItsCheckerGave(t *testing.T) {
 	e := New(Config{Fixes: registryOf("compose.ds018", editAction()), Store: history.NewStore(t.TempDir())})
 
@@ -164,7 +100,6 @@ func TestAFindingKeepsTheReasonItsCheckerGave(t *testing.T) {
 	}
 }
 
-// And a finding that said nothing still gets the registry's answer.
 func TestAFindingWithNoReasonStillGetsTheRegistrys(t *testing.T) {
 	e := New(Config{Fixes: fix.Default(), Store: history.NewStore(t.TempDir())})
 	f := model.NewFinding("compose.ds012", "no healthcheck", model.SeverityLow, model.SourceCompose,
@@ -178,9 +113,7 @@ func TestAFindingWithNoReasonStillGetsTheRegistrys(t *testing.T) {
 	}
 }
 
-// classify copies Actions[0]'s Benefit/Warning onto the finding: the same
-// recommendation `fix --all --review` applies without asking, so the
-// trade-off is visible before a user opens the preview screen.
+// The finding shows the trade-off of the action a batch would apply.
 func TestClassifySetsBenefitAndSideEffectFromTheRecommendation(t *testing.T) {
 	a := fix.Action{
 		Label:     "Do the thing",
@@ -205,7 +138,6 @@ func TestClassifySetsBenefitAndSideEffectFromTheRecommendation(t *testing.T) {
 	}
 }
 
-// A finding nothing can fix must not carry a stale or invented trade-off.
 func TestClassifyLeavesBenefitAndSideEffectEmptyWhenUnfixable(t *testing.T) {
 	e := New(Config{Fixes: fix.Default(), Store: history.NewStore(t.TempDir())})
 	f := model.NewFinding("compose.ds012", "no healthcheck", model.SeverityLow, model.SourceCompose,

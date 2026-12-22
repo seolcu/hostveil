@@ -5,9 +5,8 @@ import (
 	"testing"
 )
 
-// The source every removal test edits. The comments and the blank line are
-// what a full re-encode would disturb, so an output that still carries them
-// exactly is one that went through the minimal text edit.
+// removalSrc has comments and a blank line that a full re-encode would disturb,
+// so an output that keeps them went through the minimal text edit.
 const removalSrc = `services:
   # the media server
   app:
@@ -30,8 +29,7 @@ const removalSrc = `services:
     image: postgres
 `
 
-// without returns removalSrc with the given lines deleted, which is what a
-// minimal removal must produce byte for byte.
+// without returns removalSrc with the given lines deleted.
 func without(t *testing.T, lines ...string) string {
 	t.Helper()
 	out := removalSrc
@@ -101,8 +99,7 @@ func TestRemoveCapAddMatchesWithOrWithoutThePrefix(t *testing.T) {
 	}
 }
 
-// Taking the last item out leaves the key with nothing under it, which reads
-// back as null. Removing the key with it is the edit the author would make.
+// An empty key would read back as null.
 func TestRemovingTheLastItemRemovesTheKey(t *testing.T) {
 	d := loadOrFail(t, removalSrc)
 	if err := d.RemoveCapAdd("app", "NET_ADMIN"); err != nil {
