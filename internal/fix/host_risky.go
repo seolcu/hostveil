@@ -27,13 +27,13 @@ func buildScheduleReboot(model.Finding) (Fix, error) {
 		IndividualOnly: true,
 		Actions: []Action{{
 			Label: "Reboot in one minute (`shutdown -r " + rebootDelay + "`)",
-			Benefit: "The host starts running the patched kernel and libraries it already has on disk, " +
-				"which is the only way the vulnerabilities those updates fixed stop applying to it.",
-			Warning: "Every service on this host goes down until the machine is back, and this session " +
-				"is disconnected. Services without a restart policy, and anything started by hand, stay " +
-				"down after the boot. If the new kernel fails to boot, getting the machine back needs " +
-				"console access. Run `shutdown -c` within the minute to cancel. There is no checkpoint: " +
-				"a reboot cannot be rolled back.",
+			Benefit: "The host starts with the updated kernel and libraries that are already " +
+				"installed. Until then, the vulnerabilities they fix are still open.",
+			Warning: "Every service on this host goes down until it is back, and you are " +
+				"disconnected. Services without a restart policy, and programs you started by hand, " +
+				"stay down afterwards. If the new kernel does not start, you need the console to " +
+				"repair the host. You have one minute to cancel with `shutdown -c`. Hostveil cannot " +
+				"roll this back.",
 			Kind:          ActionExec,
 			Commands:      [][]string{{"shutdown", "-r", rebootDelay, "hostveil: rebooting to load installed security updates"}},
 			TakesEffectOn: "the reboot, one minute after this is applied",
@@ -46,7 +46,7 @@ func buildScheduleReboot(model.Finding) (Fix, error) {
 func firstAccount(f model.Finding) (string, error) {
 	account, _, _ := strings.Cut(f.Evidence["accounts"], ", ")
 	if account == "" {
-		return "", fmt.Errorf("finding %s names no accounts", f.ID)
+		return "", fmt.Errorf("finding %s does not name any accounts; scan again before fixing", f.ID)
 	}
 	return account, nil
 }
@@ -56,30 +56,27 @@ func buildDisableRogueRoot(f model.Finding) (Fix, error) {
 	if err != nil {
 		return Fix{}, err
 	}
-	noCheckpoint := "There is no checkpoint: exec fixes are not file-backed, so Hostveil cannot undo this."
 	return Fix{
-		Label:          "Disable the UID-0 account " + account,
+		Label:          "Disable " + account + ", an account with UID 0",
 		Kind:           model.RemediationReview,
 		IndividualOnly: true,
 		Actions: []Action{
 			{
 				Label: "Lock and expire " + account + " (`usermod --lock --expiredate 1`)",
-				Benefit: "The account can no longer log in by any route (password, SSH key or su) so a " +
-					"backdoor planted under it stops working, while the entry, its files and its history " +
-					"stay in place for you to investigate.",
-				Warning: "If something on this host logs in as " + account + "; a recovery " +
-					"procedure, a monitoring agent, a second admin name for root; it stops working. " +
-					noCheckpoint + " To reverse it: `usermod --unlock --expiredate '' " + account + "`.",
+				Benefit: "Nobody can log in as " + account + " with a password, an SSH key or `su`. " +
+					"The account and its files stay in place, so you can find out where it came from.",
+				Warning: "Anything on this host that logs in as " + account + " stops working, such " +
+					"as a recovery procedure, a monitoring tool or a second admin login. " + noRollback + " " +
+					"To undo it, run `usermod --unlock --expiredate '' " + account + "`.",
 				Kind:     ActionExec,
 				Commands: [][]string{{"usermod", "--lock", "--expiredate", "1", account}},
 			},
 			{
-				Label: "Delete " + account + " (`userdel`), keeping its home directory",
-				Benefit: "Removes the second root entirely, so nothing about it can be re-enabled later " +
-					"by someone who knows it is there.",
-				Warning: "This cannot be undone: the account entry, its group and its mail spool are gone, " +
-					"and every file it owned is left owned by UID 0 with nothing recording that it was " + account +
-					"'s. Prefer locking first if you have not yet worked out how the account got there. " + noCheckpoint,
+				Label:   "Delete " + account + " (`userdel`), keeping its home directory",
+				Benefit: "The second root account is gone, so nobody can turn it back on.",
+				Warning: "The account and its group are deleted. Files " + account + " owned look " +
+					"like root's from then on, because both have UID 0. If you do not know yet how " +
+					"the account got there, lock it first. " + noRollback,
 				Kind:     ActionExec,
 				Commands: [][]string{{"userdel", account}},
 			},
@@ -98,13 +95,12 @@ func buildExpireWeakPassword(f model.Finding) (Fix, error) {
 		IndividualOnly: true,
 		Actions: []Action{{
 			Label: "Expire " + account + "'s password (`passwd --expire`)",
-			Benefit: "At the next login " + account + " has to set a new password, which is stored with " +
-				"the system's current hashing method instead of the DES or MD5 hash that is cheap to crack today.",
-			Warning: "The next login as " + account + " stops at a password change. An account that only " +
-				"logs in non-interactively (a script using a password over SSH, an FTP account) fails instead " +
-				"of prompting. The weak hash stays in /etc/shadow until the change happens, and the new one " +
-				"is only strong if the system's ENCRYPT_METHOD is SHA512 or yescrypt. There is no checkpoint: " +
-				"exec fixes are not file-backed, so Hostveil cannot undo this.",
+			Benefit: account + " has to set a new password at the next login. The new one is stored " +
+				"with the system's current hashing method, which replaces the weak DES or MD5 hash.",
+			Warning: "The next login as " + account + " stops until the password is changed. A " +
+				"script or an FTP client that logs in with the password fails. The weak hash stays " +
+				"in /etc/shadow until the change. Check that ENCRYPT_METHOD in /etc/login.defs is " +
+				"SHA512 or YESCRYPT, or the new hash is weak too. " + noRollback,
 			Kind:          ActionExec,
 			Commands:      [][]string{{"passwd", "--expire", account}},
 			TakesEffectOn: account + "'s next password change",

@@ -169,7 +169,7 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 	drops, _ := filepath.Glob(dropGlob)
 	if len(drops) == 0 {
 		if _, rerr := os.ReadDir(filepath.Dir(dropGlob)); rerr != nil && !os.IsNotExist(rerr) {
-			gaps = append(gaps, "could not read "+k3sEtc+"/config.yaml.d; drop-in k3s settings were not audited")
+			gaps = append(gaps, "cannot read "+k3sEtc+"/config.yaml.d; drop-in k3s settings were not checked")
 		}
 	}
 	sort.Strings(drops)
@@ -180,14 +180,14 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 		b, err := platform.ReadFileBounded(c.path(f), 1<<20)
 		if err != nil {
 			if !os.IsNotExist(err) {
-				gaps = append(gaps, "could not read "+f+"; the k3s settings in it were not audited")
+				gaps = append(gaps, "cannot read "+f+"; the k3s settings in it were not checked")
 			}
 			continue
 		}
 		var m map[string]any
 		var doc yaml.Node
 		if err := errors.Join(yaml.Unmarshal(b, &m), yaml.Unmarshal(b, &doc)); err != nil {
-			gaps = append(gaps, "could not parse "+f+"; the k3s settings in it were not audited")
+			gaps = append(gaps, "cannot parse "+f+"; the k3s settings in it were not checked")
 			continue
 		}
 		cfg.apply(m, keyOrder(&doc), f)
@@ -197,7 +197,7 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 		b, err := platform.ReadFileBounded(c.path(envFile), 1<<20)
 		if err != nil {
 			if !os.IsNotExist(err) {
-				gaps = append(gaps, "could not read "+envFile+"; the k3s settings in it were not audited")
+				gaps = append(gaps, "cannot read "+envFile+"; the k3s settings in it were not checked")
 			}
 			continue
 		}
@@ -341,7 +341,7 @@ func (c *Checker) k3sCommandLine(ctx context.Context, env platform.Env) ([]strin
 			}
 		}
 	}
-	return nil, "", "neither a loaded k3s.service or k3s-agent.service nor " + k3sOpenRC + " or " + k3sAgentOpenRC + " says how k3s is started; flags given on its command line were not audited"
+	return nil, "", "neither a loaded k3s.service or k3s-agent.service nor " + k3sOpenRC + " or " + k3sAgentOpenRC + " says how k3s is started; flags given on its command line were not checked"
 }
 
 // openrcArgs reads command_args from the openrc script the k3s installer writes.
@@ -429,7 +429,7 @@ func (c *Checker) auditK0s(cov *check.Coverage) []model.Finding {
 	case os.IsNotExist(err):
 		return out
 	case err != nil:
-		cov.Missed(0, "could not read "+k0sConfig+"; the API server's arguments were not audited")
+		cov.Missed(0, "cannot read "+k0sConfig+"; the API server's arguments were not checked")
 		return out
 	}
 	var doc struct {
@@ -440,7 +440,7 @@ func (c *Checker) auditK0s(cov *check.Coverage) []model.Finding {
 		} `yaml:"spec"`
 	}
 	if err := yaml.Unmarshal(b, &doc); err != nil {
-		cov.Missed(0, "could not parse "+k0sConfig+"; the API server's arguments were not audited")
+		cov.Missed(0, "cannot parse "+k0sConfig+"; the API server's arguments were not checked")
 		return out
 	}
 	var args []string
@@ -448,7 +448,8 @@ func (c *Checker) auditK0s(cov *check.Coverage) []model.Finding {
 		args = append(args, k+"="+scalar(v))
 	}
 	if f := anonymousFinding("k0s", args, nil, map[string]string{"kube-apiserver-arg": k0sConfig + " (spec.api.extraArgs)"}); f != nil {
-		f.WhyNoFix = "k0s takes this from spec.api.extraArgs in its own cluster config, which Hostveil does not edit."
+		f.WhyNoFix = "This is set in `spec.api.extraArgs` of k0s's own config, which Hostveil " +
+			"does not edit."
 		out = append(out, *f)
 	}
 	return out
@@ -463,7 +464,8 @@ func (c *Checker) readableCredential(p string, build func(os.FileMode) model.Fin
 	case os.IsNotExist(err):
 		return nil, ""
 	case err != nil:
-		return nil, "could not stat " + p + ", whether it is readable by every account was not audited; re-run with sudo"
+		return nil, "cannot read the permissions of " + p + "; whether every account can read it " +
+			"was not checked; re-run with sudo"
 	}
 	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o004 == 0 {
 		return nil, ""
@@ -475,13 +477,20 @@ func (c *Checker) readableCredential(p string, build func(os.FileMode) model.Fin
 
 func kubeconfigFinding(cfg k3sConfig) func(os.FileMode) model.Finding {
 	return func(mode os.FileMode) model.Finding {
-		fix := "Set `write-kubeconfig-mode: \"0600\"` in /etc/rancher/k3s/config.yaml (or `write-kubeconfig-group` to hand it to an administrators' group), and restart k3s; it rewrites the file at start, so a chmod alone lasts until the next restart. "
+		fix := "Set `write-kubeconfig-mode: \"0600\"` in /etc/rancher/k3s/config.yaml and restart " +
+			"k3s. k3s writes the file again at every start, so a `chmod` alone does not last. To " +
+			"share the file with a group of administrators, set `write-kubeconfig-group`. "
 		if cfg.modeFrom != "" && cfg.modeFrom != k3sEtc+"/config.yaml" {
-			fix = "The mode is set in " + cfg.modeFrom + " (`" + cfg.mode + "`), which wins over config.yaml: change it there to `0600`, then restart k3s. It rewrites the file at start, so a chmod alone lasts until the next restart. "
+			fix = "The mode is set in " + cfg.modeFrom + " (`" + cfg.mode + "`), which overrides " +
+				"config.yaml. Change it there to `0600` and restart k3s. k3s writes the file again " +
+				"at every start, so a `chmod` alone does not last. "
 		}
-		fix += "Anyone who needs kubectl should get a kubeconfig of their own."
+		fix += "Give anyone else who needs kubectl a kubeconfig of their own."
 		opts := []model.FindingOption{
-			model.WithDescription("The admin kubeconfig k3s writes is readable by every account on this host. It holds cluster-admin credentials, so any local user (or any service running as one) can do anything in the cluster, including run a privileged pod that mounts the host's filesystem, which is root on this machine. `--write-kubeconfig-mode 644` is in most k3s tutorials because it makes kubectl work without sudo."),
+			model.WithDescription("Every account on this host can read the k3s admin kubeconfig, " +
+				"the file kubectl uses to log in. It gives full control of the cluster, and with " +
+				"that anyone can start a container that is root on this host. Many k3s guides set " +
+				"mode 644 so that kubectl works without sudo."),
 			model.WithHowToFix(fix),
 			model.WithEvidence("mode", fmt.Sprintf("%#o", mode)),
 		}
@@ -489,17 +498,21 @@ func kubeconfigFinding(cfg k3sConfig) func(os.FileMode) model.Finding {
 			opts = append(opts, model.WithEvidence("set-in", cfg.modeFrom))
 		}
 		return model.NewFinding("kube.kubeconfig-readable",
-			"The cluster-admin kubeconfig is readable by every account",
+			"Every account can read the Kubernetes admin credentials",
 			model.SeverityMedium, model.SourceKube, model.RemediationReview, opts...)
 	}
 }
 
 func k0sKubeconfigFinding(mode os.FileMode) model.Finding {
 	return model.NewFinding("kube.kubeconfig-readable",
-		"The cluster-admin kubeconfig is readable by every account",
+		"Every account can read the Kubernetes admin credentials",
 		model.SeverityMedium, model.SourceKube, model.RemediationReview,
-		model.WithDescription("k0s's admin kubeconfig is readable by every account on this host. It holds cluster-admin credentials, so any local user can do anything in the cluster, including run a privileged pod that mounts the host's filesystem: root on this machine. k0s writes it 0640 itself, so this was loosened after the fact."),
-		model.WithHowToFix("`chmod 0640 "+k0sAdminConf+"`, and give anyone who needs kubectl a kubeconfig of their own (`k0s kubeconfig create <user>`)."),
+		model.WithDescription("Every account on this host can read the k0s admin kubeconfig, the "+
+			"file kubectl uses to log in. It gives full control of the cluster, and with that anyone "+
+			"can start a container that is root on this host. k0s creates the file with mode 0640, "+
+			"so something changed it later."),
+		model.WithHowToFix("Run `chmod 0640 "+k0sAdminConf+"`. Give anyone else who needs kubectl "+
+			"a kubeconfig of their own with `k0s kubeconfig create <user>`."),
 		model.WithEvidence("mode", fmt.Sprintf("%#o", mode)),
 	)
 }
@@ -507,10 +520,13 @@ func k0sKubeconfigFinding(mode os.FileMode) model.Finding {
 func tokenFinding(p string) func(os.FileMode) model.Finding {
 	return func(mode os.FileMode) model.Finding {
 		return model.NewFinding("kube.token-readable",
-			"The k3s join token is readable by every account",
+			"Every account can read the k3s join token",
 			model.SeverityMedium, model.SourceKube, model.RemediationReview,
-			model.WithDescription("The token that lets a machine join this cluster is readable by every account on the host. A node that joins is trusted with the workloads scheduled onto it and the secrets they mount, and a server token joins as another control-plane node, so a local user can hand the cluster to a machine of their choosing."),
-			model.WithHowToFix("`chmod 0600 "+p+"`, then rotate the token (`k3s token rotate`) since it has been readable: anything that copied it can still use it."),
+			model.WithDescription("With this token, a machine can join the cluster. It then runs "+
+				"some of the cluster's containers and can read the Secrets they use. A machine that "+
+				"joins with the server token controls the whole cluster."),
+			model.WithHowToFix("Run `chmod 0600 "+p+"`, then replace the token with `k3s token "+
+				"rotate`. Someone may already have copied it, and a copy works until you do."),
 			model.WithEvidence("mode", fmt.Sprintf("%#o", mode)),
 		)
 	}
@@ -531,11 +547,15 @@ func anonymousFinding(dist string, apiserver, kubelet []string, from map[string]
 		return nil
 	}
 	f := model.NewFinding("kube.anonymous-auth",
-		"Kubernetes accepts unauthenticated requests",
+		"Kubernetes accepts requests without a login",
 		model.SeverityMedium, model.SourceKube, model.RemediationManual,
-		model.WithDescription("`anonymous-auth=true` is set ("+strings.Join(where, "; ")+"), so requests with no credential at all are accepted as the system:anonymous user instead of being refused. "+
-			"What they can do is then decided by RBAC alone, so a single binding that grants system:anonymous or system:unauthenticated anything (often added while debugging and never removed) is the whole cluster to anyone who can reach the port. "+dist+" turns this off by default."),
-		model.WithHowToFix("Remove the `anonymous-auth=true` argument and restart "+dist+". Health checks that need unauthenticated access are served by the /livez, /readyz and /healthz endpoints, which remain reachable without it."),
+		model.WithDescription("`anonymous-auth=true` is set ("+strings.Join(where, "; ")+"), so "+
+			"Kubernetes accepts requests with no credentials as the user system:anonymous. If a "+
+			"permission rule gives access to that user or to the group system:unauthenticated, "+
+			"anyone who can reach the port has the same access. Such rules are sometimes added for "+
+			"debugging and forgotten. "+dist+" turns anonymous requests off by default."),
+		model.WithHowToFix("Remove `anonymous-auth=true` and restart "+dist+". Monitoring tools "+
+			"and health checks that use no credentials may then be refused."),
 		model.WithEvidence("set-in", strings.Join(where, "; ")),
 	)
 	return &f
@@ -556,13 +576,15 @@ func k3sFixable(f *model.Finding, cfg k3sConfig, keys ...string) {
 		}
 		if from == k3sUnitCmdline || from == k3sOpenRC {
 			f.Remediation = model.RemediationManual
-			f.WhyNoFix = "This is set on the k3s command line (" + from + "), which wins over every config file, so a file Hostveil writes would change nothing."
+			f.WhyNoFix = "This is set on the k3s command line (" + from + "), which overrides any " +
+				"config file Hostveil could write."
 			return
 		}
 	}
 	if cfg.role == "" {
 		f.Remediation = model.RemediationManual
-		f.WhyNoFix = "Hostveil could not read how k3s is started, so it cannot tell whether a config file it writes would be overridden."
+		f.WhyNoFix = "Hostveil could not read how k3s is started, so it does not know whether a " +
+			"config file would take effect."
 		return
 	}
 	f.Remediation = model.RemediationReview
@@ -580,8 +602,13 @@ func secretsFinding() model.Finding {
 	return model.NewFinding("kube.secrets-unencrypted",
 		"Kubernetes Secrets are stored unencrypted",
 		model.SeverityLow, model.SourceKube, model.RemediationManual,
-		model.WithDescription("k3s stores Secrets in its datastore as plain base64 unless secrets encryption is turned on. Anything that can read the datastore or a backup of it (a copied /var/lib/rancher/k3s, an etcd snapshot shipped off the host) reads every password and API key the cluster holds. It is off by default and on in the k3s CIS hardening guide."),
-		model.WithHowToFix("Set `secrets-encryption: true` in /etc/rancher/k3s/config.yaml and restart k3s, then `k3s secrets-encrypt rotate-keys` (or rewrite existing Secrets) so the ones written before the change are encrypted too."),
+		model.WithDescription("k3s does not encrypt Secrets unless you turn encryption on. Anyone "+
+			"who can read its database, or a backup or snapshot of it, can read every password and "+
+			"API key stored in the cluster."),
+		model.WithHowToFix("Back up /var/lib/rancher/k3s first. Set `secrets-encryption: true` in "+
+			"/etc/rancher/k3s/config.yaml, run `k3s secrets-encrypt enable` and restart k3s. Then "+
+			"run `k3s secrets-encrypt rotate-keys`, which also encrypts the existing Secrets, and "+
+			"restart k3s again."),
 	)
 }
 

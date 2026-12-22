@@ -28,7 +28,7 @@ func TestExportMarkdownToStdoutDescribesTheFinding(t *testing.T) {
 	if !strings.Contains(out, "# Hostveil security report") {
 		t.Errorf("stdout is not the Markdown report:\n%s", out)
 	}
-	if !strings.Contains(out, "compose.ds018") && !strings.Contains(out, "Datastore") {
+	if !strings.Contains(out, "compose.ds018") && !strings.Contains(out, "Database is open") {
 		t.Errorf("the exposed-redis finding is missing from the export:\n%s", out)
 	}
 }

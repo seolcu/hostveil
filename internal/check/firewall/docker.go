@@ -46,7 +46,8 @@ func checkDockerBypass(ctx context.Context, r platform.CommandRunner, daemonConf
 	mitigated, err := dockerUserChainFiltered(ctx, r)
 	if err != nil {
 		return nil, &check.PartialError{
-			Reason: "cannot read the DOCKER-USER firewall chain; re-run with sudo to check whether published container ports bypass " + fwName,
+			Reason: "cannot read the DOCKER-USER firewall chain; whether container ports bypass " + fwName + " " +
+				"was not checked; re-run with sudo",
 		}
 	}
 	if mitigated {
@@ -54,14 +55,22 @@ func checkDockerBypass(ctx context.Context, r platform.CommandRunner, daemonConf
 	}
 
 	list := describePorts(published)
-	how := "Either publish only to loopback (`-p 127.0.0.1:6379:6379`, or `ports: [\"127.0.0.1:6379:6379\"]` in Compose) and reach the service over an SSH tunnel or VPN, or install the ufw-docker rules in /etc/ufw/after.rules so the DOCKER-USER chain enforces your ufw policy. Published ports: " + list + "."
+	how := "Publish the ports on 127.0.0.1 only (`-p 127.0.0.1:6379:6379`, or `ports: " +
+		"[\"127.0.0.1:6379:6379\"]` in Compose) and connect over an SSH tunnel or a VPN. Or add the " +
+		"ufw-docker rules to /etc/ufw/after.rules, so that ufw also applies to container ports. " +
+		"Published ports: " + list + "."
 	if fwName == "firewalld" {
-		how = "Either publish only to loopback (`-p 127.0.0.1:6379:6379`, or `ports: [\"127.0.0.1:6379:6379\"]` in Compose) and reach the service over an SSH tunnel or VPN, or filter external traffic in the DOCKER-USER chain using firewalld direct rules. Published ports: " + list + "."
+		how = "Publish the ports on 127.0.0.1 only (`-p 127.0.0.1:6379:6379`, or `ports: " +
+			"[\"127.0.0.1:6379:6379\"]` in Compose) and connect over an SSH tunnel or a VPN. Or filter " +
+			"outside traffic in the DOCKER-USER chain with firewalld direct rules. Published ports: " + list + "."
 	}
 	return []model.Finding{
-		model.NewFinding("firewall.docker-bypass", "Container ports bypass the "+fwName+" firewall",
+		model.NewFinding("firewall.docker-bypass", "Container ports bypass "+fwName,
 			model.SeverityHigh, model.SourceFirewall, model.RemediationReview,
-			model.WithDescription(fwName+" is active, but Docker publishes container ports by writing its own rules ahead of "+fwName+"'s. Traffic to a published port is accepted before "+fwName+" ever sees it, so host firewall rules on these ports do nothing and they are reachable from any network this host is on, including the internet, on a VPS."),
+			model.WithDescription(fwName+" is on, but Docker adds its own rules in front of it and "+
+				"lets traffic to container ports through. Rules you add in "+fwName+" for these "+
+				"ports have no effect. Anyone on a network this host is connected to can reach them, "+
+				"and with a public IP that includes the internet."),
 			model.WithHowToFix(how),
 			model.WithEvidence("published", list),
 			model.WithEvidence("firewall", fwName),
@@ -97,7 +106,8 @@ func publishedPorts(ctx context.Context, r platform.CommandRunner) ([]publishedP
 	out, err := r.Run(ctx, "docker", "ps", "--format", "{{.Names}}\t{{.Ports}}")
 	if err != nil {
 		return nil, &check.PartialError{
-			Reason: "cannot list running containers to check whether published ports bypass ufw",
+			Reason: "cannot list running containers; whether container ports bypass the firewall was " +
+				"not checked",
 		}
 	}
 

@@ -182,11 +182,11 @@ func TestEveryArrangementHoldsItsGridAtEveryWidth(t *testing.T) {
 // isolation is not the claim.
 func TestEveryFindingRowPutsItsColumnsInTheSamePlace(t *testing.T) {
 	fs := []model.Finding{
-		model.NewFinding("cve.outdated-image", "Image has vulnerabilities with published fixes",
+		model.NewFinding("cve.outdated-image", "Image has vulnerabilities that have a fix",
 			model.SeverityHigh, model.SourceCVE, model.RemediationReview, model.WithService("cloud/nextcloud")),
 		model.NewFinding("ssh.maxauthtries", "MaxAuthTries is higher than necessary",
 			model.SeverityLow, model.SourceSSH, model.RemediationAuto),
-		model.NewFinding("compose.ds006", "Missing no-new-privileges hardening",
+		model.NewFinding("compose.ds006", "Container does not set no-new-privileges",
 			model.SeverityMedium, model.SourceCompose, model.RemediationAuto, model.WithService("cloud/redis")),
 		model.NewFinding("fileperms.shadow", "/etc/shadow is readable beyond root",
 			model.SeverityMedium, model.SourceFilePerms, model.RemediationAuto, model.WithService("ops")),

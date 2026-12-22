@@ -83,9 +83,10 @@ func (*Checker) Available(_ context.Context, env platform.Env) (bool, string) {
 	case platform.PMApt, platform.PMDnf:
 		return true, ""
 	case platform.PMUnknown:
-		return false, "no recognized package manager; cannot verify automatic updates"
+		return false, "found no package manager that Hostveil knows; automatic updates were not " +
+			"checked"
 	default:
-		return false, "automatic-update checks cover apt and dnf hosts only; detected " + string(env.PackageManager)
+		return false, "Hostveil checks automatic updates only on hosts with apt or dnf; this one has " + string(env.PackageManager)
 	}
 }
 
@@ -115,7 +116,8 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 		// Without it, the fix has to install a package, which no checkpoint
 		// reverses.
 		f := disabledFinding("unattended-upgrades",
-			"Install and enable unattended-upgrades: `apt install unattended-upgrades` then `dpkg-reconfigure -plow unattended-upgrades`.")
+			"Run `apt install unattended-upgrades`, then `dpkg-reconfigure -plow "+
+				"unattended-upgrades`.")
 		if platform.Has(env.Runner, "unattended-upgrade") {
 			f.Evidence["installed"] = "true"
 			f.Evidence["config"] = c.AptConfigPath
@@ -125,9 +127,9 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 				f.Evidence["set-by"] = origin
 				f.Evidence["config"] = origin
 			}
-			f.HowToFix = "unattended-upgrades is installed but switched off. Set both periodic keys in " +
-				f.Evidence["config"] + ": `APT::Periodic::Update-Package-Lists \"1\";` and " +
-				"`APT::Periodic::Unattended-Upgrade \"1\";`."
+			f.HowToFix = "unattended-upgrades is installed but turned off. Set both of these in " + f.Evidence["config"] + ": " +
+				"`APT::Periodic::Update-Package-Lists \"1\";` and `APT::Periodic::Unattended-Upgrade " +
+				"\"1\";`."
 			f.Remediation = model.RemediationAuto
 		}
 		findings = append(findings, f)
@@ -144,20 +146,35 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 		id, title, description, command, pkg string
 		severity                             model.Severity
 	}{
-		{"updates.process-accounting", "Process accounting is not installed", "Process accounting records commands after they exit, preserving an audit trail that ordinary process listings cannot reconstruct.", "lastcomm", "acct", model.SeverityLow},
-		{"updates.sysstat", "System activity accounting is not installed", "sysstat keeps historical CPU, memory, disk, and network activity that helps distinguish compromise from ordinary load after an incident.", "sar", "sysstat", model.SeverityLow},
-		{"updates.auditd", "The Linux audit daemon is not installed", "auditd records security-relevant kernel events under an explicit policy and preserves evidence that application logs do not contain.", "auditctl", "auditd", model.SeverityMedium},
-		{"updates.debsums", "Installed package files cannot be verified", "debsums compares installed files with package checksums, exposing modified system binaries and damaged installations.", "debsums", "debsums", model.SeverityLow},
-		{"updates.rkhunter", "No rootkit scanner is installed", "A second-opinion rootkit scanner checks the host for known persistence artifacts and suspicious system-file changes.", "rkhunter", "rkhunter", model.SeverityLow},
-		{"updates.apt-show-versions", "Patch inventory tooling is not installed", "apt-show-versions makes installed and available package versions independently visible to patch-management audits.", "apt-show-versions", "apt-show-versions", model.SeverityLow},
-		{"updates.apt-listchanges", "APT changelog review is not installed", "apt-listchanges surfaces important package changes before upgrades are committed.", "apt-listchanges", "apt-listchanges", model.SeverityLow},
-		{"updates.fail2ban", "Repeated authentication failures are not automatically blocked", "fail2ban can temporarily block sources that repeatedly fail authentication, reducing online guessing attempts.", "fail2ban-client", "fail2ban", model.SeverityMedium},
+		{"updates.process-accounting", "No record of the commands that ran", "Process accounting " +
+			"records each command after it ends, with its user and time. Without it, you cannot look " +
+			"up later what ran on this host.", "lastcomm", "acct", model.SeverityLow},
+		{"updates.sysstat", "No history of system activity", "sysstat records CPU, " +
+			"memory, disk and network use. After an incident, the history helps you tell an attack " +
+			"from normal load.", "sar", "sysstat", model.SeverityLow},
+		{"updates.auditd", "The Linux audit service is not installed", "auditd records security " +
+			"events in the kernel, such as changes to important files. Application logs do not " +
+			"contain them.", "auditctl", "auditd", model.SeverityMedium},
+		{"updates.debsums", "Installed files cannot be checked for changes", "debsums compares " +
+			"installed files with their packages' checksums, so you notice a program that was " +
+			"replaced or damaged.", "debsums", "debsums", model.SeverityLow},
+		{"updates.rkhunter", "No rootkit scanner is installed", "A rootkit hides an attacker on the " +
+			"system. A scanner looks for known rootkits and suspicious changes to system files.", "rkhunter", "rkhunter", model.SeverityLow},
+		{"updates.apt-show-versions", "No tool lists which packages have an update", "apt-show-versions " +
+			"lists the installed version of each package next to the newest available one.", "apt-show-versions", "apt-show-versions", model.SeverityLow},
+		{"updates.apt-listchanges", "Package changes are not shown before an upgrade", "apt-listchanges shows " +
+			"what changed in a package before an upgrade installs it.", "apt-listchanges", "apt-listchanges", model.SeverityLow},
+		{"updates.fail2ban", "Repeated failed logins are not blocked", "fail2ban " +
+			"blocks an IP address for a while after several failed logins, which slows down password " +
+			"guessing.", "fail2ban-client", "fail2ban", model.SeverityMedium},
 	}
 	if c.SysstatConfigPath != "" && platform.Has(env.Runner, "sar") {
 		if data, err := os.ReadFile(c.SysstatConfigPath); err == nil && !sysstatEnabled(data) {
-			findings = append(findings, model.NewFinding("updates.sysstat-disabled", "System activity collection is disabled", model.SeverityLow, model.SourceUpdates, model.RemediationAuto,
-				model.WithDescription("sysstat is installed, but its periodic collector is disabled, so no historical activity exists when an incident needs investigation."),
-				model.WithHowToFix("Set ENABLED=\"true\" in "+c.SysstatConfigPath+"."), model.WithEvidence("config", c.SysstatConfigPath)))
+			findings = append(findings, model.NewFinding("updates.sysstat-disabled", "System "+
+				"activity is not recorded", model.SeverityLow, model.SourceUpdates, model.RemediationAuto,
+				model.WithDescription("sysstat is installed, but its data collection is off. After "+
+					"an incident, there is no history to look at."),
+				model.WithHowToFix("Set `ENABLED=\"true\"` in "+c.SysstatConfigPath+"."), model.WithEvidence("config", c.SysstatConfigPath)))
 		}
 	}
 	for _, tool := range tools {
@@ -171,10 +188,15 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 		findings = append(findings, packageFinding(tool.id, tool.title, tool.description, tool.pkg, tool.severity))
 	}
 	if len(c.PAMModulePaths) > 0 && !pamModulePresent(c.PAMModulePaths) {
-		findings = append(findings, packageFinding("updates.pam-pwquality", "PAM has no password-quality module", "pam_pwquality rejects weak new passwords before they become reusable credentials on this host.", "libpam-pwquality", model.SeverityMedium))
+		findings = append(findings, packageFinding("updates.pam-pwquality", "Weak passwords are not "+
+			"refused", "Without "+
+			"pam_pwquality, users can set short or common passwords on this host.", "libpam-pwquality", model.SeverityMedium))
 	}
 	if len(c.PAMTmpdirPaths) > 0 && !pamModulePresent(c.PAMTmpdirPaths) {
-		findings = append(findings, packageFinding("updates.pam-tmpdir", "PAM sessions share global temporary directories", "pam_tmpdir gives each authenticated user private temporary directories instead of sharing predictable names in /tmp.", "libpam-tmpdir", model.SeverityLow))
+		findings = append(findings, packageFinding("updates.pam-tmpdir", "Login sessions share the "+
+			"same temporary directory", "pam_tmpdir "+
+			"gives each user a private temporary directory. In a shared /tmp, another user can guess "+
+			"a file name and interfere with it.", "libpam-tmpdir", model.SeverityLow))
 	}
 
 	// `apt-get --just-print upgrade` has a stable output format, but it leaves out
@@ -184,7 +206,7 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 	questions := 2
 	out, err := env.Runner.Run(ctx, "apt", "list", "--upgradable")
 	if err != nil {
-		reasons = append(reasons, "cannot list pending updates")
+		reasons = append(reasons, "cannot list pending updates; they were not checked")
 	} else {
 		if n := countAptSecurityUpdates(string(out)); n > 0 {
 			findings = append(findings, pendingFinding(n, "apt", "sudo apt update && sudo apt dist-upgrade"))
@@ -215,7 +237,7 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 func packageFinding(id, title, description, pkg string, severity model.Severity) model.Finding {
 	return model.NewFinding(id, title, severity, model.SourceUpdates, model.RemediationReview,
 		model.WithDescription(description),
-		model.WithHowToFix("Install the `"+pkg+"` package after reviewing its services and disk use."),
+		model.WithHowToFix("Install the `"+pkg+"` package."),
 		model.WithEvidence("package-manager", "apt"), model.WithEvidence("package", pkg))
 }
 
@@ -236,15 +258,17 @@ func (c *Checker) auditDnf(ctx context.Context, env platform.Env) ([]model.Findi
 	switch {
 	case err != nil && !platform.Has(env.Runner, "systemctl"):
 		configFailed = true
-		reasons = append(reasons, "cannot tell whether dnf-automatic is enabled; systemctl is not available")
+		reasons = append(reasons, "cannot tell whether dnf-automatic is on, because systemctl is not "+
+			"available")
 	case err != nil:
 		configFailed = true
-		reasons = append(reasons, "cannot tell whether dnf-automatic is enabled; systemctl did not answer")
+		reasons = append(reasons, "cannot tell whether dnf-automatic is on, because systemctl did "+
+			"not answer")
 	case props["LoadState"] != "loaded":
 		// systemd answered and does not have the unit.
 		f := disabledFinding("dnf-automatic",
-			"Install and enable dnf-automatic: `dnf install dnf-automatic`, set `apply_updates = yes` under [commands] in "+
-				c.DnfAutomaticConfig+", then `systemctl enable --now dnf-automatic.timer`.")
+			"Run `dnf install dnf-automatic`, set `apply_updates = yes` under [commands] in "+c.DnfAutomaticConfig+", "+
+				"then run `systemctl enable --now dnf-automatic.timer`.")
 		f.Evidence["installed"] = "false"
 		f.Evidence["config"] = c.DnfAutomaticConfig
 		findings = append(findings, f)
@@ -256,7 +280,8 @@ func (c *Checker) auditDnf(ctx context.Context, env platform.Env) ([]model.Findi
 		switch {
 		case !ok:
 			configFailed = true
-			reasons = append(reasons, "cannot tell whether dnf-automatic installs updates; "+c.DnfAutomaticConfig+" could not be read")
+			reasons = append(reasons, "cannot tell whether dnf-automatic installs updates, because "+c.DnfAutomaticConfig+" "+
+				"could not be read")
 		case !timerOn || !apply:
 			f := disabledFinding("dnf-automatic", dnfAutomaticHowToFix(c.DnfAutomaticConfig, timerOn, apply))
 			f.Evidence["installed"] = "true"
@@ -289,7 +314,8 @@ func (c *Checker) auditDnf(ctx context.Context, env platform.Env) ([]model.Findi
 		if platform.Has(env.Runner, "needs-restarting") {
 			reasons = append(reasons, "cannot tell whether a reboot is pending")
 		} else {
-			reasons = append(reasons, "cannot tell whether a reboot is pending; neither needs-restarting nor `dnf needs-restarting` answered (`dnf install dnf-utils`)")
+			reasons = append(reasons, "cannot tell whether a reboot is pending, because neither "+
+				"needs-restarting nor `dnf needs-restarting` answered (`dnf install dnf-utils`)")
 		}
 	}
 
@@ -311,7 +337,7 @@ func (c *Checker) auditDnf(ctx context.Context, env platform.Env) ([]model.Findi
 	if len(reasons) > 0 {
 		reason := strings.Join(reasons, "; ")
 		if !configFailed {
-			reason += "; checked that automatic updates are configured, but not whether they have caught up"
+			reason += "; automatic updates were checked, but not whether updates are waiting"
 		}
 		return findings, &check.PartialError{
 			Reason:  reason,
@@ -507,21 +533,25 @@ func parseDnfBool(v string) bool {
 func dnfAutomaticHowToFix(config string, timerOn, apply bool) string {
 	switch {
 	case !apply && timerOn:
-		return "dnf-automatic runs but only downloads updates; its default is `apply_updates = no`. " +
-			"Set `apply_updates = yes` under [commands] in " + config + "."
+		return "dnf-automatic downloads updates but does not install them. Set `apply_updates = yes` " +
+			"under [commands] in " + config + "."
 	case !apply:
-		return "Set `apply_updates = yes` under [commands] in " + config +
-			", then `systemctl enable --now dnf-automatic.timer`; the default only downloads updates."
+		return "Set `apply_updates = yes` under [commands] in " + config + ", because dnf-automatic " +
+			"only downloads updates by default. Then run `systemctl enable --now " +
+			"dnf-automatic.timer`."
 	default:
-		return "Enable it: `systemctl enable --now dnf-automatic.timer`."
+		return "Run `systemctl enable --now dnf-automatic.timer`."
 	}
 }
 
 func rebootFinding() model.Finding {
-	return model.NewFinding("updates.reboot-required", "A reboot is needed for installed security updates to take effect",
+	return model.NewFinding("updates.reboot-required", "Installed security updates need a reboot",
 		model.SeverityHigh, model.SourceUpdates, model.RemediationReview,
-		model.WithDescription("Updates to the kernel or a core library have been installed, but the running system is still using the old code held in memory. Until this host restarts, it stays vulnerable to exactly the issues those patches fixed, and because the packages already show as up to date, it is easy to believe the work is finished."),
-		model.WithHowToFix("Restart the host when you can take the downtime: `sudo reboot`. Check what will restart with it first if you run services without a restart policy."),
+		model.WithDescription("An update to the kernel or a core library is installed, but the "+
+			"running system still uses the old version. The vulnerabilities it fixes stay open until "+
+			"this host restarts."),
+		model.WithHowToFix("Run `sudo reboot` when your services can be down for a few minutes. "+
+			"Check first which services do not start again on their own."),
 		model.WithEvidence("mechanism", "reboot flag"),
 	)
 }
@@ -533,18 +563,23 @@ func pendingFinding(n int, mechanism, howToFix string) model.Finding {
 	if n >= 10 {
 		sev = model.SeverityHigh
 	}
-	return model.NewFinding("updates.pending-security", fmt.Sprintf("%d security update(s) are available but not installed", n),
+	return model.NewFinding("updates.pending-security", fmt.Sprintf("%d security update(s) are "+
+		"waiting to be installed", n),
 		sev, model.SourceUpdates, model.RemediationReview,
-		model.WithDescription("These packages have published security fixes that this host has not applied. Every one is a publicly documented vulnerability with a patch already written, which is the category attackers scan for first. A large backlog usually means automatic updates are configured and failing."),
-		model.WithHowToFix("Apply them: `"+howToFix+"`. If automatic updates are enabled and this backlog keeps growing, check `systemctl status unattended-upgrades` or the dnf-automatic timer for errors."),
+		model.WithDescription("These packages have a security fix that is not installed here yet. "+
+			"The vulnerabilities are public, so attackers know about them."),
+		model.WithHowToFix("Run `"+howToFix+"`. If automatic updates are on and updates still "+
+			"pile up, check `systemctl status unattended-upgrades` or the dnf-automatic timer for "+
+			"errors."),
 		model.WithEvidence("pending", strconv.Itoa(n)), model.WithEvidence("package-manager", mechanism),
 	)
 }
 
 func disabledFinding(mechanism, howToFix string) model.Finding {
-	return model.NewFinding("updates.disabled", "Automatic security updates are not enabled",
+	return model.NewFinding("updates.disabled", "Automatic security updates are off",
 		model.SeverityMedium, model.SourceUpdates, model.RemediationReview,
-		model.WithDescription("Without automatic security updates, known vulnerabilities in your OS and its packages stay unpatched until you manually update. Most self-hosters forget, leaving public services exploitable for months."),
+		model.WithDescription("Known vulnerabilities in the operating system and its packages stay "+
+			"open until you install updates yourself."),
 		model.WithHowToFix(howToFix),
 		model.WithEvidence("mechanism", mechanism),
 	)

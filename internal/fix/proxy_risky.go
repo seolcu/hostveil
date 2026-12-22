@@ -27,8 +27,8 @@ func registerProxyRisky(r *Registry) {
 // there and undo the fix, and reload-or-restart would start it.
 var nginxReload = [][]string{{"nginx", "-t"}, {"systemctl", "try-reload-or-restart", "nginx"}}
 
-const proxyRevertNote = "If the proxy refuses the new configuration, Hostveil puts the original file back and reloads again. " +
-	"The edit has a checkpoint and rolls back exactly."
+const proxyRevertNote = "If the proxy refuses the new configuration, Hostveil puts the original " +
+	"file back. " + canRollBack
 
 // singleConfig is the one file an nginx finding names.
 func singleConfig(f model.Finding) (string, error) {
@@ -99,12 +99,12 @@ func buildNginxModernTLS(f model.Finding) (Fix, error) {
 	if err != nil {
 		return Fix{}, err
 	}
-	return Fix{Label: "Offer only TLS 1.2 and 1.3", Kind: model.RemediationReview, Actions: []Action{{
-		Label: "Set every ssl_protocols in " + p + " to TLSv1.2 TLSv1.3, then reload nginx",
-		Benefit: "Connections can no longer be negotiated down to TLS 1.0 or 1.1, which every current browser " +
-			"already refuses, so nothing that can connect today loses anything.",
-		Warning: "A client that only speaks TLS 1.0 or 1.1 (a very old Android or Java, an embedded device) stops " +
-			"connecting. " + proxyRevertNote,
+	return Fix{Label: "Accept only TLS 1.2 and 1.3", Kind: model.RemediationReview, Actions: []Action{{
+		Label: "Set `ssl_protocols` to TLSv1.2 TLSv1.3 everywhere in " + p + " and reload nginx",
+		Benefit: "Visitors can no longer connect with an outdated TLS version. Current browsers " +
+			"are not affected.",
+		Warning: "Very old clients, such as an old Android phone, an old Java program or an " +
+			"embedded device, can no longer connect. " + proxyRevertNote,
 		Kind: ActionEdit, Path: p,
 		Transform: func(in []byte) ([]byte, error) {
 			out, changed := rewriteNginxDeprecatedTLS(in)
@@ -139,12 +139,11 @@ func buildNginxNoAutoindex(f model.Finding) (Fix, error) {
 		return Fix{}, err
 	}
 	return Fix{Label: "Turn off directory listing", Kind: model.RemediationReview, IndividualOnly: true, Actions: []Action{{
-		Label: "Set every `autoindex on;` in " + p + " to off, then reload nginx",
-		Benefit: "Directories without an index file stop listing what is in them, so a stray backup or .env " +
-			"beside the site is no longer one click away.",
-		Warning: "A directory somebody meant to be browsable (a download mirror, a shared folder) stops listing " +
-			"and answers 403 instead. Listing is sometimes on for one location intentionally; if so, put it back for " +
-			"that location alone. " + proxyRevertNote,
+		Label: "Set `autoindex off;` everywhere in " + p + " and reload nginx",
+		Benefit: "Visitors can no longer browse a directory to find files such as a backup or a " +
+			".env file. Someone who knows the name of a file can still open it.",
+		Warning: "Directories you meant to be browsable, such as a download folder, answer with " +
+			"error 403. Turn the listing back on for those paths only. " + proxyRevertNote,
 		Kind: ActionEdit, Path: p,
 		Transform: func(in []byte) ([]byte, error) {
 			out, changed := rewriteNginxAutoindex(in)
@@ -185,20 +184,21 @@ func buildTraefikSecureAPI(f model.Finding) (Fix, error) {
 			return n.Kind == yaml.ScalarNode && strings.Trim(strings.TrimSpace(n.Value), `"`) == flag
 		})
 	}
-	benefit := "The unauthenticated dashboard, and the map of every router and backend it shows, stops being " +
-		"served to anyone who reaches port 8080."
-	risk := "The dashboard is gone until you expose `api@internal` through a router with authentication. " +
-		"The edit has a checkpoint and rolls back exactly."
+	benefit := "The open dashboard is gone, so strangers can no longer see what runs behind the " +
+		"proxy."
+	risk := "You cannot use the dashboard until you add a router for `api@internal` with a login. " +
+		canRollBack
 	now := composeEdit(p, "Remove "+flag+" and recreate "+svc+" now", benefit,
-		risk+" Recreating "+svc+" drops every connection through this proxy for the seconds it takes to start.", svc, remove)
+		risk+" Every connection through this proxy drops for a few seconds while "+svc+" is "+
+			"recreated.", svc, remove)
 	now.TakesEffectOn = ""
 	allFiles, err := composeFiles(f)
 	if err != nil {
 		return Fix{}, err
 	}
 	now.AfterWrite = [][]string{composeArgv(allFiles, "up", "-d", svc)}
-	later := composeEdit(p, "Remove "+flag+"; recreate "+svc+" yourself", benefit, risk+" "+recreateNote(svc), svc, remove)
-	return Fix{Label: "Stop serving Traefik's dashboard without authentication", Kind: model.RemediationReview,
+	later := composeEdit(p, "Remove "+flag+", and recreate "+svc+" later yourself", benefit, risk+" "+recreateNote(svc), svc, remove)
+	return Fix{Label: "Turn off Traefik's open dashboard", Kind: model.RemediationReview,
 		IndividualOnly: true, Actions: []Action{now, later}}, nil
 }
 
@@ -252,14 +252,14 @@ func buildCaddyAdminLoopback(f model.Finding) (Fix, error) {
 	if p == "" || f.Metadata["caddy_host"] != "true" {
 		return Fix{}, fmt.Errorf("finding %s is not a host Caddyfile Hostveil can edit and reload", f.ID)
 	}
-	return Fix{Label: "Move Caddy's admin API back to loopback", Kind: model.RemediationReview, IndividualOnly: true,
+	return Fix{Label: "Limit Caddy's admin API to this host", Kind: model.RemediationReview, IndividualOnly: true,
 		Actions: []Action{{
-			Label: "Set `admin localhost:2019` in " + p + ", then validate and reload Caddy",
-			Benefit: "The API that can replace the proxy's whole configuration stops answering anyone but processes " +
-				"on this host.",
-			Warning: "Whatever calls the admin API from elsewhere; a deploy script, a config manager, a certificate " +
-				"sidecar on another machine; stops being able to, and the proxy keeps serving until something needs " +
-				"to change and then cannot. " + proxyRevertNote,
+			Label: "Set `admin localhost:2019` in " + p + ", check the file and reload Caddy",
+			Benefit: "Only programs on this host can reach the API that changes the proxy's " +
+				"configuration.",
+			Warning: "Anything on another machine that changes Caddy through this API, such as a " +
+				"deploy script, stops working. The sites stay up, but such changes fail. " +
+				proxyRevertNote,
 			Kind: ActionEdit, Path: p,
 			Transform: func(in []byte) ([]byte, error) {
 				out, changed := rewriteCaddyGlobalAdmin(in)

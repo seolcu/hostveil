@@ -40,9 +40,9 @@ func (c *Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 	if err != nil {
 		switch {
 		case os.IsNotExist(err):
-			return false, "OpenSSH server not configured (no sshd_config)"
+			return false, "no SSH server is configured here (no sshd_config)"
 		case os.IsPermission(err):
-			return false, "cannot read sshd_config without root; re-run with sudo to scan SSH"
+			return false, "cannot read sshd_config without root; re-run with sudo"
 		default:
 			return false, "cannot read sshd_config: " + err.Error()
 		}
@@ -76,9 +76,9 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 	}
 	if gaps.matchIn != "" {
 		// Zero units: the directives inside the block were not counted.
-		cov.Missed(0, "stopped at a Match block in "+gaps.matchIn+
-			": directives inside conditional blocks were not evaluated, and one there may "+
-			"re-enable what was scanned as disabled")
+		cov.Missed(0, "stopped at a Match block in "+gaps.matchIn+": rules inside it apply only "+
+			"to some connections and were not checked, and one of them may turn back on something "+
+			"reported here as off")
 	}
 	return findings, cov.Err()
 }
@@ -367,15 +367,17 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 	if effective(cfg, "PermitRootLogin", "prohibit-password") == "yes" {
 		out = append(out, model.NewFinding("ssh.rootlogin", "SSH permits root login with a password",
 			model.SeverityHigh, model.SourceSSH, model.RemediationReview,
-			model.WithDescription("Allowing root to log in over SSH with a password makes the account with full control a direct brute-force target. A single guessed password is a full host compromise."),
-			model.WithHowToFix("Set `PermitRootLogin prohibit-password` (key-only) or `no`, and log in as a normal user with sudo instead."),
+			model.WithDescription("Anyone who guesses root's password gets full control of this "+
+				"server, and bots try root on every SSH server they find."),
+			model.WithHowToFix("Set `PermitRootLogin prohibit-password` to allow root only with an "+
+				"SSH key, or `no` to refuse root entirely. Then log in as a normal user and use sudo."),
 			configFor(cfg, path, "PermitRootLogin")))
 	}
 
 	if effective(cfg, "PermitEmptyPasswords", "no") == "yes" {
 		out = append(out, model.NewFinding("ssh.emptypasswords", "SSH allows empty passwords",
 			model.SeverityHigh, model.SourceSSH, model.RemediationAuto,
-			model.WithDescription("Accounts with no password could be logged into by anyone. This is almost never intended and is trivially exploitable."),
+			model.WithDescription("Anyone can log in to an account that has no password."),
 			model.WithHowToFix("Set `PermitEmptyPasswords no` in sshd_config."),
 			configFor(cfg, path, "PermitEmptyPasswords")))
 	}
@@ -383,15 +385,19 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 	if effective(cfg, "PasswordAuthentication", "yes") == "yes" {
 		out = append(out, model.NewFinding("ssh.passwordauth", "SSH allows password authentication",
 			model.SeverityMedium, model.SourceSSH, model.RemediationReview,
-			model.WithDescription("Password logins are vulnerable to brute-force and credential-stuffing attacks that key-based authentication is immune to. Bots constantly scan the internet for SSH servers accepting passwords."),
-			model.WithHowToFix("Set up an SSH key, then set `PasswordAuthentication no`. Make sure your key works before disabling passwords so you do not lock yourself out."),
+			model.WithDescription("Bots constantly try guessed and leaked passwords on SSH servers. "+
+				"They cannot guess an SSH key."),
+			model.WithHowToFix("Set up an SSH key and check that you can log in with it. Then set "+
+				"`PasswordAuthentication no`. If the key does not work, turning passwords off locks "+
+				"you out."),
 			configFor(cfg, path, "PasswordAuthentication")))
 	}
 
 	if tries := atoiDefault(effective(cfg, "MaxAuthTries", "6"), 6); tries > 3 {
 		out = append(out, model.NewFinding("ssh.maxauthtries", "SSH allows many authentication attempts per connection",
 			model.SeverityLow, model.SourceSSH, model.RemediationAuto,
-			model.WithDescription("A high MaxAuthTries lets an attacker try many passwords per connection, speeding up brute-force attacks."),
+			model.WithDescription("A high MaxAuthTries lets an attacker try many passwords on one "+
+				"connection, which speeds up password guessing."),
 			model.WithHowToFix("Lower `MaxAuthTries` to 3."),
 			model.WithEvidence("value", strconv.Itoa(tries)), configFor(cfg, path, "MaxAuthTries")))
 	}
@@ -399,8 +405,9 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 	if effective(cfg, "X11Forwarding", "no") == "yes" {
 		out = append(out, model.NewFinding("ssh.x11forwarding", "SSH X11 forwarding is enabled",
 			model.SeverityLow, model.SourceSSH, model.RemediationAuto,
-			model.WithDescription("X11 forwarding widens the attack surface and is rarely needed on a headless server."),
-			model.WithHowToFix("Set `X11Forwarding no` unless you specifically forward graphical applications."),
+			model.WithDescription("While you are connected with X11 forwarding, a program on this "+
+				"server can reach your desktop. A server without a screen rarely needs it."),
+			model.WithHowToFix("Set `X11Forwarding no` unless you run graphical programs over SSH."),
 			configFor(cfg, path, "X11Forwarding")))
 	}
 
@@ -410,7 +417,9 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 	if secs, ok := parseSSHDuration(grace); ok && (secs == 0 || secs > 60) {
 		out = append(out, model.NewFinding("ssh.logingracetime", "SSH keeps unauthenticated connections open too long",
 			model.SeverityLow, model.SourceSSH, model.RemediationAuto,
-			model.WithDescription("LoginGraceTime is how long sshd waits for a connection to authenticate before dropping it. A long (or unlimited) window lets scanning bots hold many half-open connections and gives every brute-force attempt more room."),
+			model.WithDescription("LoginGraceTime is how long sshd waits for a client to log in. If "+
+				"it is long or unlimited, bots can hold many connections open without logging in, "+
+				"and new logins may be refused."),
 			model.WithHowToFix("Set `LoginGraceTime 60` or lower."),
 			model.WithEvidence("value", grace), configFor(cfg, path, "LoginGraceTime")))
 	}
@@ -418,32 +427,44 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 	if v := effective(cfg, "GatewayPorts", "no"); v == "yes" || v == "clientspecified" {
 		out = append(out, model.NewFinding("ssh.gatewayports", "SSH exposes remote-forwarded ports to the network",
 			model.SeverityMedium, model.SourceSSH, model.RemediationReview,
-			model.WithDescription("With GatewayPorts enabled, a port forwarded with `ssh -R` listens on all interfaces instead of loopback, so anyone who can reach this host can use the tunnel; effectively publishing whatever the tunnel reaches."),
-			model.WithHowToFix("Set `GatewayPorts no` so remote-forwarded ports bind to loopback only. If a tunnel must be public, front it with a reverse proxy that authenticates."),
+			model.WithDescription("With GatewayPorts on, a port forwarded with `ssh -R` can listen "+
+				"on every network interface. Anyone who can reach this host can then use the tunnel "+
+				"and the service behind it."),
+			model.WithHowToFix("Set `GatewayPorts no` so forwarded ports listen on this host only. "+
+				"If a tunnel must be public, put a reverse proxy with a login in front of it."),
 			model.WithEvidence("value", v), configFor(cfg, path, "GatewayPorts")))
 	}
 
 	if effective(cfg, "HostbasedAuthentication", "no") == "yes" {
-		out = append(out, model.NewFinding("ssh.hostbasedauth", "SSH trusts other hosts' identities for login",
+		out = append(out, model.NewFinding("ssh.hostbasedauth", "SSH lets users log in because "+
+			"another host vouches for them",
 			model.SeverityMedium, model.SourceSSH, model.RemediationReview,
-			model.WithDescription("Host-based authentication lets users log in because of which machine they connect from, without any per-user credential. Compromising one trusted host then opens this one."),
-			model.WithHowToFix("Set `HostbasedAuthentication no` and use per-user SSH keys instead."),
+			model.WithDescription("Host-based authentication accepts a login because of the machine "+
+				"it comes from, with no password or key from the user. If an attacker takes over one "+
+				"trusted machine, they can log in here too."),
+			model.WithHowToFix("Set `HostbasedAuthentication no` and give each user an SSH key."),
 			configFor(cfg, path, "HostbasedAuthentication")))
 	}
 
 	if effective(cfg, "PermitUserEnvironment", "no") == "yes" {
-		out = append(out, model.NewFinding("ssh.permituserenvironment", "SSH users can inject environment variables into sessions",
+		out = append(out, model.NewFinding("ssh.permituserenvironment", "SSH users can set "+
+			"environment variables for their sessions",
 			model.SeverityMedium, model.SourceSSH, model.RemediationReview,
-			model.WithDescription("PermitUserEnvironment lets an account supply environment variables from ~/.ssh/environment and authorized_keys. Variables such as library and interpreter paths can change what privileged login scripts execute."),
-			model.WithHowToFix("Set `PermitUserEnvironment no` unless a reviewed login workflow explicitly depends on it."),
+			model.WithDescription("PermitUserEnvironment lets an account set environment variables "+
+				"from ~/.ssh/environment and authorized_keys. Some variables, such as LD_PRELOAD, "+
+				"change which code runs at login and can bypass restrictions on the account."),
+			model.WithHowToFix("Set `PermitUserEnvironment no` unless something you use to log in "+
+				"depends on it."),
 			configFor(cfg, path, "PermitUserEnvironment")))
 	}
 
 	if effective(cfg, "PermitTunnel", "no") != "no" {
-		out = append(out, model.NewFinding("ssh.permittunnel", "SSH users can create layer-3 network tunnels",
+		out = append(out, model.NewFinding("ssh.permittunnel", "SSH users can create VPN tunnels",
 			model.SeverityMedium, model.SourceSSH, model.RemediationReview,
-			model.WithDescription("PermitTunnel allows authenticated users to create tun/tap devices and route traffic through the server, bypassing network boundaries that ordinary port forwarding cannot cross."),
-			model.WithHowToFix("Set `PermitTunnel no` unless this server intentionally provides an SSH VPN."),
+			model.WithDescription("PermitTunnel lets a logged-in user create a virtual network "+
+				"device (tun/tap) and send any traffic through this server into networks it can "+
+				"reach."),
+			model.WithHowToFix("Set `PermitTunnel no` unless you run a VPN over SSH on this server."),
 			configFor(cfg, path, "PermitTunnel")))
 	}
 
@@ -455,18 +476,47 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 		weak                            func(string) bool
 	}
 	rules := []hardeningRule{
-		{"ssh.allowtcpforwarding", "AllowTcpForwarding", "no", "yes", "SSH users can forward arbitrary TCP connections", "TCP forwarding lets an authenticated account tunnel traffic through this server and cross network boundaries that do not otherwise expose the destination.", model.SeverityMedium, model.RemediationReview, func(v string) bool { return v != "no" }},
-		{"ssh.clientalivecountmax", "ClientAliveCountMax", "2", "3", "SSH retains too many unanswered client keepalives", "Bounding unanswered keepalives clears abandoned authenticated sessions sooner and reduces the time a stolen connection remains usable.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return atoiDefault(v, 3) > 2 }},
-		{"ssh.clientaliveinterval", "ClientAliveInterval", "300", "0", "SSH does not probe idle clients", "Without a client-alive interval, dead authenticated sessions can remain allocated indefinitely and are harder for operators to distinguish from active access.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return atoiDefault(v, 0) == 0 || atoiDefault(v, 0) > 300 }},
-		{"ssh.fingerprinthash", "FingerprintHash", "sha256", "sha256", "SSH host-key fingerprints are not pinned to SHA-256", "SHA-256 fingerprints avoid the collision weaknesses and confusing presentation of legacy MD5 host-key fingerprints.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "sha256" }},
-		{"ssh.ignorerhosts", "IgnoreRhosts", "yes", "yes", "SSH may honor legacy rhosts trust files", "Legacy rhosts trust delegates authentication to host names and local files instead of per-user credentials.", model.SeverityMedium, model.RemediationAuto, func(v string) bool { return v != "yes" }},
-		{"ssh.loglevel", "LogLevel", "verbose", "info", "SSH authentication logging lacks key fingerprints", "Verbose SSH logging records the key fingerprint used for authentication, giving incident responders a useful identity trail without logging session contents.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "verbose" }},
-		{"ssh.maxsessions", "MaxSessions", "2", "10", "One SSH connection can open many sessions", "A high multiplexed-session limit gives one authenticated connection more capacity for lateral movement and resource exhaustion.", model.SeverityLow, model.RemediationReview, func(v string) bool { return atoiDefault(v, 10) > 2 }},
-		{"ssh.printlastlog", "PrintLastLog", "yes", "yes", "SSH does not show the previous login", "Showing the previous login gives users an immediate signal that their account was accessed at an unexpected time.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "yes" }},
-		{"ssh.strictmodes", "StrictModes", "yes", "yes", "SSH does not enforce ownership of login files", "StrictModes refuses keys and login files whose ownership or permissions would let another user replace them.", model.SeverityMedium, model.RemediationAuto, func(v string) bool { return v != "yes" }},
-		{"ssh.tcpkeepalive", "TCPKeepAlive", "no", "yes", "SSH trusts unauthenticated TCP keepalive packets", "TCP keepalives are spoofable and do not prove the client is still present; encrypted client-alive messages provide the meaningful liveness check.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "no" }},
-		{"ssh.usedns", "UseDNS", "no", "no", "SSH performs reverse DNS during login", "Reverse DNS adds a network dependency to authentication and can make logins stall when DNS is slow or attacker-controlled.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "no" }},
-		{"ssh.allowagentforwarding", "AllowAgentForwarding", "no", "yes", "SSH users can forward authentication agents", "Agent forwarding lets processes on this server ask a user's local agent to authenticate elsewhere, extending a compromised host's reach.", model.SeverityMedium, model.RemediationReview, func(v string) bool { return v != "no" }},
+		{"ssh.allowtcpforwarding", "AllowTcpForwarding", "no", "yes", "SSH users can forward TCP " +
+			"connections", "A " +
+			"logged-in user can reach other machines and services through this server, including " +
+			"ones that are not open to the internet.", model.SeverityMedium, model.RemediationReview, func(v string) bool { return v != "no" }},
+		{"ssh.clientalivecountmax", "ClientAliveCountMax", "2", "3", "SSH waits too long for a " +
+			"client that stopped answering", "ClientAliveCountMax " +
+			"is how many checks in a row a client may miss before sshd drops it. A lower number " +
+			"closes abandoned sessions sooner.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return atoiDefault(v, 3) > 2 }},
+		{"ssh.clientaliveinterval", "ClientAliveInterval", "300", "0", "SSH does not check whether " +
+			"idle clients are still there", "Without " +
+			"ClientAliveInterval, a session whose client has gone can stay open for a long time and " +
+			"looks the same as one in use.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return atoiDefault(v, 0) == 0 || atoiDefault(v, 0) > 300 }},
+		{"ssh.fingerprinthash", "FingerprintHash", "sha256", "sha256", "SSH does not use SHA-256 for " +
+			"key fingerprints", "A " +
+			"fingerprint lets you check that a key is the one you expect. MD5 fingerprints are " +
+			"weaker, and current SSH clients show SHA-256.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "sha256" }},
+		{"ssh.ignorerhosts", "IgnoreRhosts", "yes", "yes", "SSH may accept old rhosts trust files", "An " +
+			".rhosts file lets a user log in because of the machine they come from. It is an old " +
+			"method that needs no password or key from the user.", model.SeverityMedium, model.RemediationAuto, func(v string) bool { return v != "yes" }},
+		{"ssh.loglevel", "LogLevel", "verbose", "info", "SSH does not log the keys it refuses", "At " +
+			"the VERBOSE level, sshd also logs the fingerprint of each key it refuses. That helps " +
+			"you see who tried to log in.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "verbose" }},
+		{"ssh.maxsessions", "MaxSessions", "2", "10", "One SSH connection can open many sessions", "Each " +
+			"connection can hold up to MaxSessions sessions. A high limit lets one stolen connection " +
+			"open more shells and use more of the server.", model.SeverityLow, model.RemediationReview, func(v string) bool { return atoiDefault(v, 10) > 2 }},
+		{"ssh.printlastlog", "PrintLastLog", "yes", "yes", "SSH does not show the previous login", "If " +
+			"the previous login is shown, users can notice a login they did not make.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "yes" }},
+		{"ssh.strictmodes", "StrictModes", "yes", "yes", "SSH does not check who can change login " +
+			"files", "With " +
+			"StrictModes off, sshd accepts keys and login files that other users can change. Another " +
+			"user could add their own key and log in as that account.", model.SeverityMedium, model.RemediationAuto, func(v string) bool { return v != "yes" }},
+		{"ssh.tcpkeepalive", "TCPKeepAlive", "no", "yes", "SSH relies on TCP keepalive packets that " +
+			"can be forged", "Anyone " +
+			"on the network path can forge a TCP keepalive, so it does not prove the client is still " +
+			"there. ClientAliveInterval does the same check inside the encrypted connection.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "no" }},
+		{"ssh.usedns", "UseDNS", "no", "no", "SSH looks up the client's host name at login", "sshd asks DNS " +
+			"for the client's host name during login. If DNS is slow or down, logins stall.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return v != "no" }},
+		{"ssh.allowagentforwarding", "AllowAgentForwarding", "no", "yes", "SSH users can forward " +
+			"their SSH agent", "While " +
+			"a user is connected with agent forwarding, root on this server can use their SSH keys " +
+			"to log in to other machines.", model.SeverityMedium, model.RemediationReview, func(v string) bool { return v != "no" }},
 	}
 	for _, r := range rules {
 		value := effective(cfg, r.key, r.def)
@@ -484,10 +534,14 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 	// pre-8.7 alias, and sshd applies first-seen precedence across both names.
 	kbdKey, kbd := effectiveAlias(cfg, "KbdInteractiveAuthentication", "ChallengeResponseAuthentication", "yes")
 	if kbd == "yes" && effective(cfg, "PasswordAuthentication", "yes") == "no" {
-		out = append(out, model.NewFinding("ssh.kbdinteractive", "SSH still accepts interactive password prompts",
+		out = append(out, model.NewFinding("ssh.kbdinteractive", "SSH still accepts passwords at an "+
+			"interactive prompt",
 			model.SeverityMedium, model.SourceSSH, model.RemediationReview,
-			model.WithDescription("PasswordAuthentication is off, but keyboard-interactive authentication is still on, and on most systems it asks PAM for the very same password. The brute-force protection you configured is not in force."),
-			model.WithHowToFix("Set `KbdInteractiveAuthentication no`. Careful: PAM-based one-time codes (2FA prompts) also use this mechanism, so keep it if your logins go through one."),
+			model.WithDescription("PasswordAuthentication is off, but keyboard-interactive "+
+				"authentication is on. On most systems it asks for the same password, so bots can "+
+				"still try to guess it."),
+			model.WithHowToFix("Set `KbdInteractiveAuthentication no`. One-time codes (2FA) use the "+
+				"same method, so leave it on if your logins ask for one."),
 			model.WithEvidence("directive", kbdKey), configFor(cfg, path, kbdKey)))
 	}
 

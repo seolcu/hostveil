@@ -97,12 +97,17 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 	if !configured && len(blind) == 0 {
 		out = append(out, model.NewFinding(
 			"backup.none-configured",
-			"No backup tool or schedule detected",
+			"No backup tool found",
 			model.SeverityMedium,
 			model.SourceBackup,
 			model.RemediationManual,
-			model.WithDescription("Hostveil found no recognized backup tool (restic, kopia, borg, borgmatic, proxmox-backup-client, vzdump, duplicity, or backrest) and no standard backup configuration directory on this host. Without encrypted off-host backups, ransomware or a failed upgrade can permanently destroy your data."),
-			model.WithHowToFix("Install an encrypted backup tool such as Restic (with Backrest) or Kopia, schedule automated snapshots to off-host storage, and test a restore periodically."),
+			model.WithDescription("Hostveil found no backup tool it knows (restic, kopia, borg, "+
+				"borgmatic, proxmox-backup-client, vzdump, duplicity or backrest) and no settings "+
+				"for one. Without a backup outside this host, a failed disk, a bad upgrade or "+
+				"ransomware can destroy your data for good."),
+			model.WithHowToFix("Install a backup tool such as Restic (Backrest gives it a web "+
+				"interface) or Kopia. Schedule encrypted backups to storage outside this host, and "+
+				"test a restore from time to time."),
 		))
 	}
 
@@ -113,7 +118,7 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 	if blind = append(blind, unread...); len(blind) > 0 {
 		slices.Sort(blind)
 		cov.Missed(1, "cannot read "+check.ListPaths(slices.Compact(blind))+
-			"; a backup configured there was not audited; re-run with sudo")
+			"; a backup configured there was not checked; re-run with sudo")
 	}
 	return out, cov.Err()
 }
@@ -143,13 +148,16 @@ func (c *Checker) auditCredentialPerms() ([]model.Finding, []string) {
 		}
 		out = append(out, model.NewFinding(
 			"backup.credentials-exposed",
-			"Backup configuration or credential file is readable by other users",
+			"Backup settings are open to other accounts",
 			model.SeverityHigh,
 			model.SourceBackup,
 			model.RemediationAuto,
 			model.WithService(filepath.Base(p)),
-			model.WithDescription(fmt.Sprintf("%s has mode %04o. Backup configuration files often hold repository encryption passphrases and S3 or storage access keys, so group or world readability lets any local account steal or wipe your off-host backups.", p, perm)),
-			model.WithHowToFix("Restrict "+p+" to owner read/write only (`chmod 0600 "+p+"`)."),
+			model.WithDescription(fmt.Sprintf("%s has mode %04o, so accounts other than its owner "+
+				"can open it. Files like this often hold the passphrase and storage keys of a "+
+				"backup. With those, someone can read or delete your backups.", p, perm)),
+			model.WithHowToFix("Run `chmod 0600 "+p+"` so that only the owner can read and change "+
+				"it."),
 			model.WithEvidence("path", p),
 			model.WithEvidence("mode", fmt.Sprintf("%04o", perm)),
 			model.WithEvidence("expected", "0600"),

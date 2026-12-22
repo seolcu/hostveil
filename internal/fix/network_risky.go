@@ -62,22 +62,20 @@ func buildUFWDocker(f model.Finding) (Fix, error) {
 		return buildFirewalldDocker(published), nil
 	}
 	return Fix{
-		Label: "Make ufw govern published container ports", Kind: model.RemediationReview, IndividualOnly: true,
+		Label: "Make ufw apply to container ports", Kind: model.RemediationReview, IndividualOnly: true,
 		Actions: []Action{{
 			Label: "Add the ufw-docker rules to " + ufwAfterRules + " and reload ufw",
-			Benefit: "Published container ports stop bypassing the firewall: from outside the private ranges " +
-				"they are reachable only where a `ufw route allow` rule says so, which is what `ufw status` " +
-				"already claims.",
-			Warning: "Every port a container publishes stops being reachable from the internet the moment ufw " +
-				"reloads; " + published + " included, until you allow it with " +
-				"`ufw route allow proto tcp from any to any port <container port>`. Traffic from 10/8, " +
-				"172.16/12 and 192.168/16 is still let through. If ufw refuses the rules, Hostveil puts the " +
-				"original file back and reloads again. The edit has a checkpoint; rolling it back reloads ufw and empties " +
-				"the DOCKER-USER chain, which a reload alone leaves as it is.",
+			Benefit: "Machines outside your private networks can reach a container port only if a " +
+				"`ufw route allow` rule allows it.",
+			Warning: "Every container port, including " + published + ", is closed to the internet " +
+				"as soon as ufw reloads. To open one again, run `ufw route allow proto tcp from any " +
+				"to any port <container port>`. Traffic from 10.0.0.0/8, 172.16.0.0/12 and " +
+				"192.168.0.0/16 is still allowed. If ufw refuses the rules, Hostveil restores the " +
+				"original file. " + canRollBack + " Rolling back also empties the DOCKER-USER chain.",
 			Kind: ActionEdit, Path: ufwAfterRules,
 			Transform: func(in []byte) ([]byte, error) {
 				if strings.Contains(string(in), ufwDockerBegin) {
-					return nil, fmt.Errorf("%s already carries a ufw-docker block", ufwAfterRules)
+					return nil, fmt.Errorf("%s already has the ufw-docker rules", ufwAfterRules)
 				}
 				out := string(in)
 				if out != "" && !strings.HasSuffix(out, "\n") {
@@ -96,12 +94,18 @@ func buildUFWDocker(f model.Finding) (Fix, error) {
 
 func buildFirewalldDocker(published string) Fix {
 	return Fix{
-		Label: "Make firewalld govern published container ports", Kind: model.RemediationReview, IndividualOnly: true,
+		Label: "Make firewalld apply to container ports", Kind: model.RemediationReview, IndividualOnly: true,
 		Actions: []Action{{
-			Label:   "Filter external traffic in DOCKER-USER with firewalld direct rules and reload",
-			Benefit: "Published container ports stop bypassing firewalld: established traffic and private ranges stay allowed while unsolicited external connections to container ports are dropped.",
-			Warning: "Every port a container publishes stops being reachable from the internet after firewalld reloads; " + published + " included. Traffic from 10/8, 172.16/12 and 192.168/16 and established connections remain allowed. There is no checkpoint: undo these direct rules with `firewall-cmd --permanent --direct --remove-rules ipv4 filter DOCKER-USER` and `firewall-cmd --reload`.",
-			Kind:    ActionExec,
+			Label: "Block outside traffic to container ports with firewalld direct rules, then " +
+				"reload firewalld",
+			Benefit: "Machines outside your private networks can no longer open connections to " +
+				"container ports.",
+			Warning: "Every container port, including " + published + ", is closed to the internet " +
+				"once firewalld reloads. Connections that are already open and traffic from " +
+				"10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 are still allowed. " + noRollback + " " +
+				"To undo it, run `firewall-cmd --permanent --direct --remove-rules ipv4 filter " +
+				"DOCKER-USER` and `firewall-cmd --reload`.",
+			Kind: ActionExec,
 			Commands: [][]string{
 				{"firewall-cmd", "--permanent", "--direct", "--add-rule", "ipv4", "filter", "DOCKER-USER", "0", "-m", "conntrack", "--ctstate", "RELATED,ESTABLISHED", "-j", "RETURN"},
 				{"firewall-cmd", "--permanent", "--direct", "--add-rule", "ipv4", "filter", "DOCKER-USER", "1", "-s", "10.0.0.0/8", "-j", "RETURN"},
@@ -130,7 +134,7 @@ func buildTightenEnvFiles(f model.Finding) (Fix, error) {
 		paths = append(paths, filepath.Clean(p))
 	}
 	if len(paths) == 0 {
-		return Fix{}, fmt.Errorf("finding %s names no env_file", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not name an env_file; scan again before fixing", f.ID)
 	}
 	// SafeRoot is the project directory when every file is under it: the
 	// account that owns the project could otherwise swap a file for a symlink
@@ -144,12 +148,11 @@ func buildTightenEnvFiles(f model.Finding) (Fix, error) {
 	return Fix{
 		Label: "Make " + f.Service + "'s env_file readable only by its owner", Kind: model.RemediationReview,
 		Actions: []Action{{
-			Label: "Remove group and other access from " + strings.Join(paths, ", "),
-			Benefit: "The credentials in the env_file stop being readable by every other account on the host, " +
-				"which is the easiest way a secret leaks off a shared machine.",
-			Warning: "Another account that runs `docker compose` against this project; a deploy user, a CI " +
-				"runner; can no longer read the file and fails to start the service. Checking that the file is " +
-				"out of git and off-host backups is still yours to do. The old mode is checkpointed.",
+			Label:   "Remove access for the group and other accounts from " + strings.Join(paths, ", "),
+			Benefit: "Other accounts on this host can no longer read the passwords in the env_file.",
+			Warning: "If another account runs `docker compose` for this project, such as a deploy " +
+				"user or a CI runner, it can no longer read the file and cannot start the service. " +
+				"Check yourself that the file is not in git or in backups that leave this host. " + canRollBack,
 			Kind: ActionMode, Paths: paths, SafeRoot: safeRoot,
 			Mode: func(cur fs.FileMode) fs.FileMode { return tighten(cur, 0o700) },
 		}},
@@ -162,14 +165,14 @@ func buildTightenKubeToken(f model.Finding) (Fix, error) {
 		return Fix{}, fmt.Errorf("finding %s names no token file", f.ID)
 	}
 	return Fix{
-		Label: "Make the k3s join token readable only by root", Kind: model.RemediationReview,
+		Label: "Let only root read the k3s join token", Kind: model.RemediationReview,
 		Actions: []Action{{
 			Label: "chmod " + p + " to 0600",
-			Benefit: "No local account can read the token any more, so none of them can hand the cluster to a " +
-				"machine of their choosing from here on.",
-			Warning: "It has already been readable, so anything that copied it can still join a node. Rotate it " +
-				"after this (`k3s token rotate`), which Hostveil does not do because it changes what every " +
-				"joining node has to present. The old mode is checkpointed.",
+			Benefit: "Other accounts on this host can no longer read the token and use it to add " +
+				"a machine to the cluster.",
+			Warning: canRollBack + " Someone may already have copied the token, and a copy works " +
+				"until you replace the token with `k3s token rotate`. Hostveil does not do that, " +
+				"because every machine that joins later needs the new token.",
 			Kind: ActionMode, Paths: []string{p},
 			Mode: func(cur fs.FileMode) fs.FileMode { return tighten(cur, 0o600) },
 		}},
@@ -187,26 +190,26 @@ func buildTightenKubeconfig(f model.Finding) (Fix, error) {
 		return Fix{}, fmt.Errorf("finding %s names no kubeconfig", f.ID)
 	}
 	mask, mode := fs.FileMode(0o600), "0600"
-	durable := "k3s writes this file again at every start from its write-kubeconfig-mode setting, so this lasts " +
-		"until k3s restarts. Make it permanent by setting `write-kubeconfig-mode: \"0600\"`"
+	durable := "k3s writes this file again at every start, so the change is lost when k3s " +
+		"restarts. To make it permanent, set `write-kubeconfig-mode: \"0600\"`"
 	if setIn := f.Evidence["set-in"]; setIn != "" {
-		durable += " where the current mode is set, " + setIn + "."
+		durable += " where the mode is set now (" + setIn + ")."
 	} else {
 		durable += " in /etc/rancher/k3s/config.yaml."
 	}
 	if p == k0sAdminConf {
 		mask, mode = 0o640, "0640"
-		durable = "k0s does not rewrite it, so this lasts."
+		durable = "k0s does not write this file again, so the change lasts."
 	}
 	return Fix{
-		Label: "Stop every account reading the cluster-admin kubeconfig", Kind: model.RemediationReview,
+		Label: "Stop other accounts from reading the Kubernetes admin credentials", Kind: model.RemediationReview,
 		IndividualOnly: true,
 		Actions: []Action{{
 			Label: "chmod " + p + " to " + mode,
-			Benefit: "Local accounts and services lose the cluster-admin credentials, and with them the " +
-				"privileged pod that is root on this host.",
-			Warning: "kubectl stops working for anyone who used this file without sudo; give them a " +
-				"kubeconfig of their own. " + durable + " The old mode is checkpointed.",
+			Benefit: "Other accounts on this host can no longer use this file to control the " +
+				"cluster or become root.",
+			Warning: "Anyone who runs kubectl without sudo loses access until you give them a " +
+				"kubeconfig of their own. " + durable + " " + canRollBack,
 			Kind: ActionMode, Paths: []string{p},
 			Mode: func(cur fs.FileMode) fs.FileMode { return tighten(cur, mask) },
 		}},

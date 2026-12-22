@@ -164,7 +164,7 @@ func TestBothFirewallGapsAreReported(t *testing.T) {
 	if !errors.As(err, &partial) {
 		t.Fatalf("want a PartialError, got %v", err)
 	}
-	if !strings.Contains(partial.Reason, "default inbound policy") {
+	if !strings.Contains(partial.Reason, "default policy for incoming traffic") {
 		t.Errorf("the first gap is missing: %q", partial.Reason)
 	}
 	if !strings.Contains(partial.Reason, "DOCKER-USER") {

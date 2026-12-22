@@ -53,7 +53,8 @@ func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string
 	if ok, _ := platform.DockerReachable(ctx, env.Runner); ok {
 		return true, ""
 	}
-	return false, "no reverse proxy found; no " + c.root() + " or /etc/caddy, and no reachable Docker daemon to look for one in"
+	return false, "no reverse proxy found (no " + c.root() + " or /etc/caddy, and Docker cannot be " +
+		"reached)"
 }
 
 func isDir(p string) bool {
@@ -82,8 +83,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		nginxListing = listing
 		cov.Covered(1)
 		if len(unread) > 0 {
-			cov.Missed(0, "could not read "+strings.Join(unread, ", ")+
-				"; directives there were not audited; re-run with sudo")
+			cov.Missed(0, "cannot read "+strings.Join(unread, ", ")+
+				"; directives there were not checked; re-run with sudo")
 		}
 		findings = append(findings, c.auditScanProtection(ctx, env.Runner, &cov)...)
 	}
@@ -104,7 +105,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		projects, unparsed, err := c.discover(ctx, env.Runner)
 		switch {
 		case err != nil:
-			cov.Missed(0, "cannot enumerate Compose projects; a containerised proxy was not audited")
+			cov.Missed(0, "cannot enumerate Compose projects; a proxy in a container was not checked")
 		default:
 			cov.Covered(1)
 			fs, listing, gaps := auditCompose(projects)
@@ -114,15 +115,15 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 				cov.Missed(0, g)
 			}
 			if len(unparsed) > 0 {
-				cov.Missed(0, "could not read "+strings.Join(unparsed, ", ")+
-					"; a proxy defined there was not audited")
+				cov.Missed(0, "cannot read "+strings.Join(unparsed, ", ")+
+					"; a proxy defined there was not checked")
 			}
 		}
 	} else if why != "" {
 		// A host without Docker has no containerised proxy, which is a complete
 		// answer.
 		if !strings.Contains(why, "not installed") {
-			cov.Missed(0, why+": a containerised proxy was not audited")
+			cov.Missed(0, why+"; a proxy in a container was not checked")
 		}
 	}
 
@@ -204,14 +205,13 @@ func traefikFinding(p compose.Project, name string, svc compose.Service, where s
 	opts := []model.FindingOption{
 		model.WithService(name),
 		model.WithDescription(
-			"Traefik's API and dashboard are running in insecure mode, which means no authentication at all. " +
-				"That dashboard is not a status page: it lists every router, service and backend address this proxy knows about, " +
-				"so anyone who reaches it learns the internal address of everything behind the proxy and which hostnames route where. " +
-				"It is served on port 8080 by default, and the setting is in nearly every Traefik tutorial because it is what makes the dashboard work with no further effort."),
+			"Traefik's dashboard and API run in insecure mode, which has no login. Anyone who can " +
+				"reach them, by default on port 8080, sees every host name this proxy serves and the " +
+				"internal address behind it."),
 		model.WithHowToFix(
-			"Remove the insecure API setting (" + where + "). If you want the dashboard, expose it through a router with authentication instead: " +
-				"keep `--api=true` without `--api.insecure`, add a router for `api@internal` on a hostname you control, and put a basicauth or forward-auth middleware in front of it. " +
-				"Recreate the container afterwards: Traefik reads these at start."),
+			"Remove the insecure API setting (" + where + ") and recreate the container. To keep the " +
+				"dashboard, use `--api=true`, add a router for `api@internal` and protect it with a " +
+				"login, for example with the basicauth middleware."),
 		model.WithEvidence("set-in", where),
 		model.WithEvidence("image", svc.Image),
 	}
@@ -227,11 +227,12 @@ func traefikFinding(p compose.Project, name string, svc compose.Service, where s
 	kind := model.RemediationReview
 	if !strings.HasPrefix(where, "command: ") || p.File == "" {
 		kind = model.RemediationManual
-		opts = append(opts, model.WithWhyNoFix("Hostveil removes the flag from a Compose `command:` list; this one is set "+
-			"through the environment or outside a Compose file it can edit."))
+		opts = append(opts, model.WithWhyNoFix("Hostveil can remove this only from the `command:` "+
+			"list of a Compose file. Here it is set in an environment variable, or Hostveil has no "+
+			"Compose file to edit."))
 	}
 	return model.NewFinding("proxy.traefik-api-insecure",
-		"The reverse proxy's dashboard is served with no authentication",
+		"Traefik's dashboard is open without a login",
 		model.SeverityHigh, model.SourceProxy, kind, opts...)
 }
 
@@ -334,15 +335,16 @@ func weakTLSFinding(weak map[string][]string) model.Finding {
 	}
 	kind, why := singleFileFix(files, "ssl_protocols")
 	return model.NewFinding("proxy.tls-deprecated-protocols",
-		"The proxy still offers TLS versions nothing should accept",
+		"The proxy accepts outdated TLS versions",
 		model.SeverityMedium, model.SourceProxy, kind, model.WithWhyNoFix(why),
 		model.WithDescription(
-			"An `ssl_protocols` line here enables "+strings.Join(protos, ", ")+". "+
-				"RFC 8996 deprecated TLS 1.0 and 1.1 in 2021 and every current browser refuses them, so offering them serves no client that could not already connect: "+
-				"it only widens what an attacker in the middle can negotiate the connection down to."),
+			"An `ssl_protocols` line enables "+strings.Join(protos, ", ")+". These versions have "+
+				"known weaknesses, and an attacker between a visitor and this server may be able to "+
+				"make a connection use one. Current browsers do not need them."),
 		model.WithHowToFix(
-			"Set `ssl_protocols TLSv1.2 TLSv1.3;` in "+strings.Join(files, ", ")+", then `nginx -t` to check the file parses and `systemctl reload nginx` to apply it. "+
-				"Run a reload: nginx keeps serving from the configuration it already loaded, so a broken file looks like nothing at all until the next restart."),
+			"Set `ssl_protocols TLSv1.2 TLSv1.3;` in "+strings.Join(files, ", ")+". Check the "+
+				"file with `nginx -t` and run `systemctl reload nginx`. nginx keeps using the old "+
+				"settings until it reloads."),
 		model.WithEvidence("protocols", strings.Join(protos, ", ")),
 		model.WithEvidence("config", strings.Join(files, ", ")),
 	)
@@ -352,27 +354,32 @@ func directoryListingFinding(nginx, caddy []string) model.Finding {
 	var what, fix []string
 	if len(nginx) > 0 {
 		what = append(what, "`autoindex on` makes nginx")
-		fix = append(fix, "Remove `autoindex on;` (or set it to `off`) in "+strings.Join(nginx, ", ")+", then `nginx -t` and `systemctl reload nginx`.")
+		fix = append(fix, "Set `autoindex off;` in "+strings.Join(nginx, ", ")+", check it with "+
+			"`nginx -t` and run `systemctl reload nginx`.")
 	}
 	if len(caddy) > 0 {
 		what = append(what, "`file_server browse` makes Caddy")
-		fix = append(fix, "Remove `browse` from `file_server` in "+strings.Join(caddy, ", ")+", then `caddy validate` and `systemctl reload caddy` (or recreate the container).")
+		fix = append(fix, "Remove `browse` from `file_server` in "+strings.Join(caddy, ", ")+", "+
+			"check it with `caddy validate` and run `systemctl reload caddy`, or recreate the "+
+			"container.")
 	}
 	files := append(append([]string{}, nginx...), caddy...)
 	kind, why := singleFileFix(nginx, "autoindex")
 	if len(caddy) > 0 {
-		kind, why = model.RemediationManual, "Hostveil edits nginx's autoindex but not Caddy's file_server, which may be served from inside a container it cannot reload."
+		kind, why = model.RemediationManual, "Hostveil can turn listings off for nginx, but not "+
+			"for Caddy."
 	}
 	return model.NewFinding("proxy.directory-listing",
-		"The proxy lists the contents of directories it serves",
+		"The proxy shows the contents of its directories",
 		model.SeverityMedium, model.SourceProxy, kind, model.WithWhyNoFix(why),
 		model.WithDescription(
-			strings.Join(what, ", and ")+" generate a browsable listing for any directory with no index file. "+
-				"Everything in the directory is then enumerable by anyone who can reach it: backups left beside the site, a stray .env, a database dump, the file somebody meant to delete. "+
-				"It discloses everything that exists in the directory, which is worth more to an attacker than the single file anybody had in mind."),
+			strings.Join(what, ", and ")+" list the files in every directory without an index "+
+				"file. Anyone who can reach the site can then find files you did not mean to "+
+				"publish, such as a backup, a database dump or a .env file."),
 		model.WithHowToFix(
 			strings.Join(fix, " ")+
-				" If a directory really is meant to be browsable, keep listing on for that path alone."),
+				" If a directory is meant to be browsable, keep the listing on for that path "+
+				"only."),
 		model.WithEvidence("config", strings.Join(files, ", ")),
 	)
 }
@@ -453,5 +460,5 @@ func singleFileFix(files []string, directive string) (model.RemediationKind, str
 		return model.RemediationReview, ""
 	}
 	return model.RemediationManual, "`" + directive + "` is set in " + strconv.Itoa(len(files)) +
-		" files, and a fix edits one file at a time; changing one would leave the others in force."
+		" files, and Hostveil changes only one file per fix."
 }

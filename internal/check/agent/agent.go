@@ -56,7 +56,7 @@ func (c *Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 	if len(unreadable) > 0 {
 		sort.Strings(unreadable)
 		return false, "cannot read home directories (" + strings.Join(unreadable, ", ") +
-			"); re-run with sudo to scan them for agent runtimes"
+			"); re-run with sudo"
 	}
 	names := make([]string, 0, len(c.Runtimes))
 	for _, rt := range c.Runtimes {
@@ -156,7 +156,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		sort.Strings(reasons)
 		reason := strings.Join(slices.Compact(reasons), "; ")
 		if needSudo {
-			reason += "; re-run with sudo for full coverage"
+			reason += "; re-run with sudo"
 		}
 		return findings, &check.PartialError{
 			Reason:  reason,
@@ -215,13 +215,23 @@ func modeFindings(s scan) (out []model.Finding, reasons []string, needSudo bool)
 		}
 
 		id, title, desc := "agent.config-perms",
-			s.in.rt.Display+" configuration is readable beyond its owner",
-			"This file configures an agent that can run commands and hold credentials. Any account able to read it learns how the agent is set up; any account able to write it can retarget the agent."
+			s.in.rt.Display+" settings are open to other accounts",
+			"Other accounts on this host can open this path, which holds the agent's settings or "+
+				"data. An account that can read it may see private data, and one that can write to "+
+				"it can change what the agent does."
 		sev := model.SeverityMedium
 		if rule.Secret {
 			id, sev = "agent.secret-exposed", model.SeverityHigh
-			title = s.in.rt.Display + " credentials are readable beyond their owner"
-			desc = "This path holds the API keys the agent authenticates with. Every account on this host can read it, so any of them (or anything running as them) can take those keys and spend, read, or act with them elsewhere."
+			title = s.in.rt.Display + " credentials are open to other accounts"
+			desc = "This path holds the keys the agent uses to log in to other services. Accounts " +
+				"other than the owner can open it, so they could take the keys and use them " +
+				"elsewhere."
+		}
+
+		howToFix := fmt.Sprintf("Run `chmod %#o %s`. If a service account needs this path, give that "+
+			"account its own copy.", rule.Max, path)
+		if rule.Secret {
+			howToFix += " Someone may already have copied the keys, so replace them as well."
 		}
 
 		opts := []model.FindingOption{
@@ -229,7 +239,7 @@ func modeFindings(s scan) (out []model.Finding, reasons []string, needSudo bool)
 			// distinct Keys.
 			model.WithService(s.in.subject() + ":" + rule.Rel),
 			model.WithDescription(desc),
-			model.WithHowToFix(fmt.Sprintf("Tighten it to %#o, e.g. `chmod %#o %s`. Upstream ships this path at %#o; if a service account reads it via group permissions, give that account its own copy instead of widening this one.", rule.Max, rule.Max, path, rule.Max)),
+			model.WithHowToFix(howToFix),
 			model.WithEvidence("files", fmt.Sprintf("%s (%#o)", path, perm)),
 			// The mode fix reads "paths": a path may contain the ", " or " ("
 			// that "files" uses.
@@ -325,12 +335,18 @@ func gatewayFindings(s scan, listeners []platform.Listener) []model.Finding {
 			model.WithEvidence("root", s.in.user.Home),
 			model.WithEvidence("set", assignment(gw.BindKey, gw.LoopbackOnly[0])))
 	} else {
-		rebind = append(rebind, model.WithWhyNoFix("Hostveil can rebind a gateway only in a config file that sets the bind itself; this one's address comes from a default, an environment variable or the process's own flags."))
+		rebind = append(rebind, model.WithWhyNoFix("Hostveil changes this address only in an "+
+			"OpenClaw config file that sets it. This gateway belongs to another agent, or its "+
+			"address comes from a default, an environment variable or a command-line option."))
 	}
 	opts := []model.FindingOption{
 		model.WithService(s.in.subject()),
-		model.WithDescription("The " + s.in.rt.Display + " gateway is bound to an address reachable from the network. The gateway drives an agent that can read files and run commands, so anyone who can reach this port (and get past whatever authentication is configured) is operating the agent on this host."),
-		model.WithHowToFix("Bind the gateway to loopback and reach it over an SSH tunnel or a tailnet instead of exposing the port. If it must be remote, put it behind an authenticated reverse proxy and a firewall rule that allows only the addresses you use."),
+		model.WithDescription("The " + s.in.rt.Display + " gateway accepts connections from the " +
+			"network. It controls an agent that can read files and run commands, so anyone who " +
+			"reaches this port and gets past its login, if it has one, can do the same on this host."),
+		model.WithHowToFix("Make the gateway listen on 127.0.0.1 only, and connect to it through " +
+			"an SSH tunnel or Tailscale Serve. If it has to be open to the network, put it behind a " +
+			"reverse proxy with a login and allow only your own addresses in the firewall."),
 		model.WithEvidence("port", strconv.Itoa(port)),
 		model.WithEvidence("basis", basis),
 	}
@@ -363,12 +379,15 @@ func gatewayFindings(s scan, listeners []platform.Listener) []model.Finding {
 				shown = "(unset)"
 			}
 			out = append(out, model.NewFinding("agent.auth-disabled",
-				s.in.rt.Display+" gateway accepts requests with no authentication",
+				s.in.rt.Display+" gateway accepts requests without a login",
 				model.SeverityHigh, model.SourceAgent, gatewayKind,
 				append(rebind,
 					model.WithService(s.in.subject()),
-					model.WithDescription("The gateway is reachable from the network and requires no credential to talk to. Anyone who can reach the port can drive the agent: read the files it can read, run the commands it can run, and use the API keys it holds."),
-					model.WithHowToFix("Set the gateway's authentication mode to a token or password with a long random value, and bind the gateway to loopback as well; binding to loopback is the first line and authentication the second."),
+					model.WithDescription("Anyone who can reach this port can control the agent. "+
+						"They can read the files it can read, run the commands it can run and use "+
+						"its API keys."),
+					model.WithHowToFix("Turn on the gateway's authentication with a long random "+
+						"token or password. Also make the gateway listen on 127.0.0.1 only."),
 					model.WithEvidence("setting", gw.AuthKey),
 					model.WithEvidence("value", shown),
 					model.WithEvidence("port", strconv.Itoa(port)),
@@ -405,8 +424,13 @@ func listenerOnlyFindings(s scan, listeners []platform.Listener) []model.Finding
 		s.in.rt.Display+" gateway is reachable from the network",
 		model.SeverityHigh, model.SourceAgent, model.RemediationManual,
 		model.WithService(s.in.subject()),
-		model.WithDescription("The "+s.in.rt.Display+" web interface is listening on an address reachable from the network. It drives an agent that can read files and run commands, so anyone who can reach this port (and get past whatever authentication it was started with) is operating the agent on this host."),
-		model.WithHowToFix("Restart it bound to loopback (the default, `--host 127.0.0.1`) and reach it over an SSH tunnel or a tailnet instead. If it must be remote, put it behind an authenticated reverse proxy and a firewall rule that allows only the addresses you use."),
+		model.WithDescription("The "+s.in.rt.Display+" web interface accepts connections from the "+
+			"network. It controls an agent that can read files and run commands, so anyone who "+
+			"reaches this port and gets past its login, if it has one, can do the same on this host."),
+		model.WithHowToFix("Restart it with `--host 127.0.0.1`, which is the default, and connect "+
+			"to it through an SSH tunnel or Tailscale Serve. If it has to be open to the network, "+
+			"put it behind a reverse proxy with a login and allow only your own addresses in the "+
+			"firewall."),
 		model.WithEvidence("port", strings.Join(ports, model.EvidenceSeparator)),
 		model.WithEvidence("basis", "listener"),
 		model.WithEvidence("address", strings.Join(addrs, model.EvidenceSeparator)),

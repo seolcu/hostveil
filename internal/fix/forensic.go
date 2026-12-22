@@ -26,8 +26,8 @@ var journaldRestart = [][]string{{"systemctl", "restart", "systemd-journald"}}
 func journaldDropInFix(f model.Finding, key, value, label, benefit, warning string) (Fix, error) {
 	p := f.Metadata["journald_dropin"]
 	if p == "" {
-		return Fix{}, fmt.Errorf("no drop-in name under /etc/systemd/journald.conf.d/ would sort after the ones "+
-			"journald already loads, so a file written for %s would be overridden", f.ID)
+		return Fix{}, fmt.Errorf("journald already reads files under "+
+			"/etc/systemd/journald.conf.d/ that would override one written for %s", f.ID)
 	}
 	return Fix{
 		FindingID: f.ID,
@@ -36,7 +36,7 @@ func journaldDropInFix(f model.Finding, key, value, label, benefit, warning stri
 		Actions: []Action{{
 			Label:           "Set " + key + "=" + value + " in " + p + " and restart journald",
 			Benefit:         benefit,
-			Warning:         warning + " The drop-in is a new file with a checkpoint; rolling it back deletes it and restarts journald.",
+			Warning:         warning + " " + canRollBack,
 			Kind:            ActionEdit,
 			Path:            p,
 			CreateIfMissing: true,
@@ -48,18 +48,17 @@ func journaldDropInFix(f model.Finding, key, value, label, benefit, warning stri
 
 func buildJournaldPersistent(f model.Finding) (Fix, error) {
 	return journaldDropInFix(f, "Storage", "persistent",
-		"Keep the system journal across reboots",
-		"Logins, service starts and errors survive a reboot, so the record of what happened before one is still "+
-			"there when someone looks.",
-		"The journal now uses disk under /var/log/journal, capped by journald at 10% of the filesystem (4GB at most) "+
-			"unless SystemMaxUse says otherwise.")
+		"Keep the system log across reboots",
+		"You can still look up logins, service starts and errors from before a reboot.",
+		"The log now uses disk space under /var/log/journal, by default at most 10% of that "+
+			"filesystem and never more than 4 GB. SystemMaxUse changes this limit.")
 }
 
 func buildJournaldRetention(f model.Finding) (Fix, error) {
 	return journaldDropInFix(f, "MaxRetentionSec", "90day",
-		"Keep journal entries for 90 days",
-		"Entries from the last three months stay available, which covers the weeks most intrusions go unnoticed.",
-		"The journal keeps more history and uses more disk, still within its SystemMaxUse cap.")
+		"Keep system log entries for 90 days",
+		"You can look back up to 90 days, which helps when a break-in is noticed late.",
+		"The log uses more disk space but stays within its size limit (SystemMaxUse).")
 }
 
 // setINIKey sets key=value in [section] of a systemd-style INI file,
@@ -123,14 +122,14 @@ var identityAuditRules = []string{
 func buildIdentityAudit(f model.Finding) (Fix, error) {
 	return Fix{
 		FindingID: f.ID,
-		Label:     "Audit changes to accounts, sudoers, and sshd_config",
+		Label:     "Record changes to account, sudo and SSH settings",
 		Kind:      model.RemediationReview,
 		Actions: []Action{{
-			Label: "Write identity watch rules to " + identityAuditRulesPath + " and load them",
-			Benefit: "Writes to /etc/passwd, /etc/shadow, /etc/sudoers, and /etc/ssh/sshd_config are recorded by the " +
-				"kernel with the user and process that made them.",
-			Warning: "These four files change rarely, so audit log volume stays small. Review records with `ausearch -k " +
-				identityAuditKey + " -i`. The rule file is a checkpoint; rolling it back removes the rules and reloads.",
+			Label: "Write audit rules to " + identityAuditRulesPath + " and load them",
+			Benefit: "The audit log shows which user and which program changed /etc/passwd, " +
+				"/etc/shadow, /etc/sudoers or /etc/ssh/sshd_config.",
+			Warning: "These files rarely change, so the audit log grows very little. To see the " +
+				"records, run `ausearch -k " + identityAuditKey + " -i`. " + canRollBack,
 			Kind:            ActionEdit,
 			Path:            identityAuditRulesPath,
 			CreateIfMissing: true,
@@ -178,12 +177,14 @@ func buildServiceExecAudit(f model.Finding) (Fix, error) {
 		Label:     "Record programs started by " + f.Service,
 		Kind:      model.RemediationReview,
 		Actions: []Action{{
-			Label: "Write an execve rule for uid " + uid + " to " + auditRulesPath + " and load it",
-			Benefit: "Every program the web server's account starts is recorded with its time and arguments, so a " +
-				"webshell's first command is on record.",
-			Warning: "A web application that legitimately starts programs; an image converter, a PDF renderer, a " +
-				"git-backed wiki; writes an audit record each time it does; watch `ausearch -k " + auditKey +
-				"` for a day after applying. The rule file is a checkpoint; rolling it back removes the rule and reloads.",
+			Label: "Write an audit rule for uid " + uid + " to " + auditRulesPath + " and load it",
+			Benefit: "Every program the web server's account starts is recorded with its time and " +
+				"arguments. If an attacker breaks in through a web application, that includes the " +
+				"commands they run.",
+			Warning: "A web application that starts programs itself, such as an image converter, " +
+				"a PDF generator or a wiki that uses git, adds a record each time. After you apply " +
+				"this, run `ausearch -k " + auditKey + "` for a day to see how many there are. " +
+				canRollBack,
 			Kind:            ActionEdit,
 			Path:            auditRulesPath,
 			CreateIfMissing: true,
@@ -309,10 +310,12 @@ func buildLogrotateLonger(f model.Finding) (Fix, error) {
 		Label:     "Keep the logs in " + p + " for 90 days",
 		Kind:      model.RemediationReview,
 		Actions: []Action{{
-			Label:   "Raise the rotate count in " + p + " to cover 90 days",
-			Benefit: "Authentication and web access logs reach back three months, which covers the weeks most intrusions go unnoticed.",
-			Warning: "Rotated logs are compressed, but a busy web server's three months can still be gigabytes. The file " +
-				"belongs to a package, so its next upgrade asks whether to keep your version. The edit is a checkpoint and rolls back.",
+			Label: "Raise the rotate count in " + p + " to cover 90 days",
+			Benefit: "The logs this file manages go back 90 days, which helps when a break-in is " +
+				"noticed late.",
+			Warning: "Three months of logs from a busy web server can take several gigabytes. " +
+				"This file comes from a package, so a later upgrade may ask whether to keep your " +
+				"version. " + canRollBack,
 			Kind:      ActionEdit,
 			Path:      p,
 			Transform: raiseLogrotate(per, defRot),

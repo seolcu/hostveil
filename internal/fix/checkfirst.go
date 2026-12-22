@@ -12,9 +12,14 @@ var checkFirst = map[string]string{ //nolint:gosec // G101: finding IDs mapped t
 	"ssh.permittunnel":       "Leave this alone if you run a VPN over SSH.",
 	"ssh.gatewayports":       "Leave this alone if other machines connect through an `ssh -R` tunnel to this host.",
 
-	"firewall.inactive":      "Write down every service you open from another machine (a web interface, a game server, a media server). After this only SSH is reachable until you allow the others again.",
-	"firewall.default-allow": "Write down every service you open from another machine (a web interface, a game server, a media server). After this only SSH is reachable until you allow the others again.",
-	"firewall.docker-bypass": "Write down the container ports you open to the internet. You will allow each of them again in ufw after this.",
+	"firewall.inactive": "Write down every service you open from another machine (a web " +
+		"interface, a game server, a media server). After this, they are closed until you allow them " +
+		"again. SSH and ports that Docker publishes stay open.",
+	"firewall.default-allow": "Write down every service you open from another machine (a web " +
+		"interface, a game server, a media server). After this, they are closed unless a firewall " +
+		"rule allows them. SSH and ports that Docker publishes stay open.",
+	"firewall.docker-bypass": "Write down the container ports you open to the internet. After this, " +
+		"you have to allow each of them again in the firewall.",
 
 	"accounts.emptypassword":      "Make sure you can log in as another account that has sudo before you lock this one.",
 	"accounts.uid0":               "Find out who created this account and what uses it, and make sure you can still become root with sudo.",
@@ -24,12 +29,13 @@ var checkFirst = map[string]string{ //nolint:gosec // G101: finding IDs mapped t
 	"updates.pending-security": "Pick a quiet time: services on this host, sshd and Docker included, may restart during the upgrade.",
 	"updates.disabled":         "Make sure the services on this host start again on their own after a restart, because updates will now restart them.",
 
-	"cve.outdated-image": "Run `docker compose images` and note the current image ID, so you can go back to it if the new one misbehaves.",
-	"compose.ds016":      "Check whether this container manages Docker (Portainer, Traefik, Watchtower). If it does, leave the socket mount.",
-	"compose.dr001":      "Note which ports this service listens on. You will publish them in the Compose file after this.",
-	"compose.ds009":      "Check the image's documentation for the user it can run as.",
-	"compose.ds022":      "Find out where this service writes files (cache, logs, uploads). Those paths need a volume before this works.",
-	"compose.ds001":      "Check whether the service needs host hardware or kernel access (a VPN client, a hardware monitor). If it does, leave this alone.",
+	"cve.outdated-image": "Run `docker compose images` and note the current image ID, so you can go " +
+		"back to it if the new one causes problems.",
+	"compose.ds016": "Check whether this container manages Docker (Portainer, Traefik, Watchtower). If it does, leave the socket mount.",
+	"compose.dr001": "Note which ports this service listens on. You will publish them in the Compose file after this.",
+	"compose.ds009": "Check the image's documentation for the user it can run as.",
+	"compose.ds022": "Find out where this service writes files (cache, logs, uploads). Those paths need a volume before this works.",
+	"compose.ds001": "Check whether the service needs host hardware or kernel access (a VPN client, a hardware monitor). If it does, leave this alone.",
 
 	"dockerd.api-unauthenticated": "List the tools that reach Docker over the network (Portainer on another machine, a Docker context on your laptop). They stop working.",
 	"dockerd.api-tls-unverified":  "Make sure you have a CA certificate and client certificates ready before you apply this.",
@@ -46,7 +52,7 @@ var checkFirst = map[string]string{ //nolint:gosec // G101: finding IDs mapped t
 	"proxy.admin-api-exposed":    "Check whether anything on another machine manages Caddy through its admin API.",
 	"proxy.traefik-api-insecure": "Leave this alone if you use the Traefik dashboard and have not yet put it behind a login.",
 
-	"kube.secrets-unencrypted": "Back up /var/lib/rancher/k3s first. This change cannot be rolled back.",
+	"kube.secrets-unencrypted": "Back up /var/lib/rancher/k3s first. " + noRollback,
 	"kube.kubeconfig-readable": "List the accounts that run kubectl without sudo. Each needs a kubeconfig of its own after this.",
 	"kube.anonymous-auth":      "Check whether a monitoring tool reaches the API server or kubelet without credentials.",
 

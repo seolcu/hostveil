@@ -470,7 +470,15 @@ func TestDangerFindingKindFollowsTheSafeValues(t *testing.T) {
 			id:   "agent.exec-unrestricted",
 			want: model.RemediationReview,
 			set:  `tools.exec.security="deny"`,
-			alt:  `tools.exec.security="ask"`,
+			alt:  `tools.exec.security="allowlist"`,
+		},
+		{
+			name: "the mode key that replaces security and ask",
+			cfg:  `{"tools":{"exec":{"mode":"full"}}}`,
+			id:   "agent.exec-unrestricted",
+			want: model.RemediationReview,
+			set:  `tools.exec.mode="deny"`,
+			alt:  `tools.exec.mode="ask"`,
 		},
 		{
 			name: "the sandbox offers OpenClaw's two documented modes",

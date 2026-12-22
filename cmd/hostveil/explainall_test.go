@@ -14,7 +14,7 @@ func TestExplainWithNoIDPrintsThePlainListingWithNoAI(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\n%s", code, out)
 	}
-	if !strings.Contains(out, "Datastore") && !strings.Contains(out, "ds018") {
+	if !strings.Contains(out, "Database is open") && !strings.Contains(out, "ds018") {
 		t.Errorf("the exposed-redis finding is missing from the listing:\n%s", out)
 	}
 	if strings.Contains(out, "AI verdict") {

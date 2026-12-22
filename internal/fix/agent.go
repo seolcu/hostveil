@@ -28,16 +28,16 @@ func registerAgent(r *Registry) {
 		r.Register(id, buildAgentConfigKey)
 	}
 	r.Register("agent.sandbox-off", riskyAgentKey(
-		"Sandboxed tools run in a container, so OpenClaw needs Docker on this host and pulls a sandbox image the "+
-			"first time; tools that relied on reaching the host's own files, network or devices stop being able "+
-			"to. \"all\" also moves your own direct chat into the sandbox.",
+		"OpenClaw needs Docker on this host for the sandbox and downloads its image the first "+
+			"time. Tools that use the host's files, network or devices stop working. With \"all\", "+
+			"this includes your own direct chat with the agent.",
 		""))
-	gateway := "Once the gateway restarts it listens on loopback only, so every client that reached it over the " +
-		"network (your laptop, a phone app, another machine's integration) loses it until you reach it over " +
-		"an SSH tunnel or a tailnet."
+	gateway := "After the gateway restarts, other devices such as your laptop or phone can no " +
+		"longer connect to it directly. Use an SSH tunnel or Tailscale Serve instead."
 	r.Register("agent.gateway-exposed", riskyAgentKey(gateway, "a restart of the OpenClaw gateway"))
-	r.Register("agent.auth-disabled", riskyAgentKey(gateway+" Without network exposure, no authentication is the "+
-		"single-user default OpenClaw treats as legitimate, which is what clears this finding.",
+	r.Register("agent.auth-disabled", riskyAgentKey(gateway+" The gateway still has no login. "+
+		"OpenClaw treats that as normal when only this host can connect, so Hostveil stops reporting "+
+		"it.",
 		"a restart of the OpenClaw gateway"))
 }
 
@@ -51,7 +51,7 @@ func riskyAgentKey(warning, takesEffectOn string) Builder {
 			return Fix{}, err
 		}
 		for i := range fx.Actions {
-			fx.Actions[i].Warning = warning + " The edit has a checkpoint and rolls back exactly."
+			fx.Actions[i].Warning = warning + " " + canRollBack
 			fx.Actions[i].TakesEffectOn = takesEffectOn
 		}
 		fx.Kind = model.RemediationReview
@@ -63,32 +63,28 @@ func riskyAgentKey(warning, takesEffectOn string) Builder {
 // agentBenefit and agentAltBenefit say what each config-key fix gets the
 // operator, for the first and second alternative.
 var agentBenefit = map[string]string{
-	"agent.exec-unrestricted": "Stops the agent executing shell commands at all without an explicit " +
-		"human decision each time; closes the most direct path from \"the agent was tricked by its " +
-		"input\" to \"a shell command ran on this host.\"",
-	"agent.elevated-enabled": "Stops the agent running with elevated or administrative privileges by " +
-		"default, so a prompt-injected or misused tool call can't act with more authority than the " +
-		"task ever needed.",
-	"agent.control-ui-insecure": "Closes the agent's control UI to unauthenticated access, so reaching " +
-		"it requires being someone the operator let in.",
-	"agent.ssrf-private-network": "Stops the agent's own tool calls reaching internal or private " +
-		"network addresses on the operator's behalf; closes the classic SSRF pivot from \"the agent " +
-		"fetched a URL\" to \"the agent probed the internal network.\"",
-	"agent.sandbox-off": "Every session except your own direct chat runs its tools in a container, " +
-		"so a prompt injected through a group, a channel or a message from a stranger reaches a sandbox instead " +
-		"of your real filesystem.",
+	"agent.exec-unrestricted": "The agent can no longer run a shell command without your " +
+		"approval. If this sets a value to `deny`, it cannot run any.",
+	"agent.elevated-enabled": "The agent can no longer leave its sandbox to run commands directly " +
+		"on this host.",
+	"agent.control-ui-insecure": "The control UI checks again who is connecting.",
+	"agent.ssrf-private-network": "The agent's browser can no longer open addresses inside your " +
+		"private network.",
+	"agent.sandbox-off": "Tools run in a container for every session except your own direct chat. " +
+		"If a message from a group or a stranger tricks the agent, its tools act inside the " +
+		"container and not on the host.",
 	"agent.gateway-exposed": loopbackGatewayBenefit,
 	"agent.auth-disabled":   loopbackGatewayBenefit,
 }
 
-const loopbackGatewayBenefit = "Nothing on the network can drive the agent any more; only processes " +
-	"on this host, and you through a tunnel, can reach it."
+const loopbackGatewayBenefit = "Only programs on this host can connect to the gateway. You can " +
+	"still use it from elsewhere through an SSH tunnel."
 
 var agentAltBenefit = map[string]string{
-	"agent.exec-unrestricted": "Keeps the agent able to run commands, but only after a human is asked " +
-		"first; still stops an unattended compromise from acting through it.",
-	"agent.sandbox-off": "Every session, your own included, runs its tools in a container: the " +
-		"strongest setting, at the cost of your direct chat losing the host too.",
+	"agent.exec-unrestricted": "The agent can run only commands that are on OpenClaw's allowlist or " +
+		"that you approve.",
+	"agent.sandbox-off": "Tools run in a container for every session, including your own direct " +
+		"chat.",
 }
 
 // buildAgentConfigKey rewrites the config keys the checker named. Evidence

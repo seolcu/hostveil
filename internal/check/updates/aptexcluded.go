@@ -53,10 +53,12 @@ func excludedOrigins(ctx context.Context, r platform.CommandRunner, upgradable, 
 		return nil, nil
 	}
 	if codename == "" {
-		return nil, fmt.Errorf("cannot tell which repositories unattended-upgrades installs from: no VERSION_CODENAME in os-release to substitute for ${distro_codename}")
+		return nil, fmt.Errorf("cannot tell which repositories automatic updates install from, " +
+			"because os-release has no VERSION_CODENAME")
 	}
 	if !platform.Has(r, "apt-config") || !platform.Has(r, "apt-cache") {
-		return nil, fmt.Errorf("cannot tell which repositories unattended-upgrades installs from: apt-config or apt-cache is missing")
+		return nil, fmt.Errorf("cannot tell which repositories automatic updates install from, " +
+			"because apt-config or apt-cache is missing")
 	}
 	dump, err := r.Run(ctx, "apt-config", "dump", originsPatternKey, allowedOriginsKey)
 	if err != nil {
@@ -478,16 +480,24 @@ func excludedFinding(groups []excludedGroup) model.Finding {
 	for _, g := range groups {
 		for _, p := range g.Packages {
 			if strings.HasPrefix(p, "linux-image") || p == "libc6" || strings.HasPrefix(p, "libssl") || p == "openssl" || p == "openssh-server" {
-				core = " Some of them are the kernel or a core library, which is where security fixes land."
+				core = " Some of them are for the kernel or a core library, which often contain " +
+					"security fixes."
 				break
 			}
 		}
 	}
 	return model.NewFinding("updates.origin-excluded",
-		fmt.Sprintf("%d waiting update(s) come from repositories automatic updates never install from", total),
+		fmt.Sprintf("%d waiting update(s) come from repositories that automatic updates skip", total),
 		model.SeverityMedium, model.SourceUpdates, model.RemediationReview,
-		model.WithDescription("unattended-upgrades is enabled, but it only installs from repositories its origin patterns allow, and by default that is the distribution alone. These updates come from repositories added later (a vendor's own repo, or on a Raspberry Pi the archive that ships its kernel and libraries) so they will wait until someone installs them by hand, while the timer runs every day and reports nothing to do. They are not counted as security updates because these repositories have no -security suite to tell them apart."+core),
-		model.WithHowToFix("Decide which of these repositories you trust to update unattended, and add a line for each to `Unattended-Upgrade::Origins-Pattern` in a file under /etc/apt/apt.conf.d, e.g. `\""+patterns[0]+"\";`. Check with `sudo unattended-upgrade --dry-run --debug`. Or install them now: `sudo apt update && sudo apt full-upgrade`."),
+		model.WithDescription("unattended-upgrades installs updates only from the repositories it is "+
+			"told to use, which by default are the distribution's own. These updates come from "+
+			"repositories added later, such as a vendor's, or on a Raspberry Pi the one with its "+
+			"kernel. They wait until you install them yourself. Hostveil cannot tell which of them "+
+			"are security updates."+core),
+		model.WithHowToFix("To install them now, run `sudo apt update && sudo apt full-upgrade`. To "+
+			"let automatic updates install them, add a line for each repository you trust to "+
+			"`Unattended-Upgrade::Origins-Pattern` in a file under /etc/apt/apt.conf.d, e.g. `\""+patterns[0]+"\";`. "+
+			"Check it with `sudo unattended-upgrade --dry-run --debug`."),
 		model.WithEvidence("repositories", strings.Join(desc, model.EvidenceSeparator)),
 		model.WithEvidence("patterns", strings.Join(patterns, "\n")),
 	)

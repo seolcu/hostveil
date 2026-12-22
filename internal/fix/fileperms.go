@@ -41,46 +41,42 @@ func registerFilePerms(r *Registry) {
 
 // filePermsBenefit is the Benefit of each finding buildTightenMode serves.
 var filePermsBenefit = map[string]string{
-	"agent.config-perms": "Stops other local accounts on this host reading the agent runtime's own " +
-		"configuration, which can carry API keys and tool permissions.",
-	"agent.secret-exposed": "Stops other local accounts reading a secret file the agent runtime keeps " +
-		"in its state directory.",
-	"fileperms.shadow": "Stops any account other than root (and the shadow group) reading password " +
-		"hashes off disk, closing the offline-cracking path entirely.",
-	"fileperms.passwd": "Stops a non-root account editing the account database directly, closing a " +
-		"path to adding an account or handing itself UID 0.",
-	"fileperms.group": "Stops a non-root account adding itself to a privileged group; sudo, docker " +
-		", by editing the group database directly.",
-	"fileperms.sshd-config": "Stops a non-root account weakening the SSH server's own config " +
-		"(re-enabling root login or password auth) to open a way back in.",
-	"fileperms.hostkey": "Stops a non-root account reading this server's SSH private host key; the " +
-		"one thing that would let them impersonate this host to anyone connecting.",
-	"fileperms.gshadow": "Stops a non-root account reading group passwords and membership data that " +
-		"/etc/gshadow is supposed to keep to root and the shadow group alone.",
-	"fileperms.sudoers": "Stops a non-root account granting itself root by editing sudo's own policy file.",
-	"fileperms.sudoers-dropins": "Same protection as the main sudoers file, for a drop-in carrying " +
-		"the exact same authority.",
-	"fileperms.cron": "Stops a non-root account scheduling a command to run as root through a " +
-		"system cron definition.",
-	"fileperms.systemd-units": "Stops a non-root account replacing the command a systemd unit runs " +
-		"the next time it starts as root.",
-	"fileperms.docker-config": "Stops other accounts on the host reading root's Docker registry " +
-		"credentials, which could otherwise pull private images or publish under this host's identity.",
-	"fileperms.grub-config": "Stops a non-root account reading or rewriting the bootloader " +
-		"configuration, which controls what runs before any of the host's normal access controls are active.",
-	"fileperms.grub2-config": "Same protection as the GRUB config, for the GRUB2 variant.",
-	"fileperms.at-allow":     "Keeps control of who is allowed to schedule future one-off commands to root alone.",
-	"fileperms.at-deny":      "Keeps control of who is blocked from scheduling future one-off commands to root alone.",
-	"fileperms.cron-allow":   "Keeps control of who is allowed to schedule recurring cron jobs to root alone.",
-	"fileperms.cron-deny":    "Keeps control of who is blocked from scheduling recurring cron jobs to root alone.",
-	"fileperms.crontab": "Stops a non-root account scheduling a command to run as root through the " +
-		"system crontab.",
-	"fileperms.crontab-readable": "Keeps the schedule and command lines of root's system jobs to root; " +
-		"cron itself runs as root and still reads the file.",
-	"fileperms.passwd-backup": "Stops a non-root account planting a change in the passwd backup that " +
-		"becomes a live credential the next time it is restored.",
-	"fileperms.compiler": "Removes the system compiler from every local account's reach by default, " +
-		"taking away a convenient way to build exploit code from a local foothold.",
+	"agent.config-perms": "Other accounts on this host can no longer open the agent's settings or " +
+		"data.",
+	"agent.secret-exposed": "Other accounts on this host can no longer read the agent's keys.",
+	"fileperms.shadow": "Only root and the shadow group can read the password hashes, so other " +
+		"accounts can no longer copy them and guess the passwords.",
+	"fileperms.passwd": "Only root can change the account list, so no other account can add a user " +
+		"or make itself root.",
+	"fileperms.group": "Only root can change group members, so no other account can add itself to " +
+		"sudo or docker.",
+	"fileperms.sshd-config": "Only root can change the SSH server's settings, so no other account " +
+		"can turn root or password logins back on.",
+	"fileperms.hostkey": "Other accounts can no longer copy this server's SSH key and pretend to be " +
+		"this server.",
+	"fileperms.gshadow": "Only root and the shadow group can read group passwords and members.",
+	"fileperms.sudoers": "Only root and the file's group can read the sudo rules, and only root can " +
+		"change them.",
+	"fileperms.sudoers-dropins": "Only root and the file's group can read the sudo rules in this " +
+		"file, and only root can change them.",
+	"fileperms.cron":          "Only root can change the scheduled jobs in /etc/cron.d, which can run as root.",
+	"fileperms.systemd-units": "Only root can change the command that a systemd service runs.",
+	"fileperms.docker-config": "Other accounts on this host can no longer read root's registry login " +
+		"tokens and use them to pull or push your images.",
+	"fileperms.grub-config":  "Only root can read or change how this host starts.",
+	"fileperms.grub2-config": "Only root can read or change how this host starts.",
+	"fileperms.at-allow":     "Only root can change who is allowed to use `at`.",
+	"fileperms.at-deny":      "Only root can change who is not allowed to use `at`.",
+	"fileperms.cron-allow":   "Only root can change who is allowed to use cron.",
+	"fileperms.cron-deny":    "Only root can change who is not allowed to use cron.",
+	"fileperms.crontab": "Only root can change the scheduled jobs in /etc/crontab, which can run as " +
+		"root.",
+	"fileperms.crontab-readable": "Only root can see which commands its scheduled jobs run and when. " +
+		"The jobs keep running, because cron reads the file as root.",
+	"fileperms.passwd-backup": "Only root can change the backup of the account list, so restoring it " +
+		"brings back only what root saved.",
+	"fileperms.compiler": "Only root and the file's group can run the compiler, so an attacker with " +
+		"another local account cannot use it to build attack tools here.",
 }
 
 // tighten returns the mode with every permission bit outside mask cleared, and
@@ -109,23 +105,25 @@ func splitPaths(raw string) []string {
 func buildTightenMode(f model.Finding) (Fix, error) {
 	paths := splitPaths(f.Evidence["paths"])
 	if len(paths) == 0 {
-		return Fix{}, fmt.Errorf("finding %s has no paths to tighten", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not name any files; scan again before fixing", f.ID)
 	}
 
 	expected := f.Evidence["expected"]
 	if expected == "" {
-		return Fix{}, fmt.Errorf("finding %s has no expected mode", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not say which permissions the files should have; "+
+			"scan again before fixing", f.ID)
 	}
 	// The checker formats it with %#o, so "0640" is octal.
 	n, err := strconv.ParseUint(strings.TrimPrefix(expected, "0o"), 8, 32)
 	if err != nil {
-		return Fix{}, fmt.Errorf("finding %s has an unparseable expected mode %q: %w", f.ID, expected, err)
+		return Fix{}, fmt.Errorf("finding %s gives the expected permissions as %q, which Hostveil "+
+			"cannot read: %w", f.ID, expected, err)
 	}
 	mask := fs.FileMode(n).Perm()
 
-	label := fmt.Sprintf("Tighten permissions to %#o", mask)
+	label := fmt.Sprintf("Limit permissions to %#o", mask)
 	if len(paths) == 1 {
-		label = fmt.Sprintf("Tighten %s to %#o", paths[0], mask)
+		label = fmt.Sprintf("Limit the permissions of %s to %#o", paths[0], mask)
 	}
 
 	return Fix{
@@ -147,20 +145,21 @@ func buildTightenMode(f model.Finding) (Fix, error) {
 func buildRestoreRootOwner(f model.Finding) (Fix, error) {
 	paths := splitPaths(f.Evidence["owner-paths"])
 	if len(paths) == 0 {
-		return Fix{}, fmt.Errorf("finding %s names no files", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not name any files; scan again before fixing", f.ID)
 	}
 	root := 0
 	return Fix{
-		Label: "Give " + strings.Join(paths, ", ") + " back to root", Kind: model.RemediationReview,
+		Label: "Make root the owner of " + strings.Join(paths, ", "), Kind: model.RemediationReview,
 		IndividualOnly: true,
 		Actions: []Action{{
-			Label: "Set the owning user of each file to root, keeping its group",
-			Benefit: "The account that owned these files loses the access ownership gave it; every password hash, " +
-				"in /etc/shadow's case, and the permission bits mean what they appear to again.",
-			Warning: "If a service runs as that account and reads one of these files intentionally, it stops being " +
-				"able to. And if several files changed owner at once, something put them there: a restore run as " +
-				"the wrong user, an archive extracted with its own uids, and other files are likely affected too. " +
-				"The previous owner is checkpointed and a rollback restores it.",
+			Label: "Make root the owner of each file and keep its group",
+			Benefit: "The account that owned these files loses the access that came with owning " +
+				"them. In the case of /etc/shadow, that is every password hash.",
+			Warning: "If a service runs as that account and needs one of these files, it can no " +
+				"longer read or write it. If several files changed owner at once, other files are " +
+				"probably affected too, for example by a backup restored as the wrong user or an " +
+				"archive that kept its own owners. Hostveil can roll this back, which restores the " +
+				"previous owner.",
 			Kind: ActionMode, Paths: paths,
 			Mode:     func(cur fs.FileMode) fs.FileMode { return cur },
 			ChownUID: &root,

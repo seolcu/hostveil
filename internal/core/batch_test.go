@@ -28,7 +28,7 @@ func TestALargeBatchLeavesEveryFixRollbackable(t *testing.T) {
 			t.Fatal(err)
 		}
 		findings = append(findings, model.NewFinding(
-			"compose.ds006", "Missing no-new-privileges hardening",
+			"compose.ds006", "Container does not set no-new-privileges",
 			model.SeverityMedium, model.SourceCompose, model.RemediationAuto,
 			model.WithService(fmt.Sprintf("app-%03d", i)),
 			model.WithMetadata("file", path),

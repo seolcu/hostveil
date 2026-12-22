@@ -12,7 +12,7 @@ func layoutFixture() model.Report {
 	var fs []model.Finding
 	add := func(n int, id string, sev model.Severity, rem model.RemediationKind, src model.Source) {
 		for i := range n {
-			fs = append(fs, model.NewFinding(id, "Datastore exposed on all network interfaces",
+			fs = append(fs, model.NewFinding(id, "Database is open on all network interfaces",
 				sev, src, rem, model.WithService(fmt.Sprintf("svc-%d", i)),
 				model.WithDescription("A database or cache published on 0.0.0.0 is reachable from the internet."),
 				model.WithHowToFix("Bind the port to 127.0.0.1 and set a strong password.")))

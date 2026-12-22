@@ -52,7 +52,8 @@ func (c *Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 		return false, why
 	}
 	if in, why := c.containerGate(); in {
-		return false, why + ", and a container's ports are governed by its host's firewall, which cannot be read from inside"
+		return false, why + "; the host's firewall protects a container and cannot be checked from " +
+			"inside it"
 	}
 	return true, ""
 }
@@ -77,7 +78,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			}
 			findings = append(findings, withSSHPortEvidence(f, ctx, env.Runner))
 		case policyUnknown:
-			cov.Missed(0, "cannot read "+which+"'s default inbound policy; re-run with sudo to check whether the firewall denies unmatched traffic")
+			cov.Missed(0, "cannot read "+which+"'s default policy for incoming traffic, so it "+
+				"was not checked; re-run with sudo")
 		}
 
 		// Published container ports are accepted before the firewall's rules.
@@ -95,20 +97,26 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		return findings, cov.Err()
 	case StatusUnknown:
 		return nil, &check.PartialError{
-			Reason: "cannot read firewall state; re-run with sudo to check the host firewall",
+			Reason: "cannot read the firewall's state; re-run with sudo",
 		}
 	}
-	how := "Enable a firewall that defaults to denying inbound traffic and allow only what you need (e.g. SSH). Important: allow your SSH port before enabling the firewall so you do not lock yourself out."
+	how := "Allow your SSH port first, or you may lock yourself out. Then turn on a firewall that " +
+		"denies incoming traffic by default, and allow only the ports you need."
 	if platform.Has(env.Runner, "pve-firewall") {
 		// ufw or firewalld would conflict with Proxmox's own firewall over the
 		// same chains.
-		how = "On Proxmox VE, enable the datacenter firewall and do not install another one: Datacenter → Firewall → Options → Firewall, or `enable: 1` under [OPTIONS] in /etc/pve/firewall/cluster.fw. " +
-			"Its default inbound policy is DROP, with the web interface (8006) and SSH still allowed from the management network: check that the address you connect from is in it before enabling."
+		how = "Turn on Proxmox VE's own firewall and do not install another one. In the web " +
+			"interface, go to Datacenter > Firewall > Options > Firewall, or set `enable: 1` under " +
+			"[OPTIONS] in /etc/pve/firewall/cluster.fw. It denies incoming traffic by default, " +
+			"except for the web interface (8006) and SSH from the management network. Check first " +
+			"that you connect from an address in that network."
 	}
 	findings := []model.Finding{
-		model.NewFinding("firewall.inactive", "No active host firewall",
+		model.NewFinding("firewall.inactive", "No firewall is on",
 			model.SeverityHigh, model.SourceFirewall, model.RemediationReview,
-			model.WithDescription("Without a firewall, every port a service binds to 0.0.0.0 is reachable from any network the host is on. A firewall is your backstop when a container or service is accidentally exposed."),
+			model.WithDescription("Without a firewall, every service that listens on all interfaces "+
+				"is open to every network this host is connected to. A firewall also protects a "+
+				"service that you open by mistake."),
 			model.WithHowToFix(how),
 			model.WithEvidence("available", strings.Join(availableTools(env.Runner), ", ")),
 		),

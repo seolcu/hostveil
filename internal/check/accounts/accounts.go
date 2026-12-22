@@ -104,8 +104,13 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		findings = append(findings, model.NewFinding(
 			"accounts.uid0", "Non-root account with root's UID (0)",
 			model.SeverityHigh, model.SourceAccounts, model.RemediationReview,
-			model.WithDescription("An account other than 'root' has UID 0, which gives it full root privileges under a different name. This is a common backdoor and almost never legitimate."),
-			model.WithHowToFix("Verify why "+strings.Join(rogueRoot, ", ")+" has UID 0. If it is not intentional, lock and expire it (`usermod --lock --expiredate 1 "+rogueRoot[0]+"`) so it can no longer log in, then remove it (`userdel`) or give it a normal, unique UID once nothing depends on it. Grant admin rights via sudo."),
+			model.WithDescription("An account other than root has UID 0, so it has all of root's "+
+				"privileges under another name. Attackers often add an account like this to get back "+
+				"in. There is almost never a good reason for one."),
+			model.WithHowToFix("Find out why "+strings.Join(rogueRoot, ", ")+" has UID 0. If you "+
+				"did not set it up, lock and expire it (`usermod --lock --expiredate 1 "+rogueRoot[0]+"`) "+
+				"so it can no longer log in. Once nothing depends on it, remove it (`userdel`) or "+
+				"give it a normal, unique UID. Use sudo to give an account admin rights."),
 			model.WithEvidence("accounts", strings.Join(rogueRoot, ", ")),
 		))
 	}
@@ -120,8 +125,10 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	if len(duplicateUIDs) > 0 {
 		sort.Strings(duplicateUIDs)
 		findings = append(findings, model.NewFinding("accounts.duplicate-uid", "Multiple accounts share the same UID", model.SeverityMedium, model.SourceAccounts, model.RemediationManual,
-			model.WithDescription("Linux authorizes a process by numeric UID. The account name plays no part. Accounts sharing one UID are indistinguishable to file ownership and audit logs."),
-			model.WithHowToFix("Assign every affected account a unique UID with `usermod -u`, then carefully migrate files owned by the old UID."),
+			model.WithDescription("Linux identifies an account by its UID, so accounts that share "+
+				"one can change each other's files, and logs cannot tell them apart."),
+			model.WithHowToFix("Give each account its own UID with `usermod -u`, then change the "+
+				"owner of the files the old UID owned."),
 			model.WithEvidence("uids", strings.Join(duplicateUIDs, model.EvidenceSeparator))))
 	}
 
@@ -131,20 +138,30 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			minRounds := atoiOrZero(defs["SHA_CRYPT_MIN_ROUNDS"])
 			maxRounds := atoiOrZero(defs["SHA_CRYPT_MAX_ROUNDS"])
 			if minRounds < 5000 || maxRounds < 5000 {
-				findings = append(findings, model.NewFinding("accounts.password-rounds", "Password hashing rounds are not hardened", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
-					model.WithDescription("Explicit SHA-crypt rounds make offline password guessing more expensive for hashes created after this setting is applied."),
-					model.WithHowToFix("Set SHA_CRYPT_MIN_ROUNDS and SHA_CRYPT_MAX_ROUNDS to at least 5000 in "+c.LoginDefsPath+"."), model.WithEvidence("config", c.LoginDefsPath)))
+				findings = append(findings, model.NewFinding("accounts.password-rounds", "The cost "+
+					"of hashing passwords is not set", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
+					model.WithDescription("If someone steals the password hashes, more hashing "+
+						"rounds make each guess slower. This applies to SHA-crypt hashes (SHA-256 or "+
+						"SHA-512) created after the change."),
+					model.WithHowToFix("Set SHA_CRYPT_MIN_ROUNDS and SHA_CRYPT_MAX_ROUNDS to 5000 or "+
+						"more in "+c.LoginDefsPath+"."), model.WithEvidence("config", c.LoginDefsPath)))
 			}
 			if mask := defs["UMASK"]; mask != "027" && mask != "077" && mask != "0027" && mask != "0077" {
-				findings = append(findings, model.NewFinding("accounts.default-umask", "New files default to broad permissions", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
-					model.WithDescription("A 027 default umask prevents unrelated local users from reading newly created files while preserving access for the owner's group."),
-					model.WithHowToFix("Set UMASK 027 in "+c.LoginDefsPath+" after checking workflows that rely on world-readable files."), model.WithEvidence("config", c.LoginDefsPath), model.WithEvidence("value", mask)))
+				findings = append(findings, model.NewFinding("accounts.default-umask", "Every "+
+					"account can read new files by default", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
+					model.WithDescription("The default umask decides who can read a file when it is "+
+						"created. With 027, only the owner and the file's group can."),
+					model.WithHowToFix("Check that nothing you run needs its new files to be "+
+						"readable by every account. Then set UMASK 027 in "+c.LoginDefsPath+"."), model.WithEvidence("config", c.LoginDefsPath), model.WithEvidence("value", mask)))
 			}
 			minDays := atoiOrZero(defs["PASS_MIN_DAYS"])
 			maxDays := atoiOrZero(defs["PASS_MAX_DAYS"])
 			if minDays < 1 || maxDays == 0 || maxDays > 365 {
-				findings = append(findings, model.NewFinding("accounts.password-aging", "Password aging defaults are too permissive", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
-					model.WithDescription("New local passwords can be changed repeatedly without delay and may remain valid indefinitely, weakening rotation and password-history controls."),
+				findings = append(findings, model.NewFinding("accounts.password-aging", "Passwords "+
+					"never expire by default", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
+					model.WithDescription("Passwords of new accounts can stay valid for more than a "+
+						"year, so a leaked one keeps working. They can also be changed several times "+
+						"in a row, which gets around rules against reusing an old password."),
 					model.WithHowToFix("Set PASS_MIN_DAYS to 1 and PASS_MAX_DAYS to 365 in "+c.LoginDefsPath+"."), model.WithEvidence("config", c.LoginDefsPath)))
 			}
 		}
@@ -161,9 +178,12 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 				}
 			}
 			if !hasCoreLimit(limitFiles...) {
-				findings = append(findings, model.NewFinding("accounts.core-dumps", "Core dumps are not explicitly disabled", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
-					model.WithDescription("Core files can preserve credentials and other process memory after a crash where local users or support tooling may expose them."),
-					model.WithHowToFix("Set a hard core-size limit of zero in "+c.LimitsPath+"."), model.WithEvidence("config", c.LimitsPath)))
+				findings = append(findings, model.NewFinding("accounts.core-dumps", "Core dumps are "+
+					"not disabled", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
+					model.WithDescription("When a program crashes, Linux can write its memory to a "+
+						"file called a core dump. That memory can contain passwords and keys."),
+					model.WithHowToFix("Set a hard core-size limit of zero in "+c.LimitsPath+" "+
+						"(`* hard core 0`)."), model.WithEvidence("config", c.LimitsPath)))
 			}
 		}
 	}
@@ -175,16 +195,18 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		if err == nil && hasAccessWarning(string(data)) {
 			continue
 		}
-		findings = append(findings, model.NewFinding(banner.id, "Login warning does not discourage unauthorized access", model.SeverityLow, model.SourceAccounts, model.RemediationReview,
-			model.WithDescription("A clear pre-login warning establishes that access is restricted and that activity may be monitored before credentials are accepted."),
-			model.WithHowToFix("Add an organization-approved access warning to "+banner.path+"."), model.WithEvidence("config", banner.path)))
+		findings = append(findings, model.NewFinding(banner.id, "The login screen has no warning "+
+			"against unauthorized access", model.SeverityLow, model.SourceAccounts, model.RemediationReview,
+			model.WithDescription("A warning before login tells people that only authorized users "+
+				"may log in and that activity may be recorded. Some organizations require one."),
+			model.WithHowToFix("Add an access warning to "+banner.path+"."), model.WithEvidence("config", banner.path)))
 	}
 
 	// Without /etc/shadow the password check did not run, so the domain is
 	// Degraded.
 	if shadowErr != nil {
-		cov.Missed(1, "cannot read "+c.ShadowPath+
-			": did not check for accounts with an empty password; re-run with sudo")
+		cov.Missed(1, "cannot read "+c.ShadowPath+"; empty passwords were not checked; re-run "+
+			"with sudo")
 	} else {
 		cov.Covered(1)
 		var passwordless, weakHashes []string
@@ -204,18 +226,24 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		if len(passwordless) > 0 {
 			sort.Strings(passwordless)
 			findings = append(findings, model.NewFinding(
-				"accounts.emptypassword", "Login account with an empty password",
+				"accounts.emptypassword", "A login account has no password",
 				model.SeverityHigh, model.SourceAccounts, model.RemediationReview,
-				model.WithDescription("A login account has no password set, so anyone who can reach a login prompt (console, SSH with password auth, su) can log in as that user with no credentials at all."),
-				model.WithHowToFix("Set a strong password (`passwd "+passwordless[0]+"`) or lock the account (`passwd -l "+passwordless[0]+"`) if it should not log in. Affected: "+strings.Join(passwordless, ", ")+"."),
+				model.WithDescription("Anyone at the console, or any user of this server who runs "+
+					"`su`, can become this account without a password. The same is true over SSH if "+
+					"it allows empty passwords."),
+				model.WithHowToFix("Set a strong password (`passwd "+passwordless[0]+"`). If "+
+					"nobody needs to log in to the account, lock it (`passwd -l "+passwordless[0]+"`). "+
+					"Affected: "+strings.Join(passwordless, ", ")+"."),
 				model.WithEvidence("accounts", strings.Join(passwordless, ", ")),
 			))
 		}
 		if len(weakHashes) > 0 {
 			sort.Strings(weakHashes)
 			findings = append(findings, model.NewFinding("accounts.weak-password-hash", "A login account uses a weak password hash", model.SeverityMedium, model.SourceAccounts, model.RemediationReview,
-				model.WithDescription("DES and MD5 password hashes are fast to crack with modern hardware and should not protect an interactive account."),
-				model.WithHowToFix("Reset the affected account passwords after configuring yescrypt or SHA-512 as the system password hashing method."),
+				model.WithDescription("The account's password is stored as a DES or MD5 hash. If "+
+					"someone steals the hash, a modern computer can recover the password quickly."),
+				model.WithHowToFix("Set ENCRYPT_METHOD to YESCRYPT or SHA512 in /etc/login.defs, "+
+					"then have each affected account set a new password."),
 				model.WithEvidence("accounts", strings.Join(weakHashes, ", "))))
 		}
 	}
@@ -226,19 +254,24 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	case errors.Is(err, errNoSudo):
 		cov.Covered(1)
 	case errors.Is(err, errNotRoot):
-		cov.Missed(1, "sudo will not report another account's privileges unless Hostveil is root; "+
-			"did not check whether any account can become root without a password; re-run with sudo")
+		cov.Missed(1, "sudo shows other accounts' rules only to root; accounts that can become root "+
+			"without a password were not checked; re-run with sudo")
 	default:
 		cov.Covered(1)
 		if len(sudoers) > 0 {
 			findings = append(findings, model.NewFinding(
 				"accounts.sudo-nopasswd", "An account can become root without a password",
 				model.SeverityMedium, model.SourceAccounts, model.RemediationManual,
-				model.WithDescription("A sudo rule lets this account run any command as root without being asked for a password. That removes the last step between holding the account and holding the host: anyone who gets its SSH key, or a shell through a service it runs, is root immediately, with no password needed. "+
-					"Cloud and VM images ship this intentionally so the first login works, and it is usually still there years later."),
-				model.WithHowToFix("Run `sudo visudo` (or `sudo visudo -f /etc/sudoers.d/<file>` for a drop-in) and change the rule for "+strings.Join(sudoers, ", ")+" from `NOPASSWD: ALL` to `ALL`, so sudo asks for the account's password. "+
-					"Set that password first with `passwd "+sudoers[0]+"` and confirm it works in a second session: images that ship NOPASSWD often ship no password either, and an account with neither cannot use sudo at all once the rule is gone. "+
-					"Keep a root shell open until you have checked."),
+				model.WithDescription("A sudo rule lets this account run any command as root without "+
+					"a password. Anyone who gets the account's SSH key, or a shell through a service "+
+					"it runs, becomes root immediately. Cloud and VM images add this rule for the "+
+					"first login, and it often stays."),
+				model.WithHowToFix("Set a password with `passwd "+sudoers[0]+"` and check in a "+
+					"second session that it works. An account with no password and no NOPASSWD rule "+
+					"cannot use sudo at all. Then run `sudo visudo` (or `sudo visudo -f "+
+					"/etc/sudoers.d/<file>`) and change the rule for "+strings.Join(sudoers, ", ")+" "+
+					"from `NOPASSWD: ALL` to `ALL`. Keep a root shell open until sudo works with the "+
+					"password."),
 				model.WithEvidence("accounts", strings.Join(sudoers, ", ")),
 			))
 		}

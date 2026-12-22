@@ -21,39 +21,39 @@ func buildEnableFirewall(f model.Finding) (Fix, error) {
 	// allowed, because an operator moving SSH to a new port has two open.
 	ports, err := parseSSHPorts(f.Evidence["ssh_port"])
 	if err != nil {
-		return Fix{}, fmt.Errorf("finding %s does not name the port(s) sshd is listening on, "+
-			"so enabling a firewall could lock the operator out: %w", f.ID, err)
+		return Fix{}, fmt.Errorf("finding %s does not say which port sshd uses, so turning on a "+
+			"firewall could lock you out: %w", f.ID, err)
 	}
 	if !strings.Contains(f.Evidence["available"], "ufw") {
 		if strings.Contains(f.Evidence["available"], "firewall-cmd") &&
 			!strings.Contains(f.Evidence["available"], "pve-firewall") {
 			return enableFirewalld(f, ports), nil
 		}
-		return Fix{}, fmt.Errorf("finding %s reports neither ufw nor firewalld, and nftables "+
-			"and iptables take rules this fix cannot write safely", f.ID)
+		return Fix{}, fmt.Errorf("finding %s reports neither ufw nor firewalld, and Hostveil does "+
+			"not write nftables or iptables rules", f.ID)
 	}
 	// Proxmox VE's own firewall manages the same chains. A default-deny INPUT
 	// from ufw would drop the web interface on 8006 and the cluster's corosync
 	// and migration traffic.
 	if strings.Contains(f.Evidence["available"], "pve-firewall") {
-		return Fix{}, fmt.Errorf("finding %s is on a Proxmox VE host, where the datacenter "+
-			"firewall is the one to enable; leave ufw off", f.ID)
+		return Fix{}, fmt.Errorf("finding %s is on a Proxmox VE host, which has its own firewall; "+
+			"turn that one on and leave ufw off", f.ID)
 	}
 	spelled := joinPorts(ports)
 	commands := append(ufwAllow(ports), []string{"ufw", "--force", "enable"})
 
 	return Fix{
 		FindingID: f.ID,
-		Label:     "Enable ufw, allowing SSH on port " + spelled + " first",
+		Label:     "Turn on ufw, allowing SSH on port " + spelled + " first",
 		// One ordered procedure; EffectiveKind floors it to Review as exec.
 		Kind: model.RemediationAuto,
 		Actions: []Action{{
-			Label: "Allow SSH on " + spelled + "/tcp, then enable ufw with a default-deny inbound policy",
-			Benefit: "Turns on default-deny, so only the ports Hostveil confirmed sshd is " +
-				"listening on stay reachable; everything else stops accepting connections from off this host.",
-			Warning: "Every inbound port except " + spelled + "/tcp stops being reachable the moment this " +
-				"runs, including anything a container publishes. There is no rollback checkpoint: " +
-				"exec fixes are not file-backed, so undoing it means `ufw disable` by hand.",
+			Label: "Allow SSH on " + spelled + "/tcp, deny other incoming traffic by default, and " +
+				"turn ufw on",
+			Benefit: "Other machines can reach only SSH, and the ports you allow later.",
+			Warning: "Other machines lose access to every port that no ufw rule allows, except " +
+				spelled + "/tcp, right away. Ports that Docker publishes stay open, because Docker's own rules come first. " + noRollback + " " +
+				"To undo it, run `ufw disable`.",
 			Kind:     ActionExec,
 			Commands: commands,
 		}},
@@ -65,35 +65,35 @@ func buildEnableFirewall(f model.Finding) (Fix, error) {
 func buildFixDefaultAllow(f model.Finding) (Fix, error) {
 	ports, err := parseSSHPorts(f.Evidence["ssh_port"])
 	if err != nil {
-		return Fix{}, fmt.Errorf("finding %s does not name the port(s) sshd is listening on, "+
-			"so tightening the firewall's default policy could lock the operator out: %w", f.ID, err)
+		return Fix{}, fmt.Errorf("finding %s does not say which port sshd uses, so denying incoming "+
+			"traffic could lock you out: %w", f.ID, err)
 	}
 	switch f.Evidence["firewall"] {
 	case "ufw":
 	case "firewalld":
 		if f.Evidence["zone"] == "" {
-			return Fix{}, fmt.Errorf("finding %s does not name firewalld's default zone; re-scan before fixing", f.ID)
+			return Fix{}, fmt.Errorf("finding %s does not name firewalld's default zone; scan again "+
+				"before fixing", f.ID)
 		}
 		return firewalldDenyByDefault(f, ports), nil
 	default:
-		return Fix{}, fmt.Errorf("finding %s reports %q, and only ufw's and firewalld's default "+
-			"policy have a registered fix", f.ID, f.Evidence["firewall"])
+		return Fix{}, fmt.Errorf("finding %s reports %q, and Hostveil can only change the default "+
+			"policy of ufw and firewalld", f.ID, f.Evidence["firewall"])
 	}
 	spelled := joinPorts(ports)
 	commands := append(ufwAllow(ports), []string{"ufw", "default", "deny", "incoming"}, []string{"ufw", "reload"})
 
 	return Fix{
 		FindingID: f.ID,
-		Label:     "Allow SSH on port " + spelled + ", then deny inbound traffic by default",
+		Label:     "Allow SSH on port " + spelled + ", then deny incoming traffic by default",
 		Kind:      model.RemediationAuto,
 		Actions: []Action{{
-			Label: "Allow SSH on " + spelled + "/tcp, then set ufw's default inbound policy to deny",
-			Benefit: "Flips a firewall that is already running from allow-by-default to deny-by-default, " +
-				"closing every port nothing has explicitly opened on a host where a firewall was already " +
-				"assumed to be doing that job.",
-			Warning: "Every inbound port except " + spelled + "/tcp stops being reachable the moment this " +
-				"runs, including anything a container publishes. There is no rollback checkpoint: " +
-				"exec fixes are not file-backed, so undoing it means `ufw default allow incoming` by hand.",
+			Label: "Allow SSH on " + spelled + "/tcp, then set ufw's default for incoming traffic to " +
+				"deny",
+			Benefit: "Other machines can reach only SSH and the ports that a ufw rule allows.",
+			Warning: "Other machines lose access to every port that no ufw rule allows, except " + spelled + "/tcp, " +
+				"right away. Ports that Docker publishes stay open, because Docker's own rules come " +
+				"first. " + noRollback + " To undo it, run `ufw default allow incoming`.",
 			Kind:     ActionExec,
 			Commands: commands,
 		}},
@@ -132,17 +132,17 @@ func enableFirewalld(f model.Finding, ports []int) Fix {
 		[]string{"systemctl", "enable", "--now", "firewalld"})
 	return Fix{
 		FindingID: f.ID,
-		Label:     "Start firewalld, allowing SSH on port " + spelled + " first",
+		Label:     "Turn on firewalld, allowing SSH on port " + spelled + " first",
 		Kind:      model.RemediationAuto,
 		Actions: []Action{{
-			Label: "Allow SSH on " + spelled + "/tcp in firewalld's default zone, set it to reject by default, " +
-				"then enable and start firewalld",
-			Benefit: "Turns on default-deny, so only the ports Hostveil confirmed sshd is " +
-				"listening on (and the services the default zone already allows) stay reachable.",
-			Warning: "Every inbound port the default zone does not already allow, except " + spelled +
-				"/tcp, stops being reachable the moment firewalld starts. Ports Docker publishes stay " +
-				"reachable: Docker's rules come first. There is no rollback checkpoint: undo it with " +
-				"`systemctl disable --now firewalld`.",
+			Label: "Allow SSH on " + spelled + "/tcp in firewalld's default zone, set the zone to " +
+				"reject other traffic, and turn firewalld on",
+			Benefit: "Other machines can reach only SSH and the services that firewalld's default " +
+				"zone allows.",
+			Warning: "Other machines lose access to every port that the default zone does not allow, " +
+				"except " + spelled + "/tcp, as soon as firewalld starts. Ports that Docker " +
+				"publishes stay open, because Docker's own rules come first. " + noRollback + " To " +
+				"undo it, run `systemctl disable --now firewalld`.",
 			Kind:     ActionExec,
 			Commands: cmds,
 		}},
@@ -167,16 +167,17 @@ func firewalldDenyByDefault(f model.Finding, ports []int) Fix {
 		[]string{"firewall-cmd", "--reload"})
 	return Fix{
 		FindingID: f.ID,
-		Label:     "Allow SSH on port " + spelled + ", then make firewalld's " + zone + " zone reject by default",
-		Kind:      model.RemediationAuto,
+		Label: "Allow SSH on port " + spelled + ", then make firewalld's " + zone + " zone " +
+			"reject other traffic by default",
+		Kind: model.RemediationAuto,
 		Actions: []Action{{
-			Label: "Allow SSH on " + spelled + "/tcp in " + zone + ", set its target to default, and reload firewalld",
-			Benefit: "Flips a firewall that is already running from accept-by-default to reject-by-default, " +
-				"closing every port nothing has explicitly opened.",
-			Warning: "Every inbound port the " + zone + " zone does not allow, except " + spelled + "/tcp, stops " +
-				"being reachable. The reload also drops any rule that was added without --permanent. There is " +
-				"no rollback checkpoint: undo it with `firewall-cmd --permanent --zone=" + zone +
-				" --set-target=ACCEPT && firewall-cmd --reload`.",
+			Label: "Allow SSH on " + spelled + "/tcp in " + zone + ", set the zone's target to " +
+				"default, and reload firewalld",
+			Benefit: "Other machines can reach only SSH and what the firewalld zone allows.",
+			Warning: "Other machines lose access to every port that the " + zone + " zone does not " +
+				"allow, except " + spelled + "/tcp. The reload also removes rules that were added " +
+				"without --permanent. " + noRollback + " To undo it, run `firewall-cmd --permanent " +
+				"--zone=" + zone + " --set-target=ACCEPT && firewall-cmd --reload`.",
 			Kind:     ActionExec,
 			Commands: cmds,
 		}},

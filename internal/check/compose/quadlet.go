@@ -207,7 +207,8 @@ func auditQuadlet(q quadletUnit) []model.Finding {
 			continue
 		}
 		fnd.Remediation = model.RemediationManual
-		fnd.WhyNoFix = "This container is defined in a Podman Quadlet unit file, which Hostveil does not edit automatically."
+		fnd.WhyNoFix = "This container is defined in a Podman Quadlet unit file, which Hostveil does " +
+			"not edit."
 		fnd.Evidence = mergeMeta(fnd.Evidence, map[string]string{
 			"quadlet": q.Path,
 		})

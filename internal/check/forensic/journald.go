@@ -110,14 +110,15 @@ func (c *Checker) checkJournald(ctx context.Context, env platform.Env) ([]model.
 			why += " and /var/log/journal does not exist"
 		}
 		findings = append(findings, model.NewFinding("forensic.journald-volatile",
-			"The system journal is lost at every reboot",
+			"The system log is lost at every reboot",
 			model.SeverityLow, model.SourceForensic, model.RemediationReview,
 			model.WithMetadata("journald_dropin", dropIn),
-			model.WithDescription("journald keeps its log in memory only ("+why+"), so every login, service start and error "+
-				"recorded before the last reboot is gone. A reboot is also the first thing many people do when a server "+
-				"misbehaves, which erases the record of why it misbehaved."),
-			model.WithHowToFix("Create "+journaldDropInOrDefault(dropIn)+" containing:\n\n    [Journal]\n    Storage=persistent\n\n"+
-				"then run `systemctl restart systemd-journald`. journald creates /var/log/journal itself."),
+			model.WithDescription("journald, which keeps the system log, does not save it to disk "+
+				"("+why+"). After a reboot, the record of earlier logins, service starts and errors "+
+				"is gone."),
+			model.WithHowToFix("Create "+journaldDropInOrDefault(dropIn)+" containing:"+
+				"\n\n    [Journal]\n    Storage=persistent\n\nThen run `systemctl restart "+
+				"systemd-journald`."),
 			model.WithEvidence("Storage", storage),
 		))
 	}
@@ -126,15 +127,15 @@ func (c *Checker) checkJournald(ctx context.Context, env platform.Env) ([]model.
 		d, ok := parseTimespan(conf.maxRetention)
 		if ok && d > 0 && d < retentionDays*24*time.Hour {
 			findings = append(findings, model.NewFinding("forensic.journald-retention",
-				"The system journal deletes entries after less than 90 days",
+				"The system log is kept for less than 90 days",
 				model.SeverityLow, model.SourceForensic, model.RemediationReview,
 				model.WithMetadata("journald_dropin", dropIn),
-				model.WithDescription(fmt.Sprintf("MaxRetentionSec=%s makes journald delete anything older than %s. "+
-					"Intrusions are usually noticed weeks after they start, and by then the entries that would show "+
-					"how it began are gone.", conf.maxRetention, humanDays(d))),
-				model.WithHowToFix("Set `MaxRetentionSec=90day` in "+journaldDropInOrDefault(dropIn)+
-					" under [Journal], then run `systemctl restart systemd-journald`. The journal's size cap "+
-					"(SystemMaxUse) still applies, so this cannot fill the disk."),
+				model.WithDescription(fmt.Sprintf("MaxRetentionSec=%s makes journald delete "+
+					"entries older than %s. Break-ins are often noticed weeks later, and the entries "+
+					"that show how one began may be gone by then.", conf.maxRetention, humanDays(d))),
+				model.WithHowToFix("Set `MaxRetentionSec=90day` under [Journal] in "+
+					journaldDropInOrDefault(dropIn)+", then run `systemctl restart "+
+					"systemd-journald`. The log still stays within its size limit (SystemMaxUse)."),
 				model.WithEvidence("MaxRetentionSec", conf.maxRetention),
 			))
 		}

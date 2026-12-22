@@ -132,18 +132,22 @@ func (c *Checker) checkAudit(ctx context.Context, env platform.Env) ([]model.Fin
 	active := platform.ShowProperty(string(out), "ActiveState")
 	if load != "loaded" || active != "active" {
 		state := "not installed"
-		if load == "loaded" {
+		switch load {
+		case "loaded":
 			state = "installed but " + active
+		case "masked":
+			state = "masked, so it cannot start until you run `systemctl unmask auditd`"
 		}
 		return []model.Finding{model.NewFinding("forensic.auditd-missing",
-			"Nothing records which programs run on this host",
+			"The audit service is not running",
 			model.SeverityLow, model.SourceForensic, model.RemediationManual,
-			model.WithDescription("The Linux audit daemon is "+state+", so the kernel's record of who ran what is "+
-				"not kept anywhere. When a web application is exploited, the attacker's first commands run as the "+
-				"web server's account, and without auditing, the only trace of them is whatever they chose not to delete."),
-			model.WithHowToFix("Install and start auditd (`apt-get install auditd` or `dnf install audit`, then "+
-				"`systemctl enable --now auditd`) and run Hostveil again: it will offer the rules that record what "+
-				"your web server's account executes."),
+			model.WithDescription("auditd, the Linux audit service, is "+state+". It can record "+
+				"which programs run and who changes important files. Without it, there may be no "+
+				"record of what an attacker did here."),
+			model.WithHowToFix("Install auditd (`apt-get install auditd` or `dnf install audit`), "+
+				"start it with `systemctl enable --now auditd` and scan again. Hostveil then offers "+
+				"rules that record changes to account files and, if there is a web server, the "+
+				"programs it starts."),
 			model.WithEvidence("auditd", state),
 		)}, true
 	}
@@ -164,11 +168,13 @@ func (c *Checker) checkAudit(ctx context.Context, env platform.Env) ([]model.Fin
 	}
 	if len(missingIdentity) > 0 {
 		findings = append(findings, model.NewFinding("forensic.audit-identity-unaudited",
-			"Changes to account, sudo, or SSH config files are not audited",
+			"Changes to account, sudo and SSH settings are not recorded",
 			model.SeverityLow, model.SourceForensic, model.RemediationReview,
-			model.WithDescription("auditd is running, and no watch rule records writes to "+strings.Join(missingIdentity, ", ")+
-				". When an intruder adds an account, edits sudoers, or alters sshd_config, these watches record which process and user made the change."),
-			model.WithHowToFix("Create "+IdentityAuditRulesPath+" with `-w <path> -p wa -k "+IdentityAuditKey+"` for each path and run `augenrules --load`."),
+			model.WithDescription("No audit rule records changes to "+
+				strings.Join(missingIdentity, ", ")+". With such a rule, you can see which user "+
+				"and which program changed one of these files, for example to add an account."),
+			model.WithHowToFix("Create "+IdentityAuditRulesPath+" with a line `-w <path> -p wa -k "+
+				IdentityAuditKey+"` for each file, then run `augenrules --load`."),
 			model.WithEvidence("unwatched", strings.Join(missingIdentity, ", ")),
 		))
 	}
@@ -179,17 +185,17 @@ func (c *Checker) checkAudit(ctx context.Context, env platform.Env) ([]model.Fin
 			continue
 		}
 		findings = append(findings, model.NewFinding("forensic.service-exec-unaudited",
-			"Programs started by the web server's account are not recorded",
+			"Programs the web server starts are not recorded",
 			model.SeverityLow, model.SourceForensic, model.RemediationReview,
 			model.WithService(u.name),
 			model.WithMetadata("service_uid", u.uid),
-			model.WithDescription(fmt.Sprintf("A web server is installed and runs as %s (uid %s), and no audit rule "+
-				"records the programs that account starts. A web application almost never starts programs, so on a "+
-				"healthy host such a rule records nothing; after a remote-code-execution bug it records the attacker's "+
-				"first command, with its time and arguments.", u.name, u.uid)),
+			model.WithDescription(fmt.Sprintf("This host has a web server, and no audit rule "+
+				"records the programs its account %s (uid %s) starts. Most web applications never "+
+				"start other programs. If an attacker breaks in through one, such a rule records "+
+				"each command they run, with its time and arguments.", u.name, u.uid)),
 			model.WithHowToFix(fmt.Sprintf("Create %s containing:\n\n    -a always,exit -F arch=b64 -S execve -F euid=%s -k %s\n"+
-				"    -a always,exit -F arch=b32 -S execve -F euid=%s -k %s\n\nthen run `augenrules --load`. "+
-				"Review the records with `ausearch -k %s -i`.", AuditRulesPath, u.uid, AuditKey, u.uid, AuditKey, AuditKey)),
+				"    -a always,exit -F arch=b32 -S execve -F euid=%s -k %s\n\nThen run `augenrules --load`. "+
+				"To see the records, run `ausearch -k %s -i`.", AuditRulesPath, u.uid, AuditKey, u.uid, AuditKey, AuditKey)),
 			model.WithEvidence("account", u.name+" (uid "+u.uid+")"),
 		))
 	}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -141,6 +142,14 @@ func TestAuditd(t *testing.T) {
 		fs, _ := h.scan()
 		if _, ok := ids(fs)["forensic.auditd-missing"]; !ok {
 			t.Error("not flagged")
+		}
+	})
+	t.Run("masked", func(t *testing.T) {
+		h := newHost(t)
+		h.r.Script("LoadState=masked\nActiveState=inactive\n", auditdShowArgv...)
+		fs, _ := h.scan()
+		if got := ids(fs)["forensic.auditd-missing"].Description; !strings.Contains(got, "masked") {
+			t.Errorf("description = %q", got)
 		}
 	})
 	webHost := func(t *testing.T, rules string) map[string]model.Finding {

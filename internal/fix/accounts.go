@@ -9,17 +9,17 @@ import (
 )
 
 func registerAccounts(r *Registry) {
-	r.Register("accounts.password-rounds", buildLoginDefaults("Harden password hashing rounds",
-		"Raises the SHA-512 rounds used to hash new or changed passwords, slowing an offline "+
-			"dictionary or brute-force attempt against a stolen /etc/shadow by roughly the same factor.",
+	r.Register("accounts.password-rounds", buildLoginDefaults("Set how many rounds password hashes "+
+		"use",
+		"New SHA-512 password hashes use between 5000 and 10000 rounds. If someone steals "+
+			"/etc/shadow, each password guess takes up to twice the work.",
 		[]loginDefault{{"SHA_CRYPT_MIN_ROUNDS", "5000"}, {"SHA_CRYPT_MAX_ROUNDS", "10000"}}))
 	r.Register("accounts.default-umask", buildLoginDefaults("Set the default umask to 027",
-		"New files a user creates default to unreadable by other accounts on the box, closing the "+
-			"easiest way a stray world-readable file leaks something it shouldn't.",
+		"Other accounts can no longer read files that a user creates, unless the user allows it.",
 		[]loginDefault{{"UMASK", "027"}}))
-	r.Register("accounts.password-aging", buildLoginDefaults("Harden password aging defaults",
-		"Forces credentials to expire and blocks changing a password back to itself "+
-			"immediately, so a leaked password has a shelf life instead of being valid forever.",
+	r.Register("accounts.password-aging", buildLoginDefaults("Make passwords expire after a year",
+		"Passwords of accounts created from now on expire after 365 days, so a leaked one stops "+
+			"working. A password can be changed once a day at most.",
 		[]loginDefault{{"PASS_MIN_DAYS", "1"}, {"PASS_MAX_DAYS", "365"}}))
 	r.Register("accounts.core-dumps", buildCoreDumpLimit)
 	r.Register("accounts.local-banner", buildAccessBanner)
@@ -41,16 +41,15 @@ func buildLockEmptyPasswordAccount(f model.Finding) (Fix, error) {
 
 	return Fix{
 		FindingID: f.ID,
-		Label:     "Lock the empty-password account " + account,
+		Label:     "Lock " + account + ", which has no password",
 		Kind:      model.RemediationAuto, // one action; exec floors it to Review
 		Actions: []Action{{
-			Label: "Lock " + account + " with `passwd -l`",
-			Benefit: "Closes the one account whose password prompt currently succeeds for anyone who " +
-				"tries it, including a stranger who has never touched this host before.",
-			Warning: "If " + account + " is your only way to reach this machine locally (console, su) " +
-				"and it has no other credential, locking it removes that access. Confirm you have another " +
-				"route in (an SSH key, a different sudo-capable account) before applying. The remote SSH " +
-				"path is already closed by ssh.emptypasswords; this only closes the local one.",
+			Label:   "Lock " + account + " with `passwd -l`",
+			Benefit: "Nobody can become " + account + " with an empty password any more.",
+			Warning: account + " can no longer log in with a password, at the console or with `su`. " +
+				"If this is your only way into this machine, check that you can get in another way " +
+				"first, such as an SSH key or another account with sudo. " + noRollback + " To undo " +
+				"it, set a password with `passwd " + account + "`.",
 			Kind:     ActionExec,
 			Commands: [][]string{{"passwd", "-l", account}},
 		}},
@@ -60,12 +59,13 @@ func buildLockEmptyPasswordAccount(f model.Finding) (Fix, error) {
 func buildCoreDumpLimit(f model.Finding) (Fix, error) {
 	path := f.Evidence["config"]
 	if path == "" {
-		return Fix{}, fmt.Errorf("finding %s names no limits path", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not say which limits file to change; scan again "+
+			"before fixing", f.ID)
 	}
-	return Fix{Label: "Disable core dumps through PAM limits", Kind: model.RemediationAuto, Actions: []Action{{
+	return Fix{Label: "Disable core dumps", Kind: model.RemediationAuto, Actions: []Action{{
 		Label: "Set a hard core-size limit of zero",
-		Benefit: "Stops a crashed privileged process writing a core file to disk; the easiest place " +
-			"a live secret in memory (a password, a key) ends up sitting in plaintext after a crash.",
+		Benefit: "A crashed program no longer writes its memory, which can contain passwords and " +
+			"keys, to disk. This applies to programs started from a login session.",
 		Kind: ActionEdit, Path: path, Transform: func(in []byte) ([]byte, error) {
 			if hasCoreLimit(in) {
 				return in, nil
@@ -94,7 +94,8 @@ func buildLoginDefaults(label, benefit string, values []loginDefault) Builder {
 	return func(f model.Finding) (Fix, error) {
 		path := f.Evidence["config"]
 		if path == "" {
-			return Fix{}, fmt.Errorf("finding %s names no login.defs path", f.ID)
+			return Fix{}, fmt.Errorf("finding %s does not say where login.defs is; scan again before "+
+				"fixing", f.ID)
 		}
 		return Fix{Label: label, Kind: model.RemediationAuto, Actions: []Action{{Label: label, Benefit: benefit, Kind: ActionEdit, Path: path, Transform: func(in []byte) ([]byte, error) {
 			out := in
@@ -133,14 +134,14 @@ const accessWarning = "WARNING: Authorized access only. Activity may be monitore
 func buildAccessBanner(f model.Finding) (Fix, error) {
 	path := f.Evidence["config"]
 	if path == "" {
-		return Fix{}, fmt.Errorf("finding %s names no banner path", f.ID)
+		return Fix{}, fmt.Errorf("finding %s does not say which banner file to change; scan again "+
+			"before fixing", f.ID)
 	}
 	return Fix{Label: "Add a pre-login access warning", Kind: model.RemediationAuto, Actions: []Action{{
 		Label: "Append the standard access warning",
-		Benefit: "Puts a legal notice in front of anyone who logs into this host, local or remote, which " +
-			"several jurisdictions require before monitoring or logging a session can be used as evidence " +
-			"against an intruder.",
-		Warning: "Have counsel or the system owner approve login-banner wording for this organization.",
+		Benefit: "Everyone sees before logging in that only authorized use is allowed and that " +
+			"activity may be recorded.",
+		Warning: "If this server belongs to an organization, have the wording approved there first.",
 		Kind:    ActionEdit, Path: path, CreateIfMissing: true, Transform: func(in []byte) ([]byte, error) {
 			if bytes.Contains(bytes.ToLower(in), []byte("authorized access only")) {
 				return in, nil

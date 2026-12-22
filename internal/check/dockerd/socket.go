@@ -38,7 +38,7 @@ func (c *Checker) readSocket() (s socket, known, absent bool, reason string) {
 		return socket{}, false, true, ""
 	default:
 		return socket{}, false, false,
-			fmt.Sprintf("cannot inspect %s; its permissions and owning group were not audited", c.SocketPath)
+			fmt.Sprintf("cannot inspect %s; its permissions and group were not checked", c.SocketPath)
 	}
 
 	s = socket{path: c.SocketPath, perm: fi.Mode().Perm()}
@@ -80,11 +80,13 @@ func (c *Checker) groupName(gid uint32) string {
 func (c *Checker) readMembers(gid uint32) ([]member, bool, string) {
 	secondary, err := c.secondaryMembers(gid)
 	if err != nil {
-		return nil, false, fmt.Sprintf("cannot read %s; the accounts holding the Docker socket's group were not audited", c.GroupPath)
+		return nil, false, fmt.Sprintf("cannot read %s; the accounts in the Docker socket's group "+
+			"were not checked", c.GroupPath)
 	}
 	accounts, err := c.accounts()
 	if err != nil {
-		return nil, false, fmt.Sprintf("cannot read %s; the accounts holding the Docker socket's group were not audited", c.PasswdPath)
+		return nil, false, fmt.Sprintf("cannot read %s; the accounts in the Docker socket's group "+
+			"were not checked", c.PasswdPath)
 	}
 
 	held := map[string]bool{}

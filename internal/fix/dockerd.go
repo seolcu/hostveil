@@ -28,8 +28,9 @@ var dockerdValidate = []string{"dockerd", "--validate", "--config-file", VerifyP
 
 var restartDocker = [][]string{{"systemctl", "restart", "docker"}}
 
-const dockerdRevertNote = "If the daemon refuses to start with the new file, Hostveil puts the old one back and starts it again. " +
-	"The file edit has a checkpoint, and rolling it back restarts Docker under the original."
+const dockerdRestartNote = "Restarting Docker stops every container. Containers with a restart policy start again, and " +
+	"you have to start the others yourself. If Docker does not start with the new file, Hostveil restores the old one " +
+	"and starts Docker again. " + canRollBack + " Rolling back restarts Docker as well."
 
 func daemonJSONPath(f model.Finding) (string, error) {
 	p := f.Metadata["daemon_json"]
@@ -60,12 +61,11 @@ func daemonDefaultFix(f model.Finding, key, raw, label, benefit, risk string) (F
 	}
 	setting := fmt.Sprintf("%q: %s", key, raw)
 	now := daemonKeyEdit(p, key, raw, "Set "+setting+" in "+p+" and restart Docker now", benefit,
-		risk+" Restarting Docker stops every container on the host and starts the ones with a restart policy again; "+
-			"anything started by hand stays down. "+dockerdRevertNote)
+		risk+" "+dockerdRestartNote)
 	now.AfterWrite = restartDocker
-	later := daemonKeyEdit(p, key, raw, "Set "+setting+" in "+p+"; restart Docker yourself later", benefit,
-		risk+" Nothing changes until Docker restarts, and the finding is reported until then. "+
-			"The file edit has a checkpoint.")
+	later := daemonKeyEdit(p, key, raw, "Set "+setting+" in "+p+", and restart Docker later "+
+		"yourself", benefit,
+		risk+" Nothing changes until Docker restarts, and this finding stays until then. "+canRollBack)
 	later.TakesEffectOn = "`systemctl restart docker`"
 	return Fix{
 		Label: label, Kind: model.RemediationReview, IndividualOnly: true,
@@ -74,23 +74,24 @@ func daemonDefaultFix(f model.Finding, key, raw, label, benefit, risk string) (F
 }
 
 func buildDockerdNoNewPrivileges(f model.Finding) (Fix, error) {
-	return daemonDefaultFix(f, "no-new-privileges", "true", "Make no-new-privileges the daemon default",
-		"Every container started from now on runs with no-new-privileges, so a setuid binary inside one "+
-			"can no longer turn a foothold in an application into root in its container.",
-		"A container that relies on setuid escalation: sudo inside the container, an image whose entrypoint "+
-			"switches users through a setuid helper: fails once recreated, and needs "+
-			"`security_opt: [\"no-new-privileges:false\"]` to opt back out.")
+	return daemonDefaultFix(f, "no-new-privileges", "true", "Turn on no-new-privileges for all "+
+		"containers",
+		"In every container started from now on, a program can no longer gain root through a setuid "+
+			"file.",
+		"A container that needs a setuid file, for example because it runs sudo or switches users "+
+			"that way, stops working once you recreate it. Add `security_opt: "+
+			"[\"no-new-privileges:false\"]` to that container to turn the setting off for it.")
 }
 
 func buildDockerdUsernsRemap(f model.Finding) (Fix, error) {
 	return daemonDefaultFix(f, "userns-remap", `"default"`, "Turn on user-namespace remapping",
-		"Root inside a container becomes an unprivileged UID on the host, so an escape or a careless "+
-			"bind mount no longer lands as real root.",
-		"This is the most disruptive daemon setting there is. Docker keeps remapped images and containers "+
-			"in a separate storage directory, so every existing container and image disappears from "+
-			"`docker ps -a` and `docker images` until it is turned off again, and pulls start from nothing. "+
-			"Bind-mounted host files owned by root become unwritable to the remapped root. Containers using "+
-			"privileged mode, host networking or host PID cannot run under it at all.")
+		"Root in a container is an ordinary user on the host, so an attacker who breaks out is not "+
+			"root there.",
+		"All your containers and images disappear from Docker until you turn this off again, because "+
+			"Docker keeps remapped ones in a separate directory. You have to pull and create them "+
+			"again. Containers can no longer write to mounted host files that belong to root. "+
+			"Containers with privileged mode, host networking or the host's PID namespace do not run "+
+			"unless you add `userns_mode: host` to them.")
 }
 
 func buildDockerdLiveRestore(f model.Finding) (Fix, error) {
@@ -99,20 +100,18 @@ func buildDockerdLiveRestore(f model.Finding) (Fix, error) {
 		return Fix{}, err
 	}
 	a := daemonKeyEdit(p, "live-restore", "true", `Set "live-restore": true in `+p+" and reload Docker",
-		"Containers keep running while the daemon restarts, so upgrading Docker stops being an outage and "+
-			"stops being the update that gets put off.",
-		"Docker picks this setting up on a reload, so applying it stops nothing. It is unsupported in swarm "+
-			"mode, and a daemon that cannot use it keeps running without it. If the daemon refuses the new "+
-			"file, Hostveil puts the old one back and reloads again. Rolling it back restarts Docker, because "+
-			"a reload does not turn the setting off again; with live-restore still on at that moment, the "+
-			"containers keep running through it.")
+		"Containers keep running while Docker restarts, so you can update Docker without stopping "+
+			"your services.",
+		"Applying this stops no container. It is not supported in swarm mode. If Docker refuses the "+
+			"new file, Hostveil restores the old one. "+canRollBack+" Rolling back restarts "+
+			"Docker, and containers keep running if live-restore is still on at that moment.")
 	a.AfterWrite = [][]string{{"systemctl", "reload", "docker"}}
 	// A reload applies the keys the file has and leaves the rest as they are,
 	// so the rollback, which removes the key, needs a restart.
 	a.AfterRestore = restartDocker
 	// Auto: the reload stops no container, and the checker reports this only
 	// on a host that is not a swarm node.
-	return Fix{Label: "Keep containers running across daemon restarts", Kind: model.RemediationAuto,
+	return Fix{Label: "Keep containers running while Docker restarts", Kind: model.RemediationAuto,
 		Actions: []Action{a}}, nil
 }
 
@@ -128,12 +127,11 @@ func splitList(s string) []string {
 // a finding that names both is declined.
 func removeTCPAction(f model.Finding) (Action, error) {
 	fileEPs, unitEPs := splitList(f.Metadata["file_endpoints"]), splitList(f.Metadata["unit_endpoints"])
-	benefit := "Nothing on the network can reach the Docker API any more, which closes a port that is root on " +
-		"this host for anyone who can connect to it."
-	risk := "Anything that administers this daemon over TCP from another machine; a Portainer or Docker " +
-		"context on your laptop, a CI runner, a remote agent; loses it. `DOCKER_HOST=ssh://user@host` is the " +
-		"supported replacement and needs no open port. Restarting Docker stops every container and starts the " +
-		"ones with a restart policy again. " + dockerdRevertNote
+	benefit := "Nobody on the network can reach the Docker API, which gives root on this host to " +
+		"anyone who can connect."
+	risk := "Anything that manages this Docker over TCP from another machine loses access, such as " +
+		"Portainer, a Docker context on your laptop or a CI runner. Use " +
+		"`DOCKER_HOST=ssh://user@host` instead, which needs no open port. " + dockerdRestartNote
 	switch {
 	case len(fileEPs) > 0 && len(unitEPs) == 0:
 		p, err := daemonJSONPath(f)
@@ -158,7 +156,8 @@ func removeTCPAction(f model.Finding) (Action, error) {
 	case len(unitEPs) > 0 && len(fileEPs) == 0:
 		return unitWithoutEndpoints(f, unitEPs, benefit, risk)
 	default:
-		return Action{}, fmt.Errorf("finding %s: the endpoints are declared in both daemon.json and the unit, so no single edit removes them", f.ID)
+		return Action{}, fmt.Errorf("finding %s: the network addresses are set in both daemon.json "+
+			"and the systemd unit, so no single edit removes them", f.ID)
 	}
 }
 
@@ -167,10 +166,12 @@ func removeTCPAction(f model.Finding) (Action, error) {
 func unitWithoutEndpoints(f model.Finding, eps []string, benefit, risk string) (Action, error) {
 	unit, argv := f.Metadata["unit"], f.Metadata["execstart"]
 	if unit == "" || argv == "" {
-		return Action{}, fmt.Errorf("finding %s: the unit has more than one ExecStart, or none was read, so there is no single command line to rewrite", f.ID)
+		return Action{}, fmt.Errorf("finding %s: Hostveil could not read a single ExecStart line "+
+			"from the systemd unit, so it does not know what to change", f.ID)
 	}
 	if strings.ContainsAny(argv, "\"'\\$%") {
-		return Action{}, fmt.Errorf("finding %s: the unit's command line carries quoting or specifiers this fix will not re-render", f.ID)
+		return Action{}, fmt.Errorf("finding %s: the ExecStart line in the systemd unit has quotes "+
+			"or specifiers that Hostveil cannot safely rewrite", f.ID)
 	}
 	var kept []string
 	fields := strings.Fields(argv)
@@ -197,8 +198,9 @@ func unitWithoutEndpoints(f model.Finding, eps []string, benefit, risk string) (
 	return Action{
 		Label:   "Override " + unit + "'s ExecStart without " + strings.Join(eps, ", ") + ", then restart it",
 		Benefit: benefit,
-		Warning: risk + " The override is a new drop-in, " + dropin + "; rolling back deletes it.",
-		Kind:    ActionEdit, Path: dropin, CreateIfMissing: true,
+		Warning: risk + " The change goes into a new file, " + dropin + ", which rolling back " +
+			"deletes.",
+		Kind: ActionEdit, Path: dropin, CreateIfMissing: true,
 		Transform: func(in []byte) ([]byte, error) {
 			if len(in) > 0 && string(in) != content {
 				return nil, fmt.Errorf("%s already exists with other content", dropin)
@@ -214,7 +216,7 @@ func buildDockerdRemoveTCP(f model.Finding) (Fix, error) {
 	if err != nil {
 		return Fix{}, err
 	}
-	return Fix{Label: "Take the Docker API off the network", Kind: model.RemediationReview,
+	return Fix{Label: "Close the Docker API to the network", Kind: model.RemediationReview,
 		IndividualOnly: true, Actions: []Action{a}}, nil
 }
 
@@ -227,11 +229,9 @@ func buildDockerdRequireClientCerts(f model.Finding) (Fix, error) {
 	if f.Metadata["unit_endpoints"] == "" && f.Metadata["daemon_json"] != "" {
 		verify := daemonKeyEdit(f.Metadata["daemon_json"], "tlsverify", "true",
 			`Set "tlsverify": true in `+f.Metadata["daemon_json"]+" and restart Docker",
-			"The API keeps listening, but only clients holding a certificate your CA signed can use it, which "+
-				"turns encryption into authentication.",
-			"The daemon needs \"tlscacert\" naming the CA that signs your client certificates; without it Docker "+
-				"refuses to start. Every client that connects today without a certificate is refused afterwards. "+
-				"Restarting Docker stops every container and starts the ones with a restart policy again. "+dockerdRevertNote)
+			"Only clients with a certificate signed by your CA can use the Docker API.",
+			"\"tlscacert\" must point to the CA that signs your client certificates, or Docker does "+
+				"not start. Every client without a certificate is refused afterwards. "+dockerdRestartNote)
 		verify.AfterWrite = restartDocker
 		actions = append(actions, verify)
 	}
@@ -255,15 +255,14 @@ func buildDockerdSocketMode(f model.Finding) (Fix, error) {
 		return Fix{}, fmt.Errorf("finding %s names no socket", f.ID)
 	}
 	dropin := "/etc/systemd/system/docker.socket.d/99-hostveil.conf"
-	return Fix{Label: "Make the Docker socket group-only", Kind: model.RemediationReview, IndividualOnly: true,
+	return Fix{Label: "Let only the docker group use the Docker socket", Kind: model.RemediationReview, IndividualOnly: true,
 		Actions: []Action{{
-			Label: "Set SocketMode=0660 in " + dropin + " and chmod the live socket",
-			Benefit: "Only root and the socket's group can reach the Docker API, so an ordinary account or a " +
-				"compromised service on this host can no longer become root through it.",
-			Warning: "Any account or service that reached Docker only because the socket was world-writable; " +
-				"not through the group; loses access now. Add it to the group if it should keep it. The drop-in " +
-				"is a new file with a checkpoint; rolling back deletes it, but the live socket keeps mode 0660 " +
-				"until Docker next recreates it.",
+			Label: "Set SocketMode=0660 in " + dropin + " and change the socket's permissions now",
+			Benefit: "Only root and the socket's group can use Docker. Other accounts on this host " +
+				"can no longer become root through it.",
+			Warning: "An account or a service that uses Docker without being in the group loses " +
+				"access. Add it to the group if it needs Docker. " + canRollBack + " Rolling back " +
+				"deletes the new file, but the socket keeps mode 0660 until Docker creates it again.",
 			Kind: ActionEdit, Path: dropin, CreateIfMissing: true,
 			Transform: func(in []byte) ([]byte, error) {
 				const content = "[Socket]\nSocketMode=0660\n"
@@ -285,13 +284,13 @@ func buildDockerdRemoveGroupMember(f model.Finding) (Fix, error) {
 	return Fix{Label: "Remove " + member + " from the " + group + " group", Kind: model.RemediationReview,
 		IndividualOnly: true, Actions: []Action{{
 			Label: "Remove " + member + " from " + group + " (`gpasswd -d`)",
-			Benefit: member + " can no longer become root on this host through the Docker API, which takes a " +
-				"password-free, unlogged root grant away from an account that may not need it.",
-			Warning: "If " + member + " is how you administer containers, `docker` stops working for it without " +
-				"sudo; if it is a service (Portainer's agent, Watchtower, a CI runner) that service stops being " +
-				"able to manage containers. Do not remove the account you are using right now until you have " +
-				"another route in. Existing sessions keep the group until they log out. There is no checkpoint: " +
-				"to reverse it, `usermod -aG " + group + " " + member + "`.",
+			Benefit: member + " can no longer become root on this host through Docker, which asks " +
+				"for no password and leaves no trace in the sudo log.",
+			Warning: "If " + member + " is your own account, you have to use sudo with `docker` from " +
+				"now on. If it belongs to a service (Portainer's agent, Watchtower, a CI runner), " +
+				"that service can no longer manage containers. Do not remove the account you are " +
+				"using now until you have another way in. Sessions that are open keep the group " +
+				"until they log out. " + noRollback + " To undo it, run `usermod -aG " + group + " " + member + "`.",
 			Kind:     ActionExec,
 			Commands: [][]string{{"gpasswd", "-d", member, group}},
 		}}}, nil

@@ -53,7 +53,7 @@ var recommendedFirst = map[string]struct{ label, why string }{
 		why:   "an image built to run without root is far more often built for the first regular user than for nobody",
 	},
 	"proxy.no-scan-jail": {
-		label: "fail2ban's own default",
+		label: "fail2ban's default",
 		why:   "an unattended batch applying this should not also be the one picking the longer, harder-to-notice-and-undo ban",
 	},
 }
@@ -77,7 +77,7 @@ func TestTheFirstAlternativeIsTheRecommendedOne(t *testing.T) {
 
 		want, named := recommendedFirst[id]
 		if strings.HasPrefix(id, "sysctl.") {
-			want, named = struct{ label, why string }{"Persist", sysctlRecommendedWhy}, true
+			want, named = struct{ label, why string }{"permanently", sysctlRecommendedWhy}, true
 		}
 		if !named {
 			t.Errorf("%s offers %d alternatives and none of them is written down as the recommendation; "+

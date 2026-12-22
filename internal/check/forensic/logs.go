@@ -36,11 +36,12 @@ func (c *Checker) checkTimeSync(ctx context.Context, env platform.Env) ([]model.
 	return []model.Finding{model.NewFinding("forensic.time-unsynced",
 		"The system clock is not synchronised",
 		model.SeverityLow, model.SourceForensic, model.RemediationManual,
-		model.WithDescription("The clock has not been synchronised with a time server (NTP="+ntp+"), so the times in "+
-			"every log on this host may be off by an unknown amount. Putting events in order, and matching them "+
-			"against anyone else's logs: depends on those times."),
-		model.WithHowToFix("Run `timedatectl set-ntp true`, or configure chrony or systemd-timesyncd with a time "+
-			"server you trust, and confirm with `timedatectl` that \"System clock synchronized\" reads yes."),
+		model.WithDescription("The clock is not synchronised with a time server (NTP="+ntp+"), so "+
+			"the times in this host's logs may be wrong. That makes it hard to tell what happened in "+
+			"which order."),
+		model.WithHowToFix("Run `timedatectl set-ntp true`, or set up chrony or "+
+			"systemd-timesyncd. Then check that `timedatectl` shows \"System clock synchronized: "+
+			"yes\"."),
 		model.WithEvidence("NTPSynchronized", synced),
 		model.WithEvidence("NTP", ntp),
 	)}, true
@@ -215,12 +216,11 @@ func (c *Checker) checkLogrotate() ([]model.Finding, bool) {
 			model.WithMetadata("logrotate_file", p),
 			model.WithMetadata("default_period", defPer),
 			model.WithMetadata("default_rotate", strconv.Itoa(defRot)),
-			model.WithDescription(fmt.Sprintf("%s keeps %s for about %d days before deleting them. Most intrusions "+
-				"are noticed weeks after they began; by then the authentication and access records that would show "+
-				"how they began have been rotated away.", p, strings.Join(paths, ", "), shortest)),
-			model.WithHowToFix(fmt.Sprintf("Raise `rotate` in %s so each block keeps at least %d days "+
-				"(for example `rotate %d` with `weekly`, `rotate %d` with `daily`). Rotated logs are compressed, "+
-				"so the extra history costs little disk.", p, retentionDays, RotateFor("weekly"), RotateFor("daily"))),
+			model.WithDescription(fmt.Sprintf("%s keeps %s for about %d days. Break-ins are often "+
+				"noticed weeks later, and the logs that show how one began may be gone by then.", p, strings.Join(paths, ", "), shortest)),
+			model.WithHowToFix(fmt.Sprintf("Raise `rotate` in %s so that each block keeps at "+
+				"least %d days of logs, for example `rotate %d` with `weekly` or `rotate %d` with "+
+				"`daily`. Check that the disk has room for them.", p, retentionDays, RotateFor("weekly"), RotateFor("daily"))),
 			model.WithEvidence("kept for", strconv.Itoa(shortest)+" days"),
 		))
 	}
@@ -291,8 +291,8 @@ func (c *Checker) checkWebLogs() ([]model.Finding, bool) {
 		}
 		if len(missing) > 0 {
 			findings = append(findings, webLogFinding("apache", missing,
-				"add `%I` (bytes received, from mod_logio) and `%D` (time taken) to the LogFormat your CustomLog uses; "+
-					"for example a copy of `combined` named `forensic` with ` %I %D` appended, and switch the CustomLog to it"))
+				"Add `%I` (bytes received, from mod_logio) and `%D` (time taken) to the LogFormat "+
+					"that your CustomLog uses."))
 		}
 	}
 	conf, found, nginxOK := c.readGlobs(nginxConfGlobs)
@@ -321,7 +321,8 @@ func (c *Checker) checkWebLogs() ([]model.Finding, bool) {
 		}
 		if len(missing) > 0 {
 			findings = append(findings, webLogFinding("nginx", missing,
-				"define a `log_format` that adds `$request_length` and `$request_time` to the combined fields and name it in each `access_log`"))
+				"Define a `log_format` that adds `$request_length` and `$request_time` to the "+
+					"`combined` fields, and name it in each `access_log`."))
 		}
 	}
 	return findings, apacheOK && nginxOK
@@ -367,11 +368,11 @@ func webLogFinding(server string, logs []string, how string) model.Finding {
 		"The web access log does not record request sizes",
 		model.SeverityLow, model.SourceForensic, model.RemediationManual,
 		model.WithService(server),
-		model.WithDescription("The "+server+" access log ("+strings.Join(logs, ", ")+") records each request's URL and "+
-			"status but not how large it was. An exploit carried in a request body looks, in that log, exactly like "+
-			"the ordinary requests to the same page around it, so after a vulnerability is announced there is no way "+
-			"to tell from the log whether this host was hit."),
-		model.WithHowToFix("To record it, "+how+", then reload "+server+"."),
+		model.WithDescription("The "+server+" access log ("+strings.Join(logs, ", ")+") records "+
+			"the address and status of each request, but not its size. An attack hidden in the data "+
+			"sent with a request then looks like any other request to that page, so the log may not "+
+			"show whether this host was attacked."),
+		model.WithHowToFix(how+" Then reload "+server+"."),
 		model.WithEvidence("server", server),
 	)
 }
@@ -397,13 +398,14 @@ func (c *Checker) checkRemoteLog(ctx context.Context, env platform.Env) ([]model
 		return nil, false
 	}
 	return []model.Finding{model.NewFinding("forensic.no-remote-log",
-		"Every log is kept only on this host",
+		"Logs are not sent to another machine",
 		model.SeverityLow, model.SourceForensic, model.RemediationManual,
-		model.WithDescription("Neither rsyslog nor systemd-journal-upload sends logs anywhere else. Anyone who gains "+
-			"root here can edit or delete every record of how they did it, and an intruder who knows what they are "+
-			"doing will."),
-		model.WithHowToFix("Forward at least the authentication log to another machine you control: an rsyslog "+
-			"`*.* @@logs.example:514` line, or systemd-journal-upload to a systemd-journal-remote host."),
+		model.WithDescription("Hostveil found no log forwarding in rsyslog and no running "+
+			"systemd-journal-upload. An attacker who becomes root can change or delete every log "+
+			"that is kept only on this host. Hostveil does not detect other programs that send logs."),
+		model.WithHowToFix("Send at least the authentication log to another machine you control. "+
+			"Use an rsyslog line such as `*.* @@logs.example:514`, or systemd-journal-upload to a "+
+			"machine that runs systemd-journal-remote."),
 	)}, true
 }
 
@@ -422,14 +424,16 @@ func (c *Checker) checkDockerLog() ([]model.Finding, bool) {
 	}
 	if strings.EqualFold(strings.TrimSpace(cfg.LogDriver), "none") {
 		return []model.Finding{model.NewFinding("forensic.docker-log-disabled",
-			"Docker discards all container logs",
+			"Docker keeps no container logs by default",
 			model.SeverityLow, model.SourceForensic, model.RemediationManual,
 			model.WithService("docker"),
-			model.WithDescription("/etc/docker/daemon.json sets `log-driver` to `none`, so Docker drops standard output "+
-				"and standard error from every container. If a containerized web app or proxy is compromised, no "+
-				"container log remains to inspect."),
-			model.WithHowToFix("Change `log-driver` in `/etc/docker/daemon.json` to `json-file` (with `max-size` and "+
-				"`max-file` options) or `local`, then restart the Docker daemon during a maintenance window."),
+			model.WithDescription("`log-driver` is `none` in /etc/docker/daemon.json, so Docker "+
+				"throws away the output of every container that does not set its own log driver. If "+
+				"one of them is attacked, there is no container log to check."),
+			model.WithHowToFix("In /etc/docker/daemon.json, change `log-driver` to `local`, or to "+
+				"`json-file` with the `max-size` and `max-file` options. Restart Docker when a short "+
+				"outage is acceptable, then recreate the containers so that they use the new "+
+				"setting."),
 			model.WithEvidence("log-driver", cfg.LogDriver),
 		)}, true
 	}

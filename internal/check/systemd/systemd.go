@@ -69,13 +69,13 @@ func (*Checker) Source() model.Source { return model.SourceSystemd }
 // and the domain would score 100.
 func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string) {
 	if env.ServiceManager != platform.SMSystemd {
-		return false, "systemd is not this host's service manager; there are no units to audit"
+		return false, "this host does not use systemd, so there are no systemd services to check"
 	}
 	if !platform.Has(env.Runner, "systemctl") {
-		return false, "systemctl is not installed; units cannot be read"
+		return false, "systemctl is not installed; services were not checked"
 	}
 	if _, err := env.Runner.Run(ctx, "systemctl", "show", "--property=Version"); err != nil {
-		return false, "systemd did not answer; units cannot be read"
+		return false, "systemd did not answer; services were not checked"
 	}
 	return true, ""
 }
@@ -86,7 +86,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	props := "--property=" + strings.Join(showProperties, ",")
 	out, err := env.Runner.Run(ctx, "systemctl", "show", "*.service", props)
 	if err != nil {
-		return nil, fmt.Errorf("listing service units: %w", err)
+		return nil, fmt.Errorf("cannot list systemd services: %w", err)
 	}
 	units := parseUnits(string(out))
 
@@ -97,7 +97,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		more, err := env.Runner.Run(ctx, "systemctl", append(append([]string{"show"}, missing...), props)...)
 		if err != nil {
 			partial = &check.PartialError{
-				Reason: fmt.Sprintf("cannot read %d unit file(s) systemd has not loaded: %v", len(missing), err),
+				Reason: fmt.Sprintf("cannot read %d unit file(s) that systemd has not loaded; they "+
+					"were not checked: %v", len(missing), err),
 			}
 		} else {
 			units = append(units, parseUnits(string(more))...)

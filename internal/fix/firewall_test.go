@@ -13,7 +13,7 @@ func firewallFinding(opts ...model.FindingOption) model.Finding {
 		model.WithEvidence("available", "ufw"),
 		model.WithEvidence("ssh_port", "22"),
 	}
-	return model.NewFinding("firewall.inactive", "No active host firewall", model.SeverityHigh,
+	return model.NewFinding("firewall.inactive", "No firewall is on", model.SeverityHigh,
 		model.SourceFirewall, model.RemediationReview, append(base, opts...)...)
 }
 

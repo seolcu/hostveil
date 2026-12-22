@@ -118,13 +118,15 @@ func (c *Checker) readConfig(ctx context.Context, env platform.Env) (config, boo
 	// control of the sockets, so an unreadable daemon.json is a gap too.
 	if unitReason != "" {
 		if len(failed) > 0 {
-			return config{}, false, failed[0] + " and " + unitReason +
-				": the API socket and TLS settings were not audited"
+			return config{}, false, failed[0] + " and " + unitReason + "; whether the Docker API is " +
+				"open to the network was not checked"
 		}
-		return config{}, false, unitReason + ": the API socket and TLS settings were not audited"
+		return config{}, false, unitReason + "; whether the Docker API is open to the network was " +
+			"not checked"
 	}
 	if len(failed) > 0 {
-		return config{}, false, failed[0] + ": the API socket and TLS settings were not audited"
+		return config{}, false, failed[0] + "; whether the Docker API is open to the network was not " +
+			"checked"
 	}
 	return cfg, true, ""
 }
@@ -167,14 +169,16 @@ func readDaemonJSON(path string) (config, error) {
 // from a unit with no flags. reason says why the unit could not be read.
 func (c *Checker) readUnit(ctx context.Context, env platform.Env) (hosts []string, tls, verify bool, argvs []string, reason string) {
 	if env.ServiceManager != platform.SMSystemd {
-		return nil, false, false, nil, "this host does not run systemd, so the daemon's own start-up flags could not be read"
+		return nil, false, false, nil, "this host does not run systemd, so Docker's start-up options " +
+			"could not be read"
 	}
 	out, err := env.Runner.Run(ctx, "systemctl", "show", c.Unit, "--property=LoadState,ExecStart", "--no-pager")
 	if err != nil {
 		return nil, false, false, nil, "cannot inspect the " + c.Unit + " unit"
 	}
 	if state := platform.ShowProperty(string(out), "LoadState"); state != "loaded" {
-		return nil, false, false, nil, "systemd has no " + c.Unit + " (LoadState=" + state + "), so the daemon's start-up flags could not be read"
+		return nil, false, false, nil, "systemd has no " + c.Unit + " (LoadState=" + state + "), so " +
+			"Docker's start-up options could not be read"
 	}
 	argvs = platform.ExecStartArgv(string(out))
 	for _, argv := range argvs {

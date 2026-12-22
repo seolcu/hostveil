@@ -38,7 +38,8 @@ func (c *Checker) quadletDirs() []string {
 func (c *Checker) quadlets(env platform.Env) (units []quadletUnit, gap string) {
 	units, unread := discoverQuadlets(c.quadletDirs())
 	if len(unread) > 0 && platform.Has(env.Runner, "podman") {
-		gap = "cannot read " + check.ListPaths(unread) + "; Podman Quadlet units there were not audited; re-run with sudo"
+		gap = "cannot read " + check.ListPaths(unread) + "; Podman Quadlet units there were not " +
+			"checked; re-run with sudo"
 	}
 	return units, gap
 }
@@ -56,7 +57,7 @@ func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string
 		if gap != "" {
 			return false, reason + "; " + gap
 		}
-		return false, reason + "; nothing to audit"
+		return false, reason + "; no containers to check"
 	}
 	return true, ""
 }
@@ -77,7 +78,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 
 	if ok, reason := platform.DockerReachable(ctx, env.Runner); !ok {
 		if platform.Has(env.Runner, "docker") {
-			cov.Missed(0, reason+": Docker's containers were not audited")
+			cov.Missed(0, reason+"; Docker containers were not checked")
 		}
 		return findings, cov.Err()
 	}
@@ -114,15 +115,16 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	if err != nil {
 		// The compose half was covered, so keep its findings. The containers
 		// that could not be listed have no count.
-		cov.Missed(0, "cannot inspect containers started outside Compose: audited compose projects only")
+		cov.Missed(0, "cannot inspect containers started outside Compose; only Compose projects were "+
+			"checked")
 	}
 	for _, c := range standalone {
 		findings = append(findings, auditContainer(c)...)
 	}
 
 	if len(unparsed) > 0 {
-		cov.Missed(len(unparsed), "cannot parse compose file(s): "+strings.Join(unparsed, ", ")+
-			"; services defined there were not audited")
+		cov.Missed(len(unparsed), "cannot parse "+strings.Join(unparsed, ", ")+"; the services "+
+			"in it were not checked")
 	}
 	return findings, cov.Err()
 }
@@ -168,8 +170,9 @@ func auditContainer(c compose.Container) []model.Finding {
 		// fix.WhyNoFix has no answer for these IDs, because a compose service does
 		// have a fix for them.
 		f.WhyNoFix = "This container was started with `docker run`, so there is no Compose file for Hostveil to edit."
-		f.HowToFix = "This container was started with `docker run`, so there is no Compose file to edit. " +
-			"Recreate it with the corrected flag, or move it into a compose file where Hostveil can fix it for you. " + f.HowToFix
+		f.HowToFix = "This container was started with `docker run`, so there is no Compose file to " +
+			"edit. Create it again with the corrected option, or move it to a Compose file so that " +
+			"Hostveil can fix it. " + f.HowToFix
 		f.Evidence = mergeMeta(f.Evidence, map[string]string{"managed_by": "docker run"})
 		out = append(out, f)
 	}
@@ -210,8 +213,10 @@ func rulePrivileged(s compose.Service) (model.Finding, bool) {
 		return model.Finding{}, false
 	}
 	return f("ds001", "Container runs in privileged mode", model.SeverityHigh, model.RemediationReview, s.Name,
-		model.WithDescription("Privileged mode gives the container almost all of the host's root capabilities. If it is compromised, the attacker effectively owns the host."),
-		model.WithHowToFix("Remove `privileged: true`. If the container needs a specific capability, add just that one with `cap_add` instead."),
+		model.WithDescription("Privileged mode gives the container almost all of root's powers on "+
+			"the host. An attacker who takes over the container can take over the host."),
+		model.WithHowToFix("Remove `privileged: true`. If the container needs one specific "+
+			"capability, add only that one with `cap_add`."),
 	), true
 }
 
@@ -222,9 +227,12 @@ func ruleDockerSocket(s compose.Service) (model.Finding, bool) {
 	for _, v := range s.Volumes {
 		src := strings.TrimSuffix(v.Source, "/")
 		if src == "/var/run/docker.sock" || src == "/run/docker.sock" {
-			return f("ds016", "Docker socket mounted into container", model.SeverityHigh, model.RemediationReview, s.Name,
-				model.WithDescription("Mounting the Docker socket lets the container create other containers and mount the host filesystem; it is equivalent to giving it root on the host, even read-only."),
-				model.WithHowToFix("Remove the docker.sock volume. If the container needs Docker access, put a socket-proxy in front of it that allows only the specific API calls it needs."),
+			return f("ds016", "Container has the Docker socket", model.SeverityHigh, model.RemediationReview, s.Name,
+				model.WithDescription("A container with the Docker socket can create other "+
+					"containers and mount any directory of the host. That is the same as root on the "+
+					"host, even if the socket is mounted read-only."),
+				model.WithHowToFix("Remove the docker.sock volume. If the container needs Docker, "+
+					"use a socket proxy that allows only the API calls it needs."),
 				model.WithEvidence("mount", v.Source),
 			), true
 		}
@@ -263,9 +271,11 @@ var datastoreImages = map[string]bool{
 }
 
 func ruleExposedDatastore(s compose.Service) (model.Finding, bool) {
-	return exposedImage(s, datastoreImages, "ds018", "Datastore exposed on all network interfaces",
-		"A database or cache published on 0.0.0.0 is reachable from the internet if the host has a public IP. Many datastores have no authentication by default, so anyone can read, wipe, or plant data: a common route to full host takeover.",
-		"Bind the port to 127.0.0.1 (e.g. `127.0.0.1:6379:6379`) so only the host can reach it, and set a strong password. Do not expose datastores to the internet.")
+	return exposedImage(s, datastoreImages, "ds018", "Database is open on all network interfaces",
+		"Anyone who can reach this host on the network can connect to this database or cache, and "+
+			"with a public IP that includes the internet. Many databases have no password by "+
+			"default, so anyone could read, change or delete the data.",
+		"Publish the port on 127.0.0.1 only (e.g. `127.0.0.1:6379:6379`) and set a strong password.")
 }
 
 var adminPanelImages = map[string]bool{
@@ -277,9 +287,12 @@ var adminPanelImages = map[string]bool{
 }
 
 func ruleExposedAdminPanel(s compose.Service) (model.Finding, bool) {
-	return exposedImage(s, adminPanelImages, "ds019", "Admin panel exposed on all network interfaces",
-		"Management UIs like this one are high-value targets. Exposed to the internet they invite credential-stuffing and known-CVE exploitation that can hand over your whole stack.",
-		"Bind the port to 127.0.0.1 and reach it over a VPN or SSH tunnel, or put it behind an authenticating reverse proxy.")
+	return exposedImage(s, adminPanelImages, "ds019", "Admin panel is open on all network interfaces",
+		"Anyone who can reach this host on the network can open this admin panel, and with a public "+
+			"IP that includes the internet. An attacker with a leaked password or a known bug in the "+
+			"panel could take over everything it manages.",
+		"Publish the port on 127.0.0.1 only and connect over a VPN or an SSH tunnel, or put the "+
+			"panel behind a reverse proxy with a login.")
 }
 
 // exposedImage is ds018 and ds019: the service runs one of images and publishes a
@@ -307,9 +320,10 @@ func ruleHostNetwork(s compose.Service) (model.Finding, bool) {
 	if s.NetworkMode != "host" {
 		return model.Finding{}, false
 	}
-	return f("dr001", "Container uses host network mode", model.SeverityHigh, model.RemediationReview, s.Name,
-		model.WithDescription("`network_mode: host` removes network isolation: the container shares the host's interfaces and can bind any port, bypassing Docker's published-port controls and your firewall assumptions."),
-		model.WithHowToFix("Remove `network_mode: host` and publish only the specific ports the service needs."),
+	return f("dr001", "Container uses the host's network", model.SeverityHigh, model.RemediationReview, s.Name,
+		model.WithDescription("With `network_mode: host`, the container can open any port on the "+
+			"host and connect to services that listen only on 127.0.0.1."),
+		model.WithHowToFix("Remove `network_mode: host` and publish only the ports the service needs."),
 	), true
 }
 
@@ -317,9 +331,13 @@ func ruleHostPid(s compose.Service) (model.Finding, bool) {
 	if s.Pid != "host" {
 		return model.Finding{}, false
 	}
-	return f("ds020", "Container shares the host PID namespace", model.SeverityHigh, model.RemediationReview, s.Name,
-		model.WithDescription("`pid: host` lets the container see and signal every process on the host. A compromised container can read other processes' command lines and environment (which often carry credentials) and kill arbitrary services."),
-		model.WithHowToFix("Remove `pid: host` unless the service is a monitoring agent that needs to observe host processes. If it only needs to see one other container, use `pid: \"service:NAME\"` instead."),
+	return f("ds020", "Container shares the host's processes", model.SeverityHigh, model.RemediationReview, s.Name,
+		model.WithDescription("With `pid: host`, the container can see every process on the host and "+
+			"send signals to it. An attacker in the container can read passwords from their command "+
+			"lines and environment variables, or stop them."),
+		model.WithHowToFix("Remove `pid: host` unless this is a monitoring tool that has to see the "+
+			"host's processes. If it only needs to see one other container, use `pid: "+
+			"\"service:NAME\"`."),
 	), true
 }
 
@@ -327,9 +345,12 @@ func ruleHostIpc(s compose.Service) (model.Finding, bool) {
 	if s.Ipc != "host" {
 		return model.Finding{}, false
 	}
-	return f("ds021", "Container shares the host IPC namespace", model.SeverityMedium, model.RemediationReview, s.Name,
-		model.WithDescription("`ipc: host` shares the host's inter-process communication (shared memory, semaphores) with the container. A compromised container can read or tamper with shared memory used by host processes, including other containers' databases."),
-		model.WithHowToFix("Remove `ipc: host`. If two containers need to share memory with each other, use `ipc: \"service:NAME\"` to share between just those two instead of with the whole host."),
+	return f("ds021", "Container shares the host's shared memory", model.SeverityMedium, model.RemediationReview, s.Name,
+		model.WithDescription("With `ipc: host`, the container shares memory with programs on the "+
+			"host. An attacker in the container could read or change the data those programs keep "+
+			"there."),
+		model.WithHowToFix("Remove `ipc: host`. If two containers need to share memory, use `ipc: "+
+			"\"service:NAME\"` so that only those two do."),
 	), true
 }
 
@@ -345,9 +366,11 @@ func ruleSensitiveHostMount(s compose.Service) (model.Finding, bool) {
 			src = "/"
 		}
 		if isSensitivePath(src) {
-			return f("ds017", "Sensitive host path mounted read-write", model.SeverityHigh, model.RemediationReview, s.Name,
-				model.WithDescription("A read-write bind mount of a sensitive host directory lets a compromised container tamper with host files, including adding SSH keys or cron jobs to gain persistence."),
-				model.WithHowToFix("Mount only the exact subdirectory the service needs, and add `:ro` to make it read-only if the service does not write to it."),
+			return f("ds017", "Container can write to a sensitive host directory", model.SeverityHigh, model.RemediationReview, s.Name,
+				model.WithDescription("An attacker in the container can change files on the host, "+
+					"for example by adding an SSH key or a cron job to keep access."),
+				model.WithHowToFix("Mount only the subdirectory the service needs. If the service "+
+					"does not write to it, add `:ro` to make it read-only."),
 				model.WithEvidence("mount", v.Source),
 			), true
 		}
@@ -367,9 +390,11 @@ var dangerousCaps = map[string]bool{
 func ruleDangerousCaps(s compose.Service) (model.Finding, bool) {
 	for _, c := range s.CapAdd {
 		if dangerousCaps[strings.TrimPrefix(strings.ToUpper(c), "CAP_")] {
-			return f("ds005", "Container adds a dangerous Linux capability", model.SeverityHigh, model.RemediationReview, s.Name,
-				model.WithDescription("Capabilities like SYS_ADMIN or SYS_MODULE let a container manipulate the kernel or host devices, which can be escalated to a full container escape."),
-				model.WithHowToFix("Remove the capability from `cap_add` unless the service truly needs it. Prefer granting the narrowest capability that works."),
+			return f("ds005", "Container has a dangerous Linux capability", model.SeverityHigh, model.RemediationReview, s.Name,
+				model.WithDescription("Some capabilities, such as SYS_ADMIN or SYS_MODULE, let a "+
+					"container change the kernel or the host's devices. An attacker can use them to "+
+					"break out of the container."),
+				model.WithHowToFix("Remove the capability from `cap_add` unless the service needs it."),
 				model.WithEvidence("capability", c),
 			), true
 		}
@@ -388,8 +413,9 @@ func ruleNoNewPrivileges(s compose.Service) (model.Finding, bool) {
 			return model.Finding{}, false
 		}
 	}
-	return f("ds006", "Missing no-new-privileges hardening", model.SeverityMedium, model.RemediationAuto, s.Name,
-		model.WithDescription("Without `no-new-privileges`, a process in the container can gain extra privileges through setuid binaries, widening the blast radius of a compromise."),
+	return f("ds006", "Container does not set no-new-privileges", model.SeverityMedium, model.RemediationAuto, s.Name,
+		model.WithDescription("Without `no-new-privileges`, a program in the container can gain root "+
+			"inside it through a setuid file, which runs with its owner's rights."),
 		model.WithHowToFix("Add `security_opt: [\"no-new-privileges:true\"]` to the service."),
 	), true
 }
@@ -402,8 +428,10 @@ func ruleRunsAsRoot(s compose.Service) (model.Finding, bool) {
 		return model.Finding{}, false
 	}
 	return f("ds009", "Container runs as root", model.SeverityMedium, model.RemediationReview, s.Name,
-		model.WithDescription("Running as root inside the container means a container escape lands as root on the host. Most services do not need root."),
-		model.WithHowToFix("Set a non-root `user:` (e.g. a UID like `1000:1000`) if the image supports it."),
+		model.WithDescription("An attacker who breaks out of this container is root on the host. "+
+			"Most services do not need root."),
+		model.WithHowToFix("If the image supports it, set a `user:` other than root (e.g. "+
+			"`1000:1000`)."),
 	), true
 }
 
@@ -414,9 +442,11 @@ func rulePortAllInterfaces(s compose.Service) (model.Finding, bool) {
 	}
 	for _, p := range s.Ports {
 		if p.ExposedOnAllInterfaces() {
-			return f("dr002", "Port published on all network interfaces", model.SeverityMedium, model.RemediationAuto, s.Name,
-				model.WithDescription("A port bound to 0.0.0.0 is reachable from any network the host is on, including the internet if the host has a public IP. Only expose what needs to be public."),
-				model.WithHowToFix("If the service is only used locally or behind a reverse proxy, bind the port to 127.0.0.1 (e.g. `127.0.0.1:8080:80`)."),
+			return f("dr002", "Port is open on all network interfaces", model.SeverityMedium, model.RemediationAuto, s.Name,
+				model.WithDescription("Anyone on a network this host is connected to can reach this "+
+					"port. With a public IP, that includes the internet."),
+				model.WithHowToFix("If only this host or a reverse proxy uses the service, publish "+
+					"the port on 127.0.0.1 only (e.g. `127.0.0.1:8080:80`)."),
 				model.WithEvidence("port", p.HostPort),
 			), true
 		}
@@ -428,9 +458,10 @@ func ruleNoRestart(s compose.Service) (model.Finding, bool) {
 	if r := strings.TrimSpace(s.Restart); r != "" && r != "no" {
 		return model.Finding{}, false
 	}
-	return f("ds008", "No restart policy set", model.SeverityLow, model.RemediationAuto, s.Name,
-		model.WithDescription("Without a restart policy the service stays down after a crash or reboot, which can silently take a security service (or your whole app) offline."),
-		model.WithHowToFix("Add `restart: unless-stopped` so the service comes back automatically."),
+	return f("ds008", "No restart policy", model.SeverityLow, model.RemediationAuto, s.Name,
+		model.WithDescription("Without a restart policy, the service stays down after a crash or a "+
+			"reboot."),
+		model.WithHowToFix("Add `restart: unless-stopped` so the service starts again on its own."),
 	), true
 }
 
@@ -438,9 +469,10 @@ func ruleNoHealthcheck(s compose.Service) (model.Finding, bool) {
 	if s.Healthcheck != nil && !s.Healthcheck.Disabled() {
 		return model.Finding{}, false
 	}
-	return f("ds012", "No healthcheck defined", model.SeverityLow, model.RemediationManual, s.Name,
-		model.WithDescription("A healthcheck lets Docker detect a hung or broken container. Without one, a failed service can appear healthy while it is down."),
-		model.WithHowToFix("Add a `healthcheck:` appropriate to the service (it depends on what the app exposes, so this cannot be filled in automatically)."),
+	return f("ds012", "No healthcheck", model.SeverityLow, model.RemediationManual, s.Name,
+		model.WithDescription("Without a healthcheck, Docker shows a container as running even when "+
+			"the service inside has stopped responding."),
+		model.WithHowToFix("Add a `healthcheck:` that tests whether this service responds."),
 	), true
 }
 
@@ -449,9 +481,11 @@ func ruleNoResourceLimits(s compose.Service) (model.Finding, bool) {
 	if hasMem {
 		return model.Finding{}, false
 	}
-	return f("ds010", "No memory limit set", model.SeverityLow, model.RemediationReview, s.Name,
-		model.WithDescription("Without a memory limit, one runaway or attacker-triggered container can exhaust host RAM and take every other service down with it."),
-		model.WithHowToFix("Set a memory limit, e.g. `mem_limit: 512m` (Compose v2) or under `deploy.resources.limits.memory`."),
+	return f("ds010", "No memory limit", model.SeverityLow, model.RemediationReview, s.Name,
+		model.WithDescription("Without a memory limit, one container can use up the host's memory "+
+			"and take other services down."),
+		model.WithHowToFix("Set a memory limit, e.g. `mem_limit: 512m`, or "+
+			"`deploy.resources.limits.memory`."),
 	), true
 }
 
@@ -459,18 +493,23 @@ func ruleWritableRootFS(s compose.Service) (model.Finding, bool) {
 	if s.ReadOnly {
 		return model.Finding{}, false
 	}
-	return f("ds022", "Container filesystem is writable", model.SeverityLow, model.RemediationReview, s.Name,
-		model.WithDescription("Without `read_only: true`, a compromised process can modify the container's own binaries and drop tools anywhere in its filesystem, making an intrusion easier to deepen and harder to spot."),
-		model.WithHowToFix("Add `read_only: true` and mount `tmpfs` for the paths the service writes to (commonly /tmp and /run). Which paths those are depends on the app, so Hostveil offers /tmp and /run and leaves the rest to you after watching the logs."),
+	return f("ds022", "Container can write to its whole filesystem", model.SeverityLow, model.RemediationReview, s.Name,
+		model.WithDescription("An attacker in the container can change its programs and leave tools "+
+			"behind until the container is recreated."),
+		model.WithHowToFix("Add `read_only: true`, and mount `tmpfs` on the directories the service "+
+			"writes to, usually /tmp and /run. The logs show which other directories it needs."),
 	), true
 }
 
 func ruleSeccompUnconfined(s compose.Service) (model.Finding, bool) {
 	for _, opt := range s.SecurityOpt {
 		if normalizeSecurityOpt(opt) == "seccomp:unconfined" {
-			return f("ds023", "Container disables the seccomp syscall filter", model.SeverityHigh, model.RemediationReview, s.Name,
-				model.WithDescription("seccomp:unconfined removes Docker's default syscall denylist, exposing a compromised container to kernel interfaces that are normally blocked."),
-				model.WithHowToFix("Remove `seccomp:unconfined`, or replace it with a reviewed profile containing only the additional syscalls this application needs.")), true
+			return f("ds023", "Container turns off the seccomp filter", model.SeverityHigh, model.RemediationReview, s.Name,
+				model.WithDescription("Docker's seccomp filter blocks system calls (requests to the "+
+					"kernel) that containers rarely need. Without it, an attacker in the container "+
+					"has more ways to attack the kernel."),
+				model.WithHowToFix("Remove `seccomp:unconfined`. If the application needs a blocked "+
+					"system call, use a profile that allows only that one.")), true
 		}
 	}
 	return model.Finding{}, false
@@ -479,9 +518,11 @@ func ruleSeccompUnconfined(s compose.Service) (model.Finding, bool) {
 func ruleAppArmorUnconfined(s compose.Service) (model.Finding, bool) {
 	for _, opt := range s.SecurityOpt {
 		if normalizeSecurityOpt(opt) == "apparmor:unconfined" {
-			return f("ds024", "Container disables its AppArmor profile", model.SeverityMedium, model.RemediationReview, s.Name,
-				model.WithDescription("apparmor:unconfined removes a host-enforced boundary around the container process and widens what a compromise can read or execute."),
-				model.WithHowToFix("Remove `apparmor:unconfined`, or assign a reviewed application-specific AppArmor profile.")), true
+			return f("ds024", "Container turns off its AppArmor profile", model.SeverityMedium, model.RemediationReview, s.Name,
+				model.WithDescription("AppArmor limits which files and kernel features a container "+
+					"can use. Without it, an attacker in the container can do more."),
+				model.WithHowToFix("Remove `apparmor:unconfined`, or set an AppArmor profile made "+
+					"for this application.")), true
 		}
 	}
 	return model.Finding{}, false
@@ -489,9 +530,12 @@ func ruleAppArmorUnconfined(s compose.Service) (model.Finding, bool) {
 
 func ruleHostUserNamespace(s compose.Service) (model.Finding, bool) {
 	if strings.EqualFold(strings.TrimSpace(s.UsernsMode), "host") {
-		return f("ds026", "Container shares the host user namespace", model.SeverityMedium, model.RemediationReview, s.Name,
-			model.WithDescription("userns_mode: host disables user-namespace remapping for this service when the daemon uses it, making container root map directly to host root."),
-			model.WithHowToFix("Remove `userns_mode: host` after confirming the image works with the daemon's user-namespace mapping.")), true
+		return f("ds026", "Container opts out of user-namespace remapping", model.SeverityMedium, model.RemediationReview, s.Name,
+			model.WithDescription("When Docker's user-namespace remapping is on, root in a container "+
+				"is an ordinary user on the host. `userns_mode: host` turns that off for this "+
+				"container, so its root is the host's root."),
+			model.WithHowToFix("Check that the image works with remapping, then remove `userns_mode: "+
+				"host`.")), true
 	}
 	return model.Finding{}, false
 }
@@ -513,9 +557,11 @@ func ruleInlineSecret(s compose.Service) (model.Finding, bool) {
 		if !secretkey.Matches(k) || !secretkey.LooksLiteral(v) {
 			continue
 		}
-		return f("dr005", "Hardcoded secret in compose environment", model.SeverityHigh, model.RemediationReview, s.Name,
-			model.WithDescription("A secret written directly in the compose file is stored in plaintext, easily leaked via backups or version control, and shared with anyone who can read the file."),
-			model.WithHowToFix("Move the value to a `.env` file or Docker secret and reference it as `${VAR}` in the compose file."),
+		return f("dr005", "Password or key written in the Compose file", model.SeverityHigh, model.RemediationReview, s.Name,
+			model.WithDescription("Anyone who can read the Compose file can read this secret, and it "+
+				"is copied to backups and git along with the file."),
+			model.WithHowToFix("Move the value to a `.env` file or a Docker secret. With a `.env` "+
+				"file, use `${VAR}` in the Compose file."),
 			model.WithEvidence("variable", k),
 		), true
 	}
@@ -526,9 +572,11 @@ func ruleEnvFile(s compose.Service) (model.Finding, bool) {
 	if len(s.EnvFile) == 0 {
 		return model.Finding{}, false
 	}
-	return f("dr004", "Service loads secrets from an env_file", model.SeverityLow, model.RemediationReview, s.Name,
-		model.WithDescription("Env files often hold credentials. Make sure the file is not world-readable and is excluded from version control and backups that leave the host."),
-		model.WithHowToFix("Make the env_file readable only by its owner (`chmod 0600`) and keep it out of version control and off-host backups."),
+	return f("dr004", "Service reads secrets from an env_file", model.SeverityLow, model.RemediationReview, s.Name,
+		model.WithDescription("An env_file often contains passwords. Other accounts on this host may "+
+			"be able to read it, and it can end up in git or in backups."),
+		model.WithHowToFix("Make the env_file readable only by its owner (`chmod 0600`). Keep it out "+
+			"of git and out of backups that leave this host."),
 		model.WithEvidence("env_files", strings.Join(s.EnvFile, model.PathListSeparator)),
 	), true
 }
