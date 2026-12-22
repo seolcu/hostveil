@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/check/checktest"
@@ -125,5 +126,28 @@ func write(t *testing.T, path, body string) {
 	t.Helper()
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// apt reads apt.conf after every fragment in apt.conf.d.
+func TestAptConfWinsOverTheFragments(t *testing.T) {
+	root := t.TempDir()
+	dir := filepath.Join(root, "apt.conf.d")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write(t, filepath.Join(dir, "20auto-upgrades"), `APT::Periodic::Unattended-Upgrade "1";`+"\n")
+	write(t, filepath.Join(root, "apt.conf"), `APT::Periodic::Unattended-Upgrade "0";`+"\n")
+	if got, want := aptOrigin(dir), filepath.Join(root, "apt.conf"); got != want {
+		t.Errorf("aptOrigin = %q, want %q", got, want)
+	}
+
+	c := &Checker{AptConfigPath: filepath.Join(dir, "20auto-upgrades"), AptConfDirPath: dir}
+	env := checktest.New().Script(`APT::Periodic::Unattended-Upgrade "0";`+"\n",
+		"apt-config", "dump", "APT::Periodic::Unattended-Upgrade").Env()
+	fs, _ := c.auditApt(context.Background(), env)
+	f := find(t, fs, "updates.disabled")
+	if !strings.Contains(f.HowToFix, filepath.Join(root, "apt.conf")) || strings.Contains(f.HowToFix, "20auto-upgrades") {
+		t.Errorf("the instruction names a file that does not decide: %s", f.HowToFix)
 	}
 }
