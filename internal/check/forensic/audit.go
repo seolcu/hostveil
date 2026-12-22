@@ -63,8 +63,8 @@ func (c *Checker) serviceUsers() []serviceUser {
 	if !installed {
 		return nil
 	}
-	passwd, ok := c.read("/etc/passwd")
-	if !ok {
+	passwd, found, _ := c.read("/etc/passwd")
+	if !found {
 		return nil
 	}
 	var out []serviceUser

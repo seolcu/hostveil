@@ -293,7 +293,7 @@ func TestJournaldDropInReusesHostveilOwnFiles(t *testing.T) {
 func TestLogrotateDefaultsAndNginxSkipComments(t *testing.T) {
 	h := newHost(t)
 	h.write("/etc/logrotate.conf", "# /var/log/example {\nweekly\nrotate 12\n")
-	rot, per := (&Checker{Root: h.root}).logrotateDefaults()
+	rot, per, _ := (&Checker{Root: h.root}).logrotateDefaults()
 	if rot != 12 || per != "weekly" {
 		t.Errorf("logrotateDefaults = (%d, %q), want (12, weekly)", rot, per)
 	}
@@ -347,5 +347,34 @@ func TestAuditIdentityAndDockerLogDisabled(t *testing.T) {
 	fs, _ = h.scan()
 	if _, ok := ids(fs)["forensic.docker-log-disabled"]; ok {
 		t.Error("flagged forensic.docker-log-disabled when log-driver=json-file")
+	}
+}
+
+func TestAnUnreadableFileIsNotAnAbsentOne(t *testing.T) {
+	for _, tc := range []struct{ file, id, gap string }{
+		{"/etc/rsyslog.d/50-forward.conf", "forensic.no-remote-log", "remote logging"},
+		{"/etc/nginx/conf.d/logs.conf", "forensic.weblog-no-size", "web logs"},
+		{"/etc/logrotate.conf", "forensic.logrotate-short", "logrotate"},
+		{"/etc/logrotate.d/rsyslog", "forensic.logrotate-short", "logrotate"},
+		{"/etc/docker/daemon.json", "forensic.docker-log-disabled", "docker logging"},
+	} {
+		h := newHost(t)
+		h.write("/etc/rsyslog.d/90-remote.conf", "# nothing\n")
+		h.write("/etc/nginx/nginx.conf", "access_log /var/log/nginx/access.log sized;\n")
+		h.write("/etc/logrotate.d/nginx", "/var/log/nginx/*.log {\n\tdaily\n}\n")
+		checktest.Unreadable(t, filepath.Join(h.root, tc.file))
+		fs, err := h.scan()
+		checktest.WantGap(t, err, tc.gap)
+		if _, ok := ids(fs)[tc.id]; ok && tc.file != "/etc/logrotate.d/rsyslog" {
+			t.Errorf("%s is unreadable and may hold the answer, and %s was reported", tc.file, tc.id)
+		}
+	}
+}
+
+func TestASubdirectoryIsNotAnUnreadableFile(t *testing.T) {
+	h := newHost(t)
+	h.write("/etc/nginx/sites-enabled/old/site", "")
+	if _, err := h.scan(); err != nil {
+		t.Errorf("nginx does not read a directory a glob matches: %v", err)
 	}
 }

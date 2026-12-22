@@ -73,13 +73,14 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 
 func (c *Checker) path(p string) string { return filepath.Join(c.Root, p) }
 
-// read returns a file's contents, or ok=false when it is absent or unreadable.
-func (c *Checker) read(p string) (string, bool) {
+// read returns a file's contents. found is false when there is nothing to read, and
+// ok is false when the file exists and could not be read.
+func (c *Checker) read(p string) (src string, found, ok bool) {
 	b, err := os.ReadFile(c.path(p))
 	if err != nil {
-		return "", false
+		return "", false, check.Absent(err)
 	}
-	return string(b), true
+	return string(b), true, true
 }
 
 func (c *Checker) exists(p string) bool {
