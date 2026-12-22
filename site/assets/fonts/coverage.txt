@@ -10,8 +10,8 @@
 
 upstream https://raw.githubusercontent.com/google/fonts/e1118da94a8cb00cf6d06cdac9ef13eb1e5c6ab7
 source ofl/notosanskr/NotoSansKR[wght].ttf sha256:194018e6b2b293a7964f037b25c0249ce1418bc9ab3c971060a03aa57861e252
-font NotoSansKR-400.woff2 45040 sha256:6fa335f4a08acda6aafd7b6bc845f3ac7a0c3f7bf4fc770c2595cdfa5417ca47
-font NotoSansKR-700.woff2 45744 sha256:c621856fc3ae3b0da1a0892c8720cb12e0a01916ea7e40a0c966d3684a8f33a5
+font NotoSansKR-400.woff2 44928 sha256:790f51626ad6b3ef6857a8d4d2494f65877e8c327da9ae9353cc9110b7dbb496
+font NotoSansKR-700.woff2 45696 sha256:870c467719c0ba41951f9e15ac3e4a95f91dc90bb1d71d270bcb06164dd9ecdc
 codepoints 699
 
 가각간갇갈감갑값갔강갖같개거건걷걸검것게겨격견결겼경계고곧골곱곳공과관괄교구국군권규균그근글금급긋기긴길김깁깃깊까깎깜깝깥깨꺼껐
