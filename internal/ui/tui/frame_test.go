@@ -141,12 +141,19 @@ func TestCompactHeaderIsOneRow(t *testing.T) {
 
 // The after-fixes note is drawn whole or left out, never cut to "61 after f".
 func TestHeadroomIsEitherWholeOrOmitted(t *testing.T) {
+	drawn := false
 	for _, w := range []int{44, 60, 80, 120} {
 		m := modeModels(w, 24)["list"]
+		m.report.Score.Overall, m.report.Score.AfterSafeFixes = 40, 61
+		m.report.Score.Applicable = true
 		first, _, _ := strings.Cut(plain(m.View().Content), "\n")
-		if strings.Contains(first, "after") && !strings.Contains(first, "after fixes") {
+		drawn = drawn || strings.Contains(first, "after safe fixes")
+		if strings.Contains(first, "after") && !strings.Contains(first, "after safe fixes") {
 			t.Errorf("width=%d clips the headroom phrase: %q", w, first)
 		}
+	}
+	if !drawn {
+		t.Error("no width drew the note, so this checked nothing")
 	}
 }
 
@@ -201,4 +208,21 @@ func TestOnlyRealKeysAreHighlightedInTheFooter(t *testing.T) {
 // accented reports whether tok appears in rendered wearing the accent.
 func accented(m *appModel, rendered, tok string) bool {
 	return strings.Contains(rendered, m.sty().accent.Render(tok))
+}
+
+// The preview arrives while the list still takes keys, so the cursor can be on
+// another finding by then. y must apply the fix that is on screen.
+func TestApplyUsesThePreviewedFinding(t *testing.T) {
+	m := modeModels(100, 30)["list"]
+	if len(m.active) < 2 {
+		t.Fatal("the fixture needs two findings")
+	}
+	m.active[0].Title, m.active[1].Title = "first", "second"
+	first := m.active[0]
+	m.cursor = 1
+	m.Update(previewMsg{finding: first, preview: m.preview})
+	m.keyPreview("y")
+	if m.mode != modeApplying || m.applyLabel != first.Title {
+		t.Errorf("applying %q (mode %v), want %q", m.applyLabel, m.mode, first.Title)
+	}
 }

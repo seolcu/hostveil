@@ -127,12 +127,18 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		return nil // interrupted before the listener would ever open
 	}
 
+	// Bind before scanning, so a port in use fails at once and leaves no scan
+	// running behind the error.
+	ln, err := net.Listen("tcp", s.addr)
+	if err != nil {
+		return err
+	}
+
 	// Always true here, because this is the first scan.
 	s.progress.begin()
 	go s.runTrackedScan()
 
 	srv := &http.Server{
-		Addr:              s.addr,
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
 		// No WriteTimeout: a fix can take minutes, and cutting the response off
@@ -149,7 +155,7 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 		close(idle)
 	}()
 
-	err := srv.ListenAndServe()
+	err = srv.Serve(ln)
 	if errors.Is(err, http.ErrServerClosed) {
 		<-idle // let the drain finish before the process exits
 		return nil

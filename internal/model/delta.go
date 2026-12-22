@@ -101,7 +101,11 @@ func (d Delta) HasChanges() bool {
 // both scans ran are compared, so turning the opt-in domain on or off does not
 // announce its findings as new or resolved. A report with no Domains compares
 // everything.
+//
+// A finding missing from a domain that lost coverage since prev is left out of
+// Resolved, because this scan may not have been able to see it.
 func ComputeDelta(prev, curr Report) Delta {
+	blind := newlyDegraded(prev, curr)
 	if shared := sharedDomains(prev, curr); shared != nil {
 		prev, curr = onlyDomains(prev, shared), onlyDomains(curr, shared)
 	}
@@ -110,7 +114,7 @@ func ComputeDelta(prev, curr Report) Delta {
 
 	var d Delta
 	for _, f := range prev.Select(Filter{}) {
-		if _, still := currByKey[f.Key()]; !still {
+		if _, still := currByKey[f.Key()]; !still && !blind[f.Source] {
 			d.Resolved = append(d.Resolved, f)
 		}
 	}
@@ -126,6 +130,27 @@ func ComputeDelta(prev, curr Report) Delta {
 		}
 	}
 	return d
+}
+
+// newlyDegraded returns the domains that curr covered only in part, except those
+// prev covered with the same gap.
+func newlyDegraded(prev, curr Report) map[Source]bool {
+	gapBefore := make(map[Source]string, len(prev.Domains))
+	for _, d := range prev.Domains {
+		if d.State == ScanDegraded {
+			gapBefore[d.Source] = d.Reason
+		}
+	}
+	out := map[Source]bool{}
+	for _, d := range curr.Domains {
+		if d.State != ScanDegraded {
+			continue
+		}
+		if before, ok := gapBefore[d.Source]; !ok || before != d.Reason {
+			out[d.Source] = true
+		}
+	}
+	return out
 }
 
 // sharedDomains returns the domains both reports ran, or nil when either

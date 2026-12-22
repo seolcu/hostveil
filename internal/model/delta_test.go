@@ -182,3 +182,24 @@ func TestPointsLeftPendingResolvesConsequences(t *testing.T) {
 			score.Overall, score.Left.Pending, int(score.Overall)+int(score.Left.Pending))
 	}
 }
+
+func TestComputeDeltaDoesNotCallAnUnseenFindingResolved(t *testing.T) {
+	a := NewFinding("compose.ds001", "a", SeverityHigh, SourceCompose, RemediationManual, WithService("app"))
+	at := func(state ScanState, reason string, fs ...Finding) Report {
+		return Report{Findings: fs, Domains: []DomainResult{{Source: SourceCompose, State: state, Reason: reason}}}
+	}
+	for _, tc := range []struct {
+		name       string
+		prev, curr Report
+		resolved   int
+	}{
+		{"coverage lost", at(ScanDone, "", a), at(ScanDegraded, "cannot read app"), 0},
+		{"a different gap", at(ScanDegraded, "cannot read db", a), at(ScanDegraded, "cannot read app"), 0},
+		{"the same gap", at(ScanDegraded, "cannot read db", a), at(ScanDegraded, "cannot read db"), 1},
+		{"coverage regained", at(ScanDegraded, "cannot read db", a), at(ScanDone, ""), 1},
+	} {
+		if got := len(ComputeDelta(tc.prev, tc.curr).Resolved); got != tc.resolved {
+			t.Errorf("%s: %d resolved, want %d", tc.name, got, tc.resolved)
+		}
+	}
+}

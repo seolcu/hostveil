@@ -3,6 +3,8 @@ package report
 import (
 	"strings"
 	"testing"
+
+	"github.com/seolcu/hostveil/internal/model"
 )
 
 func TestExportEveryFormatProducesNonEmptyOutput(t *testing.T) {
@@ -29,5 +31,15 @@ func TestExportUnknownFormatErrorsAndNamesTheChoices(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "markdown") {
 		t.Errorf("error %q should name the valid choices", err.Error())
+	}
+}
+
+func TestAReportWithNothingScannedIsNotCalledClean(t *testing.T) {
+	out, _, err := Export(model.Report{}, "test", "markdown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "clean") || !strings.Contains(string(out), "No domain could be scanned") {
+		t.Errorf("an empty scan reads as a clean host:\n%s", out)
 	}
 }

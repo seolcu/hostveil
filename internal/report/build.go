@@ -25,7 +25,7 @@ func buildDoc(r model.Report, version string) Doc {
 	d.Sections = append(d.Sections, domainsScoreSection(r.Score))
 	d.Sections = append(d.Sections, domainsScannedSection(r.Domains))
 	d.Sections = append(d.Sections, severityLegendSection())
-	d.Sections = append(d.Sections, findingsSections(r.Select(model.Filter{}))...)
+	d.Sections = append(d.Sections, findingsSections(r.Select(model.Filter{}), r.Score.Applicable)...)
 
 	return d
 }
@@ -118,13 +118,17 @@ func severityLegendSection() Section {
 }
 
 // findingsSections groups active findings by severity, in model.SortFindings
-// order.
-func findingsSections(active []model.Finding) []Section {
+// order. scanned is false when no domain ran.
+func findingsSections(active []model.Finding, scanned bool) []Section {
 	model.SortFindings(active)
 
 	header := Section{
 		Heading: fmt.Sprintf("Findings (%d active)", len(active)),
 		Level:   1,
+	}
+	if len(active) == 0 && !scanned {
+		header.Paragraphs = []string{"No domain could be scanned, so this report does not show whether the host is safe."}
+		return []Section{header}
 	}
 	if len(active) == 0 {
 		header.Paragraphs = []string{"No active findings - every domain Hostveil could scan came back clean."}

@@ -244,3 +244,11 @@ func TestDeltaSummaryBoundsNamedListMembers(t *testing.T) {
 		t.Errorf("summary named %d items; it must be bounded:\n%s", n, out)
 	}
 }
+
+func TestDeltaSummaryOmitsAnEmptyService(t *testing.T) {
+	f := model.NewFinding("ssh.rootlogin", "root login", model.SeverityHigh, model.SourceSSH, model.RemediationReview)
+	out := DeltaSummary(model.Delta{Resolved: []model.Finding{f}, Changed: []model.FindingChange{{Previous: f, Current: f}}}, Options{})
+	if !strings.Contains(out, "ssh.rootlogin") || strings.Contains(out, "()") {
+		t.Errorf("host-level finding is printed wrongly:\n%s", out)
+	}
+}
