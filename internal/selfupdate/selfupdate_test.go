@@ -152,6 +152,18 @@ func TestLatestReadsTheVersionOutOfTheRedirect(t *testing.T) {
 	}
 }
 
+func TestAnAddonResolvesToItsOwnRepositoryAndFiles(t *testing.T) {
+	c := stubClient{head: "https://github.com/seolcu/hostveil-triage/releases/tag/v1.2.3"}
+	rel, err := LatestOf(context.Background(), c, Product{Name: "hostveil-triage", Repo: "seolcu/hostveil-triage"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := "https://github.com/seolcu/hostveil-triage/releases/download/v1.2.3/hostveil-triage-"
+	if rel.Sums != base+"checksums.txt" || !strings.HasPrefix(rel.URL, base) {
+		t.Errorf("release = %+v", rel)
+	}
+}
+
 // A 200 where a redirect belongs means something answered instead of GitHub,
 // and treating its body as a version is how a captive portal becomes an
 // install.
@@ -255,7 +267,7 @@ func TestBinaryFromArchiveRejectsUnsafeShapes(t *testing.T) {
 		"duplicate": {{Name: "hostveil", Typeflag: tar.TypeReg}, {Name: "hostveil", Typeflag: tar.TypeReg}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := BinaryFromArchive(archive(entries)); err == nil {
+			if _, err := BinaryFromArchive(Hostveil, archive(entries)); err == nil {
 				t.Fatalf("%s archive was accepted", name)
 			}
 		})
@@ -268,14 +280,14 @@ func TestBinaryFromArchiveRejectsUnsafeShapes(t *testing.T) {
 func TestProvenanceFailureStopsAndAbsenceDoesNot(t *testing.T) {
 	ctx := context.Background()
 
-	checked, err := Provenance(ctx, checktest.New().Without("gh"), "/tmp/x.tar.gz")
+	checked, err := Provenance(ctx, checktest.New().Without("gh"), Hostveil, "/tmp/x.tar.gz")
 	if checked || err != nil {
 		t.Errorf("with no gh installed: checked=%v err=%v, want false and no error", checked, err)
 	}
 
 	failing := checktest.New().Also("gh").
 		Fail(os.ErrPermission, "gh", "attestation", "verify", "/tmp/x.tar.gz", "--repo", Repo)
-	checked, err = Provenance(ctx, failing, "/tmp/x.tar.gz")
+	checked, err = Provenance(ctx, failing, Hostveil, "/tmp/x.tar.gz")
 	if !checked || err == nil {
 		t.Errorf("with gh refusing: checked=%v err=%v, want true and an error", checked, err)
 	}

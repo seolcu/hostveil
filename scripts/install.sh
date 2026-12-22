@@ -83,6 +83,14 @@ uninstall() {
     echo "  Hostveil is not installed at ${target}"
   fi
 
+  # The add-ons Hostveil installed; see internal/addon.
+  local addons=/usr/local/libexec/hostveil
+  if [[ -d "$addons" ]]; then
+    "${SUDO[@]}" rm -f "$addons/hostveil-triage"
+    "${SUDO[@]}" rmdir "$addons" 2>/dev/null || true
+    echo "  ${GREEN}✓${RESET} removed the add-ons in ${addons}"
+  fi
+
   local state="" state_sudo=""
   if [[ -d /var/lib/hostveil ]]; then
     state=/var/lib/hostveil

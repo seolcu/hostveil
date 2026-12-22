@@ -1,7 +1,7 @@
 name: Release
 
 # Runs when a v* tag appears, which happens when a maintainer publishes a
-# release. The release and its tag are created by hand (see AGENTS.md); this
+# release. The release and its tag are created by hand (see docs/RELEASING.md); this
 # workflow re-verifies the tagged commit, builds the artifacts, and attaches
 # them.
 #

@@ -23,7 +23,10 @@ type Client interface {
 	Do(req *http.Request) (*http.Response, error)
 }
 
-// Latest resolves the newest published release by following the redirect
+// Latest resolves the newest Hostveil release.
+func Latest(ctx context.Context, c Client) (Release, error) { return LatestOf(ctx, c, Hostveil) }
+
+// LatestOf resolves a product's newest published release by following the redirect
 // /releases/latest sends, which is the same thing the install script does and
 // the same reason: a draft release is not "Latest", so a release whose
 // pipeline failed and was demoted to a draft never reaches anybody.
@@ -31,8 +34,8 @@ type Client interface {
 // It does not use the API. The redirect needs no token, is not
 // rate-limited the way api.github.com is for unauthenticated callers, and
 // answers the only question being asked.
-func Latest(ctx context.Context, c Client) (Release, error) {
-	url := "https://github.com/" + Repo + "/releases/latest"
+func LatestOf(ctx context.Context, c Client, p Product) (Release, error) {
+	url := "https://github.com/" + p.Repo + "/releases/latest"
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, url, nil)
 	if err != nil {
 		return Release{}, err
@@ -58,13 +61,13 @@ func Latest(ctx context.Context, c Client) (Release, error) {
 		return Release{}, fmt.Errorf("could not read a version out of %q", loc)
 	}
 
-	asset := fmt.Sprintf("hostveil-%s-%s.tar.gz", runtime.GOOS, runtime.GOARCH)
-	base := fmt.Sprintf("https://github.com/%s/releases/download/v%s/", Repo, version)
+	asset := fmt.Sprintf("%s-%s-%s.tar.gz", p.Name, runtime.GOOS, runtime.GOARCH)
+	base := fmt.Sprintf("https://github.com/%s/releases/download/v%s/", p.Repo, version)
 	return Release{
 		Version: version,
 		Asset:   asset,
 		URL:     base + asset,
-		Sums:    base + "hostveil-checksums.txt",
+		Sums:    base + p.Name + "-checksums.txt",
 	}, nil
 }
 

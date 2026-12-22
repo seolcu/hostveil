@@ -67,7 +67,7 @@ jobs:
             ci
             release
             deps
-            triage
+            addon
             selfupdate
             report
             diagnostics
@@ -80,7 +80,6 @@ jobs:
             resultcache
             secretkey
             measure
-            forensics
             e2e
           requireScope: false
           subjectPattern: ^(?![A-Z]).+[^.]$

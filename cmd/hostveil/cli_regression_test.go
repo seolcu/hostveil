@@ -140,22 +140,18 @@ func TestIsLoopbackAddr(t *testing.T) {
 	}
 }
 
-func TestTriageSubcommandHelpAndSameFilesystem(t *testing.T) {
-	for _, sub := range []string{"verify", "analyze"} {
-		for _, flag := range []string{"-h", "--help"} {
-			code, out := runCmd(t, func() int {
-				return cmdTriage(context.Background(), []string{sub, flag})
-			})
-			if code != 0 {
-				t.Errorf("triage %s %s: exit = %d, want 0 (out=%s)", sub, flag, code, out)
-			}
-			if !strings.Contains(out, "usage: hostveil triage "+sub) {
-				t.Errorf("triage %s %s: unexpected usage %q", sub, flag, out)
-			}
+func TestAddonArguments(t *testing.T) {
+	for _, tc := range []struct {
+		args string
+		want int
+	}{
+		{"", 0}, {"list", 0}, {"--help", 0}, {"install --help", 0},
+		{"install", 2}, {"remove", 2}, {"install nonsense", 2}, {"nonsense triage", 2},
+		{"install triage extra", 2}, {"list --bogus", 2}, {"list extra", 2},
+	} {
+		if code, out := runCmd(t, func() int { return cmdAddon(context.Background(), strings.Fields(tc.args)) }); code != tc.want {
+			t.Errorf("addon %s: exit %d, want %d (%s)", tc.args, code, tc.want, out)
 		}
-	}
-	if !sameFilesystem("/definitely-nonexistent-hostveil-triage-path", "/") {
-		t.Error("non-existent path directly under / should share filesystem with /")
 	}
 }
 

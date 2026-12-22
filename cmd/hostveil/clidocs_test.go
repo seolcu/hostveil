@@ -38,6 +38,7 @@ var docSection = map[string]string{
 	"cmdHistory":     "history",
 	"cmdDiagnostics": "diagnostics",
 	"cmdTriage":      "triage",
+	"cmdAddon":       "addon",
 	"cmdUpdate":      "update",
 	"cmdUninstall":   "uninstall",
 }
@@ -310,7 +311,9 @@ func TestEverySubcommandIsClassifiedAndDocumented(t *testing.T) {
 // runsAsInvokingUser are the commands that do real work and still must not
 // elevate, each with the reason. It is an explicit list so that leaving a new command out of needsRoot by accident still
 // fails the test above.
-var runsAsInvokingUser = map[string]string{}
+var runsAsInvokingUser = map[string]string{
+	"triage": "the add-on elevates itself, because only collecting evidence needs root",
+}
 
 // The version this binary is stamped with and the version the updater resolves
 // have to compare equal when they are the same release.

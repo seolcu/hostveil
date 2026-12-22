@@ -110,7 +110,7 @@ func setINIKey(section, key, value string) func([]byte) ([]byte, error) {
 }
 
 // These match internal/check/forensic, which names the same file and key in
-// its how-to-fix text, and the key is what hostveil triage searches for.
+// its how-to-fix text, and the key is what the triage add-on searches for.
 const (
 	auditRulesPath         = "/etc/audit/rules.d/90-hostveil-service-exec.rules"
 	auditKey               = "hostveil-svc-exec"

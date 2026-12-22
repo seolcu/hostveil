@@ -5,17 +5,12 @@
 #   scripts/gate.sh            # every step
 #   scripts/gate.sh -fast      # skip the race detector and cross-compile
 #
-# Why this exists in place of the `a && b && c` line AGENTS.md used to give:
-# a chain stops at the first failure and prints nothing about it. `gofmt -l .`
-# exits 0 whether or not it lists files, so the chain needed `test -z
-# "$(gofmt -l .)"`, and when that test failed every later step (including
-# the race tests) silently did not run. The run looked clean, and the first
-# thing to notice was CI. Every step here runs, and each one is reported by
-# name with the tail of its output when it fails.
+# Every step runs and is reported by name, with the tail of its output when it
+# fails. Independent steps run in three lanes at once. The steps that may write
+# to the tree (tidy, sitegen) run alone, because the tests read those files.
 #
-# golangci-lint is the released binary, fetched once into the cache: `go run
-# …@v2.12.2` refuses to run on this module's toolchain before it reads the
-# config, which is a lint that lints nothing (see AGENTS.md).
+# golangci-lint is the released binary, fetched once into the cache: `go run`
+# refuses this module's toolchain before it reads the config.
 
 set -uo pipefail
 
@@ -40,18 +35,20 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-failed=()
+results=$(mktemp -d) || exit 1
+trap 'rm -rf "$results"' EXIT
 
 step() {
     local name=$1
     shift
-    local out
+    local out start=$SECONDS
     if out=$("$@" 2>&1); then
-        printf 'ok   %s\n' "$name"
+        printf 'ok   %s (%ds)\n' "$name" $(( SECONDS - start ))
     else
-        printf 'FAIL %s\n' "$name"
-        printf '%s\n' "$out" | tail -20 | sed 's/^/     /'
-        failed+=("$name")
+        # One printf, so output from another lane cannot land inside it.
+        printf '%s\n' "FAIL $name
+$(printf '%s\n' "$out" | tail -20 | sed 's/^/     /')"
+        : >"$results/$name"
     fi
 }
 
@@ -153,20 +150,34 @@ install_sum() {
 }
 
 step build go build ./...
-step vet go vet ./...
 step gofmt gofmt_clean
 step tidy tidy_clean
-if $fast; then
-    step test go test ./...
-else
-    step race go test -race ./...
-    step cross-compile cross_compile
-fi
-step eastasian eastasian
-step lint lint
+
+# The lanes share the machine: half the cores go to the race tests, which take
+# the longest, and a quarter to each of the others.
+cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+export GOFLAGS="${GOFLAGS:+$GOFLAGS }-p=$(( cores > 7 ? cores / 4 : 2 ))"
+{
+    if $fast; then
+        step test go test ./...
+    else
+        step race go test -race -p "$(( cores > 3 ? cores / 2 : 2 ))" ./...
+    fi
+} &
+{
+    if ! $fast; then
+        step cross-compile cross_compile
+    fi
+    step eastasian eastasian
+    step install.sh install_sum
+} &
+{
+    step vet go vet ./...
+    step lint lint
+    step govulncheck go run "$GOVULNCHECK" ./...
+} &
+wait
 step sitegen site_clean
-step install.sh install_sum
-step govulncheck go run "$GOVULNCHECK" ./...
 
 # A distribution's Go reports a version like go1.26.5-X:nodwarf5, which
 # govulncheck cannot parse, so it drops the standard library from the scan and
@@ -175,6 +186,10 @@ if go version | grep -Eq 'go[0-9.]+-'; then
     printf 'note govulncheck did not scan the standard library on %s; CI does\n' "$(go version | awk '{print $3}')"
 fi
 
+failed=()
+for f in "$results"/*; do
+    [[ -e $f ]] && failed+=("${f##*/}")
+done
 if (( ${#failed[@]} > 0 )); then
     printf '\n%d step(s) failed: %s\n' "${#failed[@]}" "${failed[*]}"
     exit 1

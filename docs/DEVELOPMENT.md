@@ -50,13 +50,13 @@ internal/
   json5/             the JSON5 reader and editor for agent configs
   model/ platform/   pure value types; the OS/command seam
   clirender/ report/ the CLI's report rendering; export formats
-  triage/ ai/        compromise triage; the optional AI explainer
+  addon/ ai/         installs and runs add-ons; the optional AI explainer
   docs/              tests that hold the docs and the site to the code
   ui/{theme,tui,web}/  thin UIs over the engine, and the one palette registry
 demo/                the reproducible vulnerable-server VM (Vagrant)
 scripts/measure/     the harness that measures Hostveil with other tools
 site/                the marketing site (static, generated; see below)
-docs/                these docs, and docs/measurements/: committed results
+docs/                these docs, RELEASING.md, and committed results in measurements/
 ```
 
 `AGENTS.md` is worth reading even if you never use a coding agent: it is the
