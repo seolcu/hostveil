@@ -135,15 +135,28 @@ func DefaultRuntimes() []Runtime {
 			Danger: []DangerRule{
 				{
 					ID: "agent.exec-unrestricted", Key: "tools.exec.security", Bad: []string{"full"},
+					Good:  []any{"deny", "allowlist"},
+					Sev:   model.SeverityHigh,
+					Title: "Agent can run shell commands without approval",
+					Desc: "The agent runs shell commands on this host without asking you. A " +
+						"web page, document or message it reads can contain instructions that trick " +
+						"it, and the commands then run with the rights of the agent's account.",
+					HowToFix: "Set `tools.exec.security` to `deny` to block shell commands, or to " +
+						"`allowlist` to run only commands on OpenClaw's allowlist. Also set " +
+						"`tools.exec.ask` to `always` so that you approve each command.",
+				},
+				{
+					// docs.openclaw.ai/tools/exec: mode replaces the security
+					// and ask pair, and a config has one or the other.
+					ID: "agent.exec-unrestricted", Key: "tools.exec.mode", Bad: []string{"full"},
 					Good:  []any{"deny", "ask"},
 					Sev:   model.SeverityHigh,
 					Title: "Agent can run shell commands without approval",
 					Desc: "The agent runs shell commands on this host without asking you. A " +
 						"web page, document or message it reads can contain instructions that trick " +
 						"it, and the commands then run with the rights of the agent's account.",
-					HowToFix: "Set `tools.exec.ask` to `always` so that you approve each shell " +
-						"command. Also set `tools.exec.security` to `deny` to block shell commands " +
-						"entirely, or to `ask`.",
+					HowToFix: "Set `tools.exec.mode` to `deny` to block shell commands, or to `ask` " +
+						"to approve each command that is not on OpenClaw's allowlist.",
 				},
 				{
 					ID: "agent.exec-unrestricted", Key: "tools.exec.ask", Bad: []string{"off"},

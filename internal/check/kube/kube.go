@@ -169,7 +169,7 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 	drops, _ := filepath.Glob(dropGlob)
 	if len(drops) == 0 {
 		if _, rerr := os.ReadDir(filepath.Dir(dropGlob)); rerr != nil && !os.IsNotExist(rerr) {
-			gaps = append(gaps, "could not read "+k3sEtc+"/config.yaml.d; drop-in k3s settings were not checked")
+			gaps = append(gaps, "cannot read "+k3sEtc+"/config.yaml.d; drop-in k3s settings were not checked")
 		}
 	}
 	sort.Strings(drops)
@@ -180,14 +180,14 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 		b, err := platform.ReadFileBounded(c.path(f), 1<<20)
 		if err != nil {
 			if !os.IsNotExist(err) {
-				gaps = append(gaps, "could not read "+f+"; the k3s settings in it were not checked")
+				gaps = append(gaps, "cannot read "+f+"; the k3s settings in it were not checked")
 			}
 			continue
 		}
 		var m map[string]any
 		var doc yaml.Node
 		if err := errors.Join(yaml.Unmarshal(b, &m), yaml.Unmarshal(b, &doc)); err != nil {
-			gaps = append(gaps, "could not parse "+f+"; the k3s settings in it were not checked")
+			gaps = append(gaps, "cannot parse "+f+"; the k3s settings in it were not checked")
 			continue
 		}
 		cfg.apply(m, keyOrder(&doc), f)
@@ -197,7 +197,7 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 		b, err := platform.ReadFileBounded(c.path(envFile), 1<<20)
 		if err != nil {
 			if !os.IsNotExist(err) {
-				gaps = append(gaps, "could not read "+envFile+"; the k3s settings in it were not checked")
+				gaps = append(gaps, "cannot read "+envFile+"; the k3s settings in it were not checked")
 			}
 			continue
 		}
@@ -429,7 +429,7 @@ func (c *Checker) auditK0s(cov *check.Coverage) []model.Finding {
 	case os.IsNotExist(err):
 		return out
 	case err != nil:
-		cov.Missed(0, "could not read "+k0sConfig+"; the API server's arguments were not checked")
+		cov.Missed(0, "cannot read "+k0sConfig+"; the API server's arguments were not checked")
 		return out
 	}
 	var doc struct {
@@ -440,7 +440,7 @@ func (c *Checker) auditK0s(cov *check.Coverage) []model.Finding {
 		} `yaml:"spec"`
 	}
 	if err := yaml.Unmarshal(b, &doc); err != nil {
-		cov.Missed(0, "could not parse "+k0sConfig+"; the API server's arguments were not checked")
+		cov.Missed(0, "cannot parse "+k0sConfig+"; the API server's arguments were not checked")
 		return out
 	}
 	var args []string
@@ -464,7 +464,7 @@ func (c *Checker) readableCredential(p string, build func(os.FileMode) model.Fin
 	case os.IsNotExist(err):
 		return nil, ""
 	case err != nil:
-		return nil, "could not read the permissions of " + p + "; whether every account can read it " +
+		return nil, "cannot read the permissions of " + p + "; whether every account can read it " +
 			"was not checked; re-run with sudo"
 	}
 	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o004 == 0 {

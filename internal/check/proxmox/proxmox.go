@@ -103,7 +103,7 @@ func (c *Checker) auditWebUI() ([]model.Finding, string) {
 	case os.IsNotExist(err):
 		// Absent is the package default.
 	default:
-		return nil, "could not read " + pveproxyDefaults + "; the web interface's access list was not checked"
+		return nil, "cannot read " + pveproxyDefaults + "; the web interface's access list was not checked"
 	}
 
 	if ip := strings.Trim(strings.TrimSpace(vars["LISTEN_IP"]), "[]"); ip != "" && !isWildcardIP(ip) {
@@ -231,13 +231,13 @@ func (c *Checker) auditRootTFA() ([]model.Finding, string) {
 			Users map[string]tfaUser `json:"users"`
 		}
 		if jerr := json.Unmarshal(b, &cfg); jerr != nil {
-			return nil, "could not parse " + tfaConfig + "; root's second factor was not checked"
+			return nil, "cannot parse " + tfaConfig + "; root's second factor was not checked"
 		}
 		users = cfg.Users
 	case os.IsNotExist(err):
 		// Written on the first enrolment, so no file means no account has a factor.
 	default:
-		return nil, "could not read " + tfaConfig + "; root's second factor was not checked; re-run with sudo"
+		return nil, "cannot read " + tfaConfig + "; root's second factor was not checked; re-run with sudo"
 	}
 	if users["root@pam"].factors() > 0 {
 		return nil, ""
@@ -267,7 +267,7 @@ const enterpriseHost = "enterprise.proxmox.com"
 func (c *Checker) auditRepos(ctx context.Context, r platform.CommandRunner) ([]model.Finding, string) {
 	enabled, unread := c.enterpriseSources()
 	if len(unread) > 0 {
-		return nil, "could not read " + strings.Join(unread, ", ") + "; the package sources were not checked"
+		return nil, "cannot read " + strings.Join(unread, ", ") + "; the package sources were not checked"
 	}
 	if len(enabled) == 0 {
 		return nil, ""

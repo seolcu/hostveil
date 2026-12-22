@@ -132,8 +132,11 @@ func (c *Checker) checkAudit(ctx context.Context, env platform.Env) ([]model.Fin
 	active := platform.ShowProperty(string(out), "ActiveState")
 	if load != "loaded" || active != "active" {
 		state := "not installed"
-		if load == "loaded" {
+		switch load {
+		case "loaded":
 			state = "installed but " + active
+		case "masked":
+			state = "masked, so it cannot start until you run `systemctl unmask auditd`"
 		}
 		return []model.Finding{model.NewFinding("forensic.auditd-missing",
 			"The audit service is not running",

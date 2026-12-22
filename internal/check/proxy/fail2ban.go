@@ -45,7 +45,7 @@ func (c *Checker) auditScanProtection(ctx context.Context, r platform.CommandRun
 
 	enabled, unread := c.nginxJailEnabled()
 	if len(unread) > 0 {
-		cov.Missed(0, "could not read "+strings.Join(unread, ", ")+
+		cov.Missed(0, "cannot read "+strings.Join(unread, ", ")+
 			"; fail2ban's jail configuration was not checked; re-run with sudo")
 		return nil
 	}

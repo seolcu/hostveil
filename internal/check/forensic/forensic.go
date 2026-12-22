@@ -63,7 +63,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 
 	if len(gaps) > 0 {
 		return findings, &check.PartialError{
-			Reason:  "could not check " + strings.Join(gaps, ", "),
+			Reason:  "cannot check " + strings.Join(gaps, ", "),
 			Covered: total - len(gaps),
 			Total:   total,
 		}

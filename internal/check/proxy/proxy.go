@@ -83,7 +83,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		nginxListing = listing
 		cov.Covered(1)
 		if len(unread) > 0 {
-			cov.Missed(0, "could not read "+strings.Join(unread, ", ")+
+			cov.Missed(0, "cannot read "+strings.Join(unread, ", ")+
 				"; directives there were not checked; re-run with sudo")
 		}
 		findings = append(findings, c.auditScanProtection(ctx, env.Runner, &cov)...)
@@ -115,7 +115,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 				cov.Missed(0, g)
 			}
 			if len(unparsed) > 0 {
-				cov.Missed(0, "could not read "+strings.Join(unparsed, ", ")+
+				cov.Missed(0, "cannot read "+strings.Join(unparsed, ", ")+
 					"; a proxy defined there was not checked")
 			}
 		}

@@ -64,7 +64,7 @@ func riskyAgentKey(warning, takesEffectOn string) Builder {
 // operator, for the first and second alternative.
 var agentBenefit = map[string]string{
 	"agent.exec-unrestricted": "The agent can no longer run a shell command without your " +
-		"approval. If this sets `tools.exec.security` to `deny`, it cannot run any.",
+		"approval. If this sets a value to `deny`, it cannot run any.",
 	"agent.elevated-enabled": "The agent can no longer leave its sandbox to run commands directly " +
 		"on this host.",
 	"agent.control-ui-insecure": "The control UI checks again who is connecting.",
@@ -81,8 +81,8 @@ const loopbackGatewayBenefit = "Only programs on this host can connect to the ga
 	"still use it from elsewhere through an SSH tunnel."
 
 var agentAltBenefit = map[string]string{
-	"agent.exec-unrestricted": "The agent can still run shell commands, but asks you before each " +
-		"one.",
+	"agent.exec-unrestricted": "The agent can run only commands that are on OpenClaw's allowlist or " +
+		"that you approve.",
 	"agent.sandbox-off": "Tools run in a container for every session, including your own direct " +
 		"chat.",
 }

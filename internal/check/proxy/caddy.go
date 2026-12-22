@@ -260,14 +260,14 @@ func auditHostCaddy(root string) (findings []model.Finding, browse []string, gap
 			}
 			return nil, nil, "", false
 		}
-		return nil, nil, "could not read " + entry + "; Caddy's configuration was not checked; re-run with sudo", false
+		return nil, nil, "cannot read " + entry + "; Caddy's configuration was not checked; re-run with sudo", false
 	}
 	a := auditCaddyfile(entry, func(p string) (string, bool) { return p, true })
 	if len(a.files) == 0 {
-		return nil, nil, "could not read " + entry + "; Caddy's configuration was not checked; re-run with sudo", false
+		return nil, nil, "cannot read " + entry + "; Caddy's configuration was not checked; re-run with sudo", false
 	}
 	if len(a.unread) > 0 {
-		gap = "could not read " + strings.Join(a.unread, ", ") + "; directives there were not checked; re-run with sudo"
+		gap = "cannot read " + strings.Join(a.unread, ", ") + "; directives there were not checked; re-run with sudo"
 	}
 	if exposed, _ := adminExposed(a.admin); exposed {
 		findings = append(findings, caddyAdminFinding(a.admin, "admin "+a.admin+" in "+a.adminFile,
@@ -342,9 +342,9 @@ func auditContainerCaddy(p compose.Project, name string, svc compose.Service) (f
 		a = auditCaddyfile(host, func(q string) (string, bool) { return containerPath(svc, q) })
 		switch {
 		case len(a.files) == 0:
-			gap = "could not read " + host + " (service " + name + "'s Caddyfile); its configuration was not checked"
+			gap = "cannot read " + host + " (service " + name + "'s Caddyfile); its configuration was not checked"
 		case len(a.unread) > 0:
-			gap = "could not read " + strings.Join(a.unread, ", ") + "; directives there were not checked"
+			gap = "cannot read " + strings.Join(a.unread, ", ") + "; directives there were not checked"
 		}
 	case cfg != caddyDefaultConfig:
 		gap = "service " + name + " reads its Caddyfile from " + cfg + ", which is not a bind mount Hostveil can read"

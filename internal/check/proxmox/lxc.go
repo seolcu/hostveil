@@ -22,7 +22,7 @@ func (c *Checker) auditLXC() ([]model.Finding, string) {
 		if os.IsNotExist(err) {
 			return nil, ""
 		}
-		return nil, "could not read " + pveLXCDir + " (" + err.Error() + ")"
+		return nil, "cannot read " + pveLXCDir + " (" + err.Error() + ")"
 	}
 
 	var names []string
@@ -48,7 +48,7 @@ func (c *Checker) auditLXC() ([]model.Finding, string) {
 		out = append(out, auditLXCConfig(ctid, p, data)...)
 	}
 	if len(unread) > 0 {
-		return out, "could not read " + check.ListPaths(unread) + " in " + pveLXCDir + "; those containers were not checked"
+		return out, "cannot read " + check.ListPaths(unread) + " in " + pveLXCDir + "; those containers were not checked"
 	}
 	return out, ""
 }
