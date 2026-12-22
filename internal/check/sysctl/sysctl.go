@@ -58,6 +58,9 @@ type Checker struct {
 	ConfFile string
 	// ModprobePath is Hostveil's own modprobe.d file.
 	ModprobePath string
+	// ModprobeDirs are the other directories modprobe reads, highest precedence
+	// first. ModprobePath's own comes before them.
+	ModprobeDirs []string
 	// ProcModules lists the loaded modules. Empty leaves every module finding
 	// Review.
 	ProcModules string
@@ -74,6 +77,7 @@ func New() *Checker {
 		ConfDirs:     defaultConfDirs(),
 		ConfFile:     defaultConfFile,
 		ModprobePath: "/etc/modprobe.d/99-hostveil-hardening.conf",
+		ModprobeDirs: []string{"/run/modprobe.d", "/usr/local/lib/modprobe.d", "/usr/lib/modprobe.d", "/lib/modprobe.d"},
 		ProcModules:  "/proc/modules",
 	}
 }
@@ -306,7 +310,7 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 		findings = append(findings, f)
 	}
 	if c.ModprobePath != "" && env.Runner != nil && platform.Has(env.Runner, "modprobe") {
-		data := modprobeConfig(c.ModprobePath)
+		data := modprobeConfig(append([]string{filepath.Dir(c.ModprobePath)}, c.ModprobeDirs...))
 		modules := []struct{ id, name string }{
 			{"sysctl.module-dccp", "dccp"},
 			{"sysctl.module-sctp", "sctp"},
@@ -370,23 +374,26 @@ func moduleBlocked(data []byte, module string) bool {
 	return false
 }
 
-// modprobeConfig returns every .conf in the directory of Hostveil's own modprobe
-// file as one text, because an operator may have blocked a module in another file.
-func modprobeConfig(own string) []byte {
+// modprobeConfig returns every .conf that modprobe reads from dirs as one text. A
+// file hides one of the same name in a later directory (modprobe.d(5)), so an empty
+// file in /etc can cancel the distribution's.
+func modprobeConfig(dirs []string) []byte {
 	var out []byte
-	dir := filepath.Dir(own)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		data, _ := platform.ReadFileBounded(own, 1<<20)
-		return data
-	}
-	for _, e := range entries {
-		if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") {
+	seen := map[string]bool{}
+	for _, dir := range dirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
 			continue
 		}
-		data, err := platform.ReadFileBounded(filepath.Join(dir, e.Name()), 1<<20)
-		if err == nil {
-			out = append(append(out, data...), '\n')
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".conf") || seen[e.Name()] {
+				continue
+			}
+			seen[e.Name()] = true
+			data, err := platform.ReadFileBounded(filepath.Join(dir, e.Name()), 1<<20)
+			if err == nil {
+				out = append(append(out, data...), '\n')
+			}
 		}
 	}
 	return out
