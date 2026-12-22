@@ -1204,7 +1204,7 @@ document.getElementById("modal").addEventListener("click", (e) => {
 // model.FixOutcome or the same shape built by rollback().
 function showOutcomeModal(title, o) {
   const lines = [];
-  if (o.new_score) lines.push(el("p", {}, t("Score: {n}/100", { n: o.new_score.overall })));
+  if (o.new_score) lines.push(el("p", {}, o.new_score.applicable ? t("Score: {n}/100", { n: o.new_score.overall }) : t("Score: N/A")));
   if (o.restart_hint) lines.push(el("p", { class: "warn" }, t("You may need to restart '{svc}'. If it is a container, recreate it instead.", { svc: o.restart_hint })));
   if (o.verify_message) lines.push(el("p", {}, tr(o.verify_message)));
   if (o.checkpoint_id) lines.push(el("p", { class: "meta" }, t("Rollback ID: {id}", { id: o.checkpoint_id })));

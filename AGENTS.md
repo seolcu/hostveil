@@ -43,7 +43,7 @@ scripts/e2e/vm.sh run <scenario>             # one e2e scenario in a local KVM g
   - Shape: Auto has exactly one action. Review has ≥1 independent alternatives, and a single-action Review carries a `Warning`.
   - `EffectiveKind` floors any exec fix to Review.
 - **`internal/model`** holds pure value types. Build findings with `NewFinding(...)`. Every enum is a table keyed by constant value, never slice position. Wire enums marshal as names and still unmarshal legacy integers; `legacySeverities` keeps every name ever written to a snapshot.
-- **`internal/ui/theme`** is the only place a color is written. Never put a hex in `view.go` or `app.css`. Check palette changes against `internal/ui/tui/quantize_test.go`, because SSH sessions render in 256 colours.
+- **`internal/ui/theme`** is the only place a color is written. Never put a hex in `internal/ui/tui` or `app.css`. Check palette changes against `internal/ui/tui/quantize_test.go`, because SSH sessions render in 256 colours.
 
 ### Invariants
 

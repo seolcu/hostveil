@@ -35,7 +35,7 @@ func TestScreenshotServe(t *testing.T) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/result", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, resultPayload{Report: rep})
+		writeJSON(w, resultPayload{Report: rep, HasRun: true})
 	})
 	mux.Handle("/", real)
 
