@@ -59,10 +59,10 @@ Or install the package from the
 sudo apt install ./hostveil_<version>_linux_amd64.deb   # or dnf install ./hostveil-<version>.x86_64.rpm
 ```
 
-With Go 1.26 or later you can also build it from source:
+With Go 1.26 or later you can also build the current `main` branch:
 
 ```bash
-go install github.com/seolcu/hostveil/cmd/hostveil@latest
+go install github.com/seolcu/hostveil/cmd/hostveil@main
 ```
 
 Docker, `iproute2` and Trivy are optional. Trivy adds the scan for known

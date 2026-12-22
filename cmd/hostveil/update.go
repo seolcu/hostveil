@@ -83,8 +83,14 @@ func cmdUpdate(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
 		return 1
 	}
-	// Ask the binary: `apt-get install` on a version dpkg already records, and
-	// `go install` from a cached build, exit 0 without changing it.
+	if origin == selfupdate.OriginGoInstall {
+		// A build from source carries the development version, so there is no
+		// release number to compare.
+		fmt.Println("✓ Hostveil was rebuilt from the main branch.")
+		return addonUpdateCode(ctx, runner, false)
+	}
+	// Ask the binary: `apt-get install` on a version dpkg already records exits
+	// 0 without changing it.
 	switch now, err := selfupdate.InstalledVersion(ctx, runner, exe); {
 	case err != nil:
 		fmt.Printf("Hostveil %s was installed, but its version could not be checked: %v\n", rel.Version, err)

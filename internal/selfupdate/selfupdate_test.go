@@ -103,6 +103,13 @@ func TestAGoInstallBinaryIsRecognised(t *testing.T) {
 	}
 }
 
+func TestRebuildDoesNotAskForLatest(t *testing.T) {
+	run := checktest.New().Also("go").Script("", "go", "install", "github.com/"+Repo+"/cmd/hostveil@main")
+	if err := Rebuild(context.Background(), run); err != nil {
+		t.Error(err) // @latest is v1.3.0; see Rebuild
+	}
+}
+
 // stubClient answers canned bodies.
 type stubClient struct {
 	head string            // Location header for the HEAD request

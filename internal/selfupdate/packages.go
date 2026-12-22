@@ -87,12 +87,15 @@ func RemovePackage(ctx context.Context, r platform.CommandRunner, o Origin) erro
 
 // Rebuild reinstalls a go-install binary from source. A release archive would
 // replace the operator's own build with a published one.
+//
+// The module path has no /vN suffix, so Go refuses every tag from v2 on and
+// @latest is v1.3.0. The main branch is the newest source it can name.
 func Rebuild(ctx context.Context, r platform.CommandRunner) error {
 	if !platform.Has(r, "go") {
 		return fmt.Errorf("this copy was installed with `go install`, but Go is no longer on PATH, " +
 			"so it cannot be rebuilt")
 	}
-	target := "github.com/" + Repo + "/cmd/hostveil@latest"
+	target := "github.com/" + Repo + "/cmd/hostveil@main"
 	if out, err := r.Run(ctx, "go", "install", target); err != nil {
 		return fmt.Errorf("go install failed: %w\n%s", err, out)
 	}
