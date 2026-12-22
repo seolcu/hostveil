@@ -3,14 +3,14 @@
 # as root via Vagrant's shell provisioner.
 set -euo pipefail
 
-REPO=/hostveil                 # synced folder → repo root
+REPO=/hostveil                 # synced folder: the repo root
 DEMO="$REPO/demo"
 # The toolchain go.mod asks for, so the build in step 10 never downloads another
 # one offline. internal/docs/demo_test.go checks it.
 GO_VERSION=1.26.7
 export DEBIAN_FRONTEND=noninteractive
 
-echo "==> [0/10] prefer IPv4 (libvirt NAT usually has no IPv6 egress → apt/curl/docker fail on IPv6)"
+echo "==> [0/10] prefer IPv4 (libvirt NAT usually has no IPv6 route out, so apt, curl and docker fail)"
 sysctl -w net.ipv6.conf.all.disable_ipv6=1 >/dev/null 2>&1 || true
 sysctl -w net.ipv6.conf.default.disable_ipv6=1 >/dev/null 2>&1 || true
 echo 'Acquire::ForceIPv4 "true";' > /etc/apt/apt.conf.d/99force-ipv4
@@ -119,12 +119,12 @@ echo "==> [8/10] self-hosted AI agent runtime configs (OpenClaw + Hermes)"
 # rescan. With something listening on :18789 the evidence also names the
 # listener.
 install -d -m 0700 -o vagrant -g vagrant /home/vagrant/.openclaw
-install -d -m 0755 -o vagrant -g vagrant /home/vagrant/.openclaw/credentials  # too open → agent.secret-exposed
+install -d -m 0755 -o vagrant -g vagrant /home/vagrant/.openclaw/credentials  # too open: agent.secret-exposed
 install -d -m 0700 -o vagrant -g vagrant /home/vagrant/.openclaw/state
-install -m 0644 -o vagrant -g vagrant "$DEMO/seed/openclaw.json" /home/vagrant/.openclaw/openclaw.json  # → agent.config-perms
+install -m 0644 -o vagrant -g vagrant "$DEMO/seed/openclaw.json" /home/vagrant/.openclaw/openclaw.json  # agent.config-perms
 
 install -d -m 0700 -o vagrant -g vagrant /home/vagrant/.hermes
-install -m 0644 -o vagrant -g vagrant "$DEMO/seed/hermes.env" /home/vagrant/.hermes/.env  # → agent.secret-exposed
+install -m 0644 -o vagrant -g vagrant "$DEMO/seed/hermes.env" /home/vagrant/.hermes/.env  # agent.secret-exposed
 
 echo "==> [9/10] deploy the compose stacks"
 mkdir -p /opt/stacks
