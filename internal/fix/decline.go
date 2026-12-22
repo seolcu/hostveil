@@ -32,14 +32,19 @@ func DeclinedIDs() []string {
 // sentence for the user, saying why Hostveil does nothing about it.
 var declineReasons = map[string]string{
 	// forensic
-	"forensic.auditd-missing":      "Installing and enabling a new daemon is a package decision, and auditd's default rules and disk use are yours to accept.",
-	"forensic.time-unsynced":       "Which time server to trust is not written anywhere on this host, and a wrong one moves every timestamp in every log.",
-	"forensic.weblog-no-size":      "Every parser of this log (fail2ban filters, log shippers, traffic reports) expects its current format, and Hostveil cannot see which of them read it.",
-	"forensic.no-remote-log":       "Remote logging needs a second machine to receive it, which no change on this one can create.",
-	"forensic.docker-log-disabled": "Changing Docker's log driver requires restarting the Docker daemon, which stops every running container.",
+	"forensic.auditd-missing": "auditd is a new service with its own rules and disk use, so " +
+		"installing it is your choice.",
+	"forensic.time-unsynced": "Hostveil cannot know which time server you trust, and a " +
+		"wrong one would make the time in every log wrong.",
+	"forensic.weblog-no-size": "Other programs, such as fail2ban or a traffic report, may " +
+		"read this log in its current format, and Hostveil cannot tell which ones do.",
+	"forensic.no-remote-log": "This needs a second machine to receive the logs.",
+	"forensic.docker-log-disabled": "Docker has to restart to change this, and that usually stops " +
+		"every running container.",
 
 	// backup
-	"backup.none-configured": "Choosing a backup tool, off-host storage destination, and encryption passphrase is an operator decision Hostveil cannot invent.",
+	"backup.none-configured": "The backup tool, the place to keep backups and the passphrase are " +
+		"your choice, so Hostveil does not set them up.",
 
 	// compose
 	"compose.dr005": "Two files have to change, the Compose file and the env_file, and a fix can " +

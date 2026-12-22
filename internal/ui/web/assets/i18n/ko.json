@@ -172,7 +172,7 @@
 "A service that uses hardware (GPU transcoding, a USB or serial device, a VPN tunnel) loses it after the restart. Watch the service as it restarts. Hostveil can roll this back by deleting the new file. After rolling back, run `systemctl daemon-reload` and restart the service.": "하드웨어를 쓰는 서비스(GPU 트랜스코딩, USB나 시리얼 장치, VPN 터널)는 재시작한 뒤 그 장치를 쓸 수 없습니다. 서비스가 재시작할 때 문제가 없는지 지켜보세요. Hostveil로 되돌릴 수 있으며, 되돌리면 새 파일이 지워집니다. 되돌린 뒤에는 `systemctl daemon-reload`를 실행하고 서비스를 다시 시작하세요.",
 "A service that writes its own settings under /etc or updates files under /usr (a package manager, a program that updates itself) fails when it tries. Watch the service as it restarts. Hostveil can roll this back by deleting the new file. After rolling back, run `systemctl daemon-reload` and restart the service.": "/etc 아래에 자기 설정을 쓰거나 /usr 아래 파일을 업데이트하는 서비스(패키지 관리자, 스스로 업데이트하는 프로그램)는 파일을 쓸 때 실패합니다. 서비스가 재시작할 때 문제가 없는지 지켜보세요. Hostveil로 되돌릴 수 있으며, 되돌리면 새 파일이 지워집니다. 되돌린 뒤에는 `systemctl daemon-reload`를 실행하고 서비스를 다시 시작하세요.",
 "A service that keeps data or settings in a home directory (a media server that reads ~/Videos, a sync client) cannot reach them after the restart. It fails or starts empty. Watch the service as it restarts. Hostveil can roll this back by deleting the new file. After rolling back, run `systemctl daemon-reload` and restart the service.": "데이터나 설정을 홈 디렉터리에 두는 서비스(~/Videos를 읽는 미디어 서버, 동기화 클라이언트)는 재시작한 뒤 그 파일을 읽을 수 없습니다. 그래서 시작하지 못하거나 데이터가 없는 상태로 시작합니다. 서비스가 재시작할 때 문제가 없는지 지켜보세요. Hostveil로 되돌릴 수 있으며, 되돌리면 새 파일이 지워집니다. 되돌린 뒤에는 `systemctl daemon-reload`를 실행하고 서비스를 다시 시작하세요.",
-"A web application that legitimately starts programs; an image converter, a PDF renderer, a git-backed wiki; writes an audit record each time it does; watch `ausearch -k hostveil-svc-exec` for a day after applying. The rule file is a checkpoint; rolling it back removes the rule and reloads.": "정당하게 프로그램을 실행하는 웹 애플리케이션(이미지 변환기, PDF 렌더러, git 기반 위키)은 실행할 때마다 감사 기록을 남깁니다. 적용한 뒤 하루 동안 `ausearch -k hostveil-svc-exec`를 지켜보세요. 규칙 파일에는 체크포인트가 있습니다. 되돌리면 규칙을 지우고 다시 불러옵니다.",
+"A web application that starts programs itself, such as an image converter, a PDF generator or a wiki that uses git, adds a record each time. After you apply this, run `ausearch -k hostveil-svc-exec` for a day to see how many there are. Hostveil can roll this back.": "이미지 변환기, PDF 생성기, git을 쓰는 위키처럼 스스로 프로그램을 시작하는 웹 애플리케이션은 그때마다 기록을 남깁니다. 적용한 뒤 하루 동안 `ausearch -k hostveil-svc-exec`로 기록이 얼마나 쌓이는지 확인하세요. Hostveil로 되돌릴 수 있습니다.",
 "AI agents": "AI 에이전트",
 "Accounts": "계정",
 "Add `:ro` to the {path} mount": "{path} 마운트에 `:ro` 추가",
@@ -194,7 +194,7 @@
 "Set it now, until the next reboot: {key}": "다음 재부팅까지만 설정: {key}",
 "Install pending security updates": "대기 중인 보안 업데이트 설치",
 "{user} has to set a new password at the next login. The new one is stored with the system's current hashing method, which replaces the weak DES or MD5 hash.": "{user} 계정은 다음에 로그인할 때 새 비밀번호를 설정해야 합니다. 새 비밀번호는 약한 DES나 MD5 해시 대신 시스템의 현재 해시 방식으로 저장됩니다.",
-"Authentication and web access logs reach back three months, which covers the weeks most intrusions go unnoticed.": "인증 로그와 웹 접근 로그가 석 달 전까지 남습니다. 침입 대부분이 들키지 않고 지나가는 몇 주를 덮을 수 있습니다.",
+"The logs this file manages go back 90 days, which helps when a break-in is noticed late.": "이 파일이 관리하는 로그가 90일 전까지 남아, 침입을 늦게 발견했을 때 도움이 됩니다.",
 "Back up /var/lib/rancher/k3s first. This change cannot be rolled back.": "먼저 /var/lib/rancher/k3s를 백업하세요. 이 변경은 되돌릴 수 없습니다.",
 "Back up your container volumes first. Existing containers and images do not carry over and have to be pulled and recreated.": "먼저 컨테이너 볼륨을 백업하세요. 기존 컨테이너와 이미지는 넘어오지 않으므로 다시 받고 다시 만들어야 합니다.",
 "Make Redis listen on 127.0.0.1 only": "Redis를 127.0.0.1에서만 열리게 설정",
@@ -275,14 +275,14 @@
 "Services stay reachable during a SYN flood.": "SYN 플러드 공격 중에도 서비스에 접속할 수 있습니다.",
 "Encrypt Kubernetes Secrets at rest": "Kubernetes Secret을 저장할 때 암호화",
 "Check who can change SSH login files": "SSH 로그인 파일을 누가 바꿀 수 있는지 검사",
-"Entries from the last three months stay available, which covers the weeks most intrusions go unnoticed.": "최근 석 달의 항목이 남습니다. 침입 대부분이 들키지 않고 지나가는 몇 주를 덮을 수 있습니다.",
+"You can look back up to 90 days, which helps when a break-in is noticed late.": "최대 90일 전까지 볼 수 있어, 침입을 늦게 발견했을 때 도움이 됩니다.",
 "Every Secret in the datastore is encrypted, the ones already there included, so a copied /var/lib/rancher/k3s or a shipped snapshot no longer hands over every password the cluster holds.": "데이터 저장소의 모든 Secret이 암호화됩니다. 이미 있는 것도 포함됩니다. /var/lib/rancher/k3s를 복사하거나 스냅숏을 내보내도 클러스터의 비밀번호가 함께 넘어가지 않습니다.",
 "In every container started from now on, a program can no longer gain root through a setuid file.": "앞으로 시작하는 모든 컨테이너에서 프로그램이 setuid 파일을 이용해 root가 될 수 없습니다.",
 "Other machines lose access to every port that no ufw rule allows, except {sshport}/tcp, right away. Ports that Docker publishes stay open, because Docker's own rules come first. Hostveil cannot roll this back. To undo it, run `ufw default allow incoming`.": "ufw 규칙이 허용하지 않는 모든 포트에 다른 기기가 바로 접속할 수 없게 됩니다. {sshport}/tcp는 계속 열려 있습니다. Docker가 공개한 포트도 Docker 규칙이 먼저 적용되므로 계속 열려 있습니다. Hostveil로는 되돌릴 수 없습니다. 취소하려면 `ufw default allow incoming`을 실행하세요.",
 "Other machines lose access to every port that no ufw rule allows, except {sshport}/tcp, right away. Ports that Docker publishes stay open, because Docker's own rules come first. Hostveil cannot roll this back. To undo it, run `ufw disable`.": "ufw 규칙이 허용하지 않는 모든 포트에 다른 기기가 바로 접속할 수 없게 됩니다. {sshport}/tcp는 계속 열려 있습니다. Docker가 공개한 포트도 Docker 규칙이 먼저 적용되므로 계속 열려 있습니다. Hostveil로는 되돌릴 수 없습니다. 취소하려면 `ufw disable`을 실행하세요.",
-"Every parser of this log (fail2ban filters, log shippers, traffic reports) expects its current format, and Hostveil cannot see which of them read it.": "이 로그를 읽는 모든 파서(fail2ban 필터, 로그 수집기, 트래픽 보고서)가 지금 형식을 기대하는데, Hostveil은 무엇이 이 로그를 읽는지 알 수 없습니다.",
+"Other programs, such as fail2ban or a traffic report, may read this log in its current format, and Hostveil cannot tell which ones do.": "fail2ban이나 트래픽 보고서 같은 다른 프로그램이 지금 형식으로 이 로그를 읽고 있을 수 있는데, Hostveil은 어떤 프로그램인지 알 수 없습니다.",
 "Every container port, including {published}, is closed to the internet as soon as ufw reloads. To open one again, run `ufw route allow proto tcp from any to any port <container port>`. Traffic from 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16 is still allowed. If ufw refuses the rules, Hostveil restores the original file. Hostveil can roll this back. Rolling back also empties the DOCKER-USER chain.": "ufw를 다시 불러오면 {published} 포트를 비롯한 모든 컨테이너 포트에 인터넷에서 바로 접속할 수 없게 됩니다. 다시 열려면 `ufw route allow proto tcp from any to any port <컨테이너 포트>`를 실행하세요. 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16에서 오는 트래픽은 계속 허용됩니다. ufw가 규칙을 거부하면 Hostveil이 원래 파일로 복원합니다. Hostveil로 되돌릴 수 있습니다. 되돌리면 DOCKER-USER 체인도 비웁니다.",
-"Every program the web server's account starts is recorded with its time and arguments, so a webshell's first command is on record.": "웹 서버 계정이 시작하는 모든 프로그램이 시간, 인자와 함께 기록됩니다. 웹셸이 처음 실행한 명령도 기록에 남습니다.",
+"Every program the web server's account starts is recorded with its time and arguments. If an attacker breaks in through a web application, that includes the commands they run.": "웹 서버 계정이 시작하는 모든 프로그램이 시각, 인자와 함께 기록됩니다. 공격자가 웹 애플리케이션으로 들어와 실행한 명령도 남습니다.",
 "Every other machine that uses {svc} loses access, such as an application server, a replica, a backup job or your own computer, even if a ufw rule for its network let it in before. If there is an `allow {port}/tcp` rule, it is deleted. Hostveil cannot roll this back. To undo it, run `ufw delete deny {port2}/tcp`, and `ufw allow {port3}/tcp` if you had that rule. In the long run, it is better to make the service listen on 127.0.0.1 in its own configuration.": "애플리케이션 서버, 복제본, 백업 작업, 내 컴퓨터처럼 {svc}에 접속하던 다른 기기는 모두 접속할 수 없게 됩니다. 그 네트워크를 허용하던 ufw 규칙이 있어도 마찬가지입니다. `allow {port}/tcp` 규칙이 있다면 삭제합니다. Hostveil로는 되돌릴 수 없습니다. 취소하려면 `ufw delete deny {port}/tcp`를 실행하고, 원래 규칙이 있었다면 `ufw allow {port}/tcp`도 실행하세요. 길게 보면 서비스 설정에서 127.0.0.1에서만 열리게 하는 편이 낫습니다.",
 "Every service on this host goes down until it is back, and you are disconnected. Services without a restart policy, and programs you started by hand, stay down afterwards. If the new kernel does not start, you need the console to repair the host. You have one minute to cancel with `shutdown -c`. Hostveil cannot roll this back.": "호스트가 다시 켜질 때까지 모든 서비스가 멈추고 지금 접속도 끊깁니다. 재시작 정책이 없는 서비스와 직접 시작한 프로그램은 재부팅한 뒤에도 꺼져 있습니다. 새 커널이 시작하지 않으면 콘솔에서 복구해야 합니다. 1분 안에 `shutdown -c`를 실행하면 취소할 수 있습니다. Hostveil로는 되돌릴 수 없습니다.",
 "Tools run in a container for every session except your own direct chat. If a message from a group or a stranger tricks the agent, its tools act inside the container and not on the host.": "직접 하는 대화를 뺀 모든 세션에서 도구가 컨테이너 안에서 실행됩니다. 그룹이나 모르는 사람의 메시지에 에이전트가 속아도 도구는 호스트가 아닌 컨테이너 안에서 동작합니다.",
@@ -331,7 +331,7 @@
 "Each core dump gets its own file and does not overwrite an earlier one.": "코어 덤프마다 파일이 따로 생겨 이전 것을 덮어쓰지 않습니다.",
 "Install and set up {pkg}": "{pkg} 설치 및 설정",
 "Install {pkg}": "{pkg} 설치",
-"Installing and enabling a new daemon is a package decision, and auditd's default rules and disk use are yours to accept.": "새 데몬을 설치하고 켜는 일은 패키지에 관한 결정입니다. auditd의 기본 규칙과 디스크 사용량을 받아들일지는 당신이 정해야 합니다.",
+"auditd is a new service with its own rules and disk use, so installing it is your choice.": "auditd는 자체 규칙이 있고 디스크를 쓰는 새 서비스이므로 설치할지는 직접 정해야 합니다.",
 "The kernel records security events, such as changes to important files and use of elevated privileges. The records stay after a process ends.": "중요한 파일의 변경이나 관리자 권한 사용 같은 보안 이벤트를 커널이 기록합니다. 프로세스가 끝나도 기록은 남습니다.",
 "This installs {pkg} and changes its settings where needed. Hostveil cannot roll this back. To undo it, remove the package yourself.": "{pkg} 패키지를 설치하고 필요한 설정을 바꿉니다. Hostveil로는 되돌릴 수 없습니다. 취소하려면 패키지를 직접 제거하세요.",
 "It has already been readable, so anything that copied it can still join a node. Rotate it after this (`k3s token rotate`), which Hostveil does not do because it changes what every joining node has to present. The old mode is checkpointed.": "토큰은 이미 읽을 수 있는 상태였으므로, 복사해 간 것은 여전히 노드를 붙일 수 있습니다. 적용한 뒤 토큰을 교체하세요(`k3s token rotate`). 교체하면 붙으려는 모든 노드가 내야 할 값이 바뀌므로 Hostveil은 이 작업을 하지 않습니다. 이전 권한은 체크포인트에 남습니다.",
@@ -339,9 +339,9 @@
 "JSON": "JSON",
 "You need a working SSH key for root, or another user with sudo.": "root용 SSH 키가 있거나, sudo를 쓸 수 있는 다른 사용자가 있어야 합니다.",
 "Keep containers running while Docker restarts": "Docker가 재시작해도 컨테이너를 계속 실행",
-"Keep journal entries for 90 days": "저널 항목을 90일 동안 보관",
+"Keep system log entries for 90 days": "시스템 로그를 90일 동안 보관",
 "Keep the logs in {lrfile} for 90 days": "{lrfile}의 로그를 90일 동안 보관",
-"Keep the system journal across reboots": "재부팅해도 시스템 저널 유지",
+"Keep the system log across reboots": "재부팅해도 시스템 로그 유지",
 "Only root can change who is allowed to use `at`.": "`at`을 쓸 수 있는 사용자를 root만 정할 수 있습니다.",
 "Only root can change who is allowed to use cron.": "cron을 쓸 수 있는 사용자를 root만 정할 수 있습니다.",
 "Only root can change who is not allowed to use `at`.": "`at`을 쓰지 못하게 할 사용자를 root만 정할 수 있습니다.",
@@ -374,7 +374,7 @@
 "Log the SSH keys that are refused": "거부한 SSH 키 기록",
 "Log in as your normal user and run `sudo -v`. Apply this only if that works.": "평소 쓰는 사용자로 로그인해서 `sudo -v`를 실행해 보세요. 그게 될 때만 적용하세요.",
 "Scripts that rely on ~/.ssh/environment no longer get those variables.": "~/.ssh/environment를 쓰는 스크립트는 그 변수를 더 이상 받지 못합니다.",
-"Logins, service starts and errors survive a reboot, so the record of what happened before one is still there when someone looks.": "로그인, 서비스 시작, 오류 기록이 재부팅 뒤에도 남습니다. 재부팅 전에 무슨 일이 있었는지 나중에 살펴볼 수 있습니다.",
+"You can still look up logins, service starts and errors from before a reboot.": "재부팅하기 전의 로그인, 서비스 시작, 오류도 찾아볼 수 있습니다.",
 "The log shows packets with an impossible source address, so you can notice a routing mistake or forged traffic.": "있을 수 없는 출발지 주소의 패킷이 로그에 남습니다. 라우팅 실수나 위조된 트래픽을 알아챌 수 있습니다.",
 "The log shows the fingerprint of each key sshd refuses, as well as the ones it accepts.": "sshd가 받아들인 키뿐 아니라 거부한 키의 지문도 로그에 남습니다.",
 "A session is closed if its client stops answering, for example while a laptop is asleep.": "클라이언트가 응답하지 않으면 세션이 닫힙니다. 노트북이 절전 상태일 때도 그렇습니다.",
@@ -443,17 +443,17 @@
 "Gets the version the image tag points to now. It may contain the fix for this vulnerability, but Hostveil cannot tell in advance.": "이미지 태그가 지금 가리키는 버전을 받습니다. 이 취약점의 수정이 들어 있을 수 있지만 Hostveil이 미리 알 수는 없습니다.",
 "Reboot in one minute (`shutdown -r +1`)": "1분 뒤 재부팅 (`shutdown -r +1`)",
 "Reboot the host to load the installed updates": "설치한 업데이트를 불러오도록 호스트 재부팅",
-"Record programs started by {svc}": "{svc}이(가) 시작하는 프로그램 기록",
+"Record programs started by {svc}": "{svc} 계정이 시작하는 프로그램 기록",
 "Only programs on this host can connect to Redis.": "이 호스트의 프로그램만 Redis에 연결할 수 있습니다.",
 "Update the package lists and upgrade all installed packages": "패키지 목록을 새로 받고 설치된 패키지를 모두 업그레이드",
 "Refuse unauthenticated requests to Kubernetes": "Kubernetes의 인증 없는 요청 거부",
 "sshd refuses keys and login files that other users can change.": "다른 사용자가 바꿀 수 있는 키와 로그인 파일을 sshd가 거부합니다.",
-"Remote logging needs a second machine to receive it, which no change on this one can create.": "원격 로그를 받을 두 번째 기계가 있어야 합니다. 이 기계에서 무엇을 바꿔도 그 기계를 만들 수는 없습니다.",
-"Audit changes to accounts, sudoers, and sshd_config": "계정, sudoers, sshd_config 변경 감사",
-"Write identity watch rules to /etc/audit/rules.d/91-hostveil-identity.rules and load them": "/etc/audit/rules.d/91-hostveil-identity.rules에 계정·권한 감시 규칙을 쓰고 불러오기",
-"Writes to /etc/passwd, /etc/shadow, /etc/sudoers, and /etc/ssh/sshd_config are recorded by the kernel with the user and process that made them.": "/etc/passwd, /etc/shadow, /etc/sudoers, /etc/ssh/sshd_config에 대한 쓰기가 변경한 사용자와 프로세스 정보와 함께 커널에 기록됩니다.",
-"These four files change rarely, so audit log volume stays small. Review records with `ausearch -k hostveil-identity -i`. The rule file is a checkpoint; rolling it back removes the rules and reloads.": "이 네 파일은 자주 바뀌지 않아 감사 로그 용량이 적습니다. 기록은 `ausearch -k hostveil-identity -i`로 확인합니다. 규칙 파일에는 체크포인트가 있으며, 되돌리면 규칙을 지우고 다시 불러옵니다.",
-"Changing Docker's log driver requires restarting the Docker daemon, which stops every running container.": "Docker의 로그 드라이버를 바꾸려면 Docker 데몬을 재시작해야 하며, 이때 실행 중인 모든 컨테이너가 멈춥니다.",
+"This needs a second machine to receive the logs.": "로그를 받을 다른 서버가 있어야 합니다.",
+"Record changes to account, sudo and SSH settings": "계정, sudo, SSH 설정의 변경 기록",
+"Write audit rules to /etc/audit/rules.d/91-hostveil-identity.rules and load them": "/etc/audit/rules.d/91-hostveil-identity.rules에 감사 규칙을 쓰고 불러오기",
+"The audit log shows which user and which program changed /etc/passwd, /etc/shadow, /etc/sudoers or /etc/ssh/sshd_config.": "/etc/passwd, /etc/shadow, /etc/sudoers, /etc/ssh/sshd_config를 어느 사용자와 프로그램이 바꿨는지 감사 로그에서 볼 수 있습니다.",
+"These files rarely change, so the audit log grows very little. To see the records, run `ausearch -k hostveil-identity -i`. Hostveil can roll this back.": "이 파일들은 거의 바뀌지 않아서 감사 로그는 조금만 늘어납니다. 기록은 `ausearch -k hostveil-identity -i`로 볼 수 있습니다. Hostveil로 되돌릴 수 있습니다.",
+"Docker has to restart to change this, and that usually stops every running container.": "이 설정을 바꾸려면 Docker를 재시작해야 하고, 그러면 보통 실행 중인 컨테이너가 모두 멈춥니다.",
 "Remove --api.insecure=true and recreate {svc} now": "--api.insecure=true를 제거하고 {svc}을(를) 지금 다시 만들기",
 "Remove --api.insecure=true; recreate {svc} yourself": "--api.insecure=true 제거. {svc}은(는) 직접 다시 만들기",
 "Remove `apparmor:unconfined` from security_opt": "security_opt에서 `apparmor:unconfined` 제거",
@@ -492,7 +492,7 @@
 "Rewrite {path} to the pve-no-subscription repository": "{path}을(를) pve-no-subscription 저장소로 다시 쓰기",
 "Root in a container is an ordinary user on the host, so an attacker who breaks out is not root there.": "컨테이너의 root가 호스트에서는 일반 사용자가 됩니다. 공격자가 컨테이너에서 빠져나와도 호스트의 root가 되지 않습니다.",
 "Root in this container is an ordinary user on the host again, so an attacker who breaks out is not root there.": "이 컨테이너의 root가 호스트에서는 다시 일반 사용자가 됩니다. 공격자가 컨테이너에서 빠져나와도 호스트의 root가 되지 않습니다.",
-"Rotated logs are compressed, but a busy web server's three months can still be gigabytes. The file belongs to a package, so its next upgrade asks whether to keep your version. The edit is a checkpoint and rolls back.": "회전된 로그는 압축되지만, 바쁜 웹 서버라면 석 달 치가 여전히 몇 GB가 될 수 있습니다. 이 파일은 패키지 소유라서, 다음 업그레이드 때 당신이 고친 버전을 유지할지 묻습니다. 이 편집에는 체크포인트가 있고 되돌릴 수 있습니다.",
+"Three months of logs from a busy web server can take several gigabytes. This file comes from a package, so a later upgrade may ask whether to keep your version. Hostveil can roll this back.": "접속이 많은 웹 서버라면 석 달 치 로그가 몇 GB가 될 수 있습니다. 이 파일은 패키지가 설치한 것이라서, 나중에 업그레이드할 때 수정한 파일을 유지할지 물어볼 수 있습니다. Hostveil로 되돌릴 수 있습니다.",
 "Run `docker compose images` and note the current image ID, so you can go back to it if the new one causes problems.": "`docker compose images`를 실행해 현재 이미지 ID를 적어 두세요. 새 이미지에 문제가 있으면 그 이미지로 돌아갈 수 있습니다.",
 "Run {svc} as 1000:1000, the first regular user, which most images that run without root expect": "{svc}: 1000:1000으로 실행 (첫 번째 일반 사용자. root 없이 실행되는 이미지는 대부분 이 사용자를 기준으로 만듭니다)",
 "Run {svc} as 65534:65534, nobody, for a service that does not need to own any files": "{svc}: 65534:65534로 실행 (nobody. 파일을 소유할 필요가 없는 서비스에 맞습니다)",
@@ -620,8 +620,8 @@
 "The dashboard is gone until you expose `api@internal` through a router with authentication. The edit has a checkpoint and rolls back exactly. The running container does not change until you run `docker compose up -d {svc}`.": "인증이 있는 라우터로 `api@internal`을 공개하기 전까지 대시보드는 사라집니다. 이 편집은 체크포인트가 있고 그대로 되돌릴 수 있습니다. 이 수정은 파일만 바꿉니다. 실행 중인 컨테이너는 `docker compose up -d {svc}`를 실행해야 바뀝니다.",
 "`sudo -l` shows that the rule exists but not which file, line or group it comes from, so Hostveil does not know what to edit.": "`sudo -l`은 규칙이 있다는 것만 보여 주고 어느 파일, 어느 줄, 어느 그룹에서 왔는지는 알려 주지 않습니다. 그래서 Hostveil이 무엇을 고쳐야 하는지 알 수 없습니다.",
 "The host starts with the updated kernel and libraries that are already installed. Until then, the vulnerabilities they fix are still open.": "이미 설치된 새 커널과 라이브러리로 호스트가 시작합니다. 그전까지는 이 업데이트가 고친 취약점이 그대로 남아 있습니다.",
-"The journal keeps more history and uses more disk, still within its SystemMaxUse cap. The drop-in is a new file with a checkpoint; rolling it back deletes it and restarts journald.": "저널이 더 긴 기록을 보관하고 디스크를 더 쓰지만, SystemMaxUse 상한은 넘지 않습니다. 드롭인은 체크포인트가 있는 새 파일입니다. 되돌리면 파일을 지우고 journald를 재시작합니다.",
-"The journal now uses disk under /var/log/journal, capped by journald at 10% of the filesystem (4GB at most) unless SystemMaxUse says otherwise. The drop-in is a new file with a checkpoint; rolling it back deletes it and restarts journald.": "이제 저널이 /var/log/journal 아래 디스크를 씁니다. SystemMaxUse를 따로 정하지 않았다면 journald가 파일 시스템의 10%(최대 4GB)로 제한합니다. 드롭인은 체크포인트가 있는 새 파일입니다. 되돌리면 파일을 지우고 journald를 재시작합니다.",
+"The log uses more disk space but stays within its size limit (SystemMaxUse). Hostveil can roll this back.": "로그가 디스크 공간을 더 쓰지만 크기 한도(SystemMaxUse)는 넘지 않습니다. Hostveil로 되돌릴 수 있습니다.",
+"The log now uses disk space under /var/log/journal, by default at most 10% of that filesystem and never more than 4 GB. SystemMaxUse changes this limit. Hostveil can roll this back.": "이제 로그가 /var/log/journal 아래의 디스크 공간을 씁니다. 기본 한도는 해당 파일 시스템의 10%이고 4GB를 넘지 않습니다. SystemMaxUse로 한도를 바꿀 수 있습니다. Hostveil로 되돌릴 수 있습니다.",
 "The next login as {user} stops until the password is changed. A script or an FTP client that logs in with the password fails. The weak hash stays in /etc/shadow until the change. Check that ENCRYPT_METHOD in /etc/login.defs is SHA512 or YESCRYPT, or the new hash is weak too. Hostveil cannot roll this back.": "다음에 {user} 계정으로 로그인하면 비밀번호를 바꿀 때까지 진행되지 않습니다. 이 비밀번호로 로그인하는 스크립트나 FTP 클라이언트는 실패합니다. 비밀번호를 바꿀 때까지 약한 해시가 /etc/shadow에 남습니다. /etc/login.defs의 ENCRYPT_METHOD가 SHA512나 YESCRYPT인지 확인하세요. 아니라면 새 해시도 약합니다. Hostveil로는 되돌릴 수 없습니다.",
 "The no-subscription repository is the one Proxmox describes as less tested than enterprise and not recommended for production. The next `apt full-upgrade` may bring a lot of Proxmox packages at once, after months of none: run it while you can reboot. If you have a subscription, add the key instead (`pvesubscription set <key>`) and roll this back. The edit has a checkpoint.": "no-subscription 저장소는 Proxmox가 enterprise보다 테스트가 덜 되었고 운영 환경에는 권하지 않는다고 설명하는 저장소입니다. 몇 달 동안 업데이트가 없었으므로 다음 `apt full-upgrade`에서 Proxmox 패키지가 한꺼번에 많이 들어올 수 있습니다. 재부팅할 수 있을 때 실행하세요. 구독이 있다면 대신 키를 등록하고(`pvesubscription set <key>`) 이 수정을 되돌리세요. 이 편집에는 체크포인트가 있습니다.",
 "The fix is to turn on a firewall, which can lock you out of SSH. Fix the firewall finding, and this one goes away as well.": "해결하려면 방화벽을 켜야 하는데, 잘못하면 SSH 접속이 막힐 수 있습니다. 방화벽 항목을 고치면 이 항목도 함께 해결됩니다.",
@@ -630,9 +630,9 @@
 "This container is defined in a Podman Quadlet unit file, which Hostveil does not edit.": "이 컨테이너는 Podman Quadlet 유닛 파일로 정의되어 있고, Hostveil은 이 파일을 편집하지 않습니다.",
 "Converting a privileged LXC container to unprivileged requires backing up and restoring it with UID remapping, which cannot be done as a single file edit.": "특권 LXC 컨테이너를 비특권으로 바꾸려면 UID 재매핑을 포함해 백업 후 복원해야 하므로 파일 한 곳을 편집해 처리할 수 없습니다.",
 "Removing LXC nesting, mount, or AppArmor overrides can break workloads running inside the guest until migrated to an unprivileged container or VM.": "LXC의 nesting, mount, AppArmor 예외 설정을 제거하면 비특권 컨테이너나 VM으로 옮기기 전까지 게스트 내부 서비스가 중단될 수 있습니다.",
-"Choosing a backup tool, off-host storage destination, and encryption passphrase is an operator decision Hostveil cannot invent.": "백업 도구, 외부 저장소 위치, 암호화 비밀번호는 운영자가 직접 결정해야 합니다.",
-"Restrict backup credential file to owner only": "백업 자격 증명 파일을 소유자 전용으로 제한",
-"Removes group and world access from the backup credential file so other local accounts cannot read repository passphrases or storage keys.": "백업 자격 증명 파일에서 그룹과 기타 사용자 권한을 제거해 다른 로컬 계정이 저장소 비밀번호나 키를 읽지 못하게 합니다.",
+"The backup tool, the place to keep backups and the passphrase are your choice, so Hostveil does not set them up.": "백업 도구, 백업을 보관할 곳, 암호는 직접 정해야 하므로 Hostveil이 설정하지 않습니다.",
+"Make the backup settings file readable only by its owner": "백업 설정 파일을 소유자만 읽게 하기",
+"Other accounts on this host can no longer read the passphrase and storage keys in it.": "이 호스트의 다른 계정이 파일에 든 암호와 저장소 키를 읽을 수 없습니다.",
 "Make firewalld apply to container ports": "컨테이너 포트에도 firewalld 적용",
 "Block outside traffic to container ports with firewalld direct rules, then reload firewalld": "컨테이너 포트로 오는 외부 트래픽을 firewalld direct 규칙으로 막고 firewalld 다시 불러오기",
 "Machines outside your private networks can no longer open connections to container ports.": "사설 네트워크 밖의 기기가 컨테이너 포트에 새로 연결할 수 없습니다.",
@@ -669,11 +669,11 @@
 "Fingerprints use SHA-256, which is harder to forge than MD5 and matches what current SSH clients show.": "MD5보다 위조하기 어려운 SHA-256 지문을 씁니다. 요즘 SSH 클라이언트가 보여 주는 지문과도 같은 형식입니다.",
 "Whatever calls the admin API from elsewhere; a deploy script, a config manager, a certificate sidecar on another machine; stops being able to, and the proxy keeps serving until something needs to change and then cannot. If the proxy refuses the new configuration, Hostveil puts the original file back and reloads again. The edit has a checkpoint and rolls back exactly.": "다른 곳에서 관리 API를 부르던 것(배포 스크립트, 설정 관리자, 다른 서버의 인증서 사이드카)은 더 이상 부를 수 없습니다. 프록시는 계속 동작하다가, 설정을 바꿔야 할 때가 되면 바꾸지 못합니다. 프록시가 새 설정을 거부하면 Hostveil이 원래 파일을 되돌려 놓고 다시 불러옵니다. 이 편집은 체크포인트가 있고 그대로 되돌릴 수 있습니다.",
 "Which network is the management network is not written anywhere Hostveil can read, and a wrong guess locks you out of the hypervisor's interface; LISTEN_IP also breaks clusters across subnets.": "어느 네트워크가 관리 네트워크인지는 Hostveil이 읽을 수 있는 곳에 적혀 있지 않습니다. 잘못 추측하면 하이퍼바이저 관리 화면에 들어갈 수 없게 되고, LISTEN_IP는 서브넷을 넘는 클러스터도 깨뜨립니다.",
-"Which time server to trust is not written anywhere on this host, and a wrong one moves every timestamp in every log.": "어떤 시간 서버를 믿을지는 이 호스트 어디에도 적혀 있지 않습니다. 잘못 고르면 모든 로그의 모든 시각이 틀어집니다.",
+"Hostveil cannot know which time server you trust, and a wrong one would make the time in every log wrong.": "어떤 시간 서버를 믿을 수 있는지 Hostveil은 알 수 없습니다. 잘못된 서버를 쓰면 모든 로그의 시각이 틀리게 됩니다.",
 "Nothing outside the container can reach the service until you publish its port under `ports:`. Hostveil cannot tell which port that is. Services that find devices on your network by themselves (Home Assistant, Plex, Jellyfin with DLNA) lose that ability. Hostveil can roll this back. The running container does not change until you run `docker compose up -d {svc}`.": "`ports:`에 포트를 공개할 때까지 컨테이너 밖에서 서비스에 접속할 수 없습니다. 어떤 포트인지는 Hostveil이 알 수 없습니다. 네트워크에서 기기를 스스로 찾는 서비스(Home Assistant, Plex, DLNA를 쓰는 Jellyfin)는 그 기능을 잃습니다. Hostveil로 되돌릴 수 있습니다. 실행 중인 컨테이너는 `docker compose up -d {svc}`를 실행해야 바뀝니다.",
 "Write /etc/rancher/k3s/config.yaml.d/99-hostveil-anonymous-auth.yaml and restart k3s": "/etc/rancher/k3s/config.yaml.d/99-hostveil-anonymous-auth.yaml을 쓰고 k3s 재시작",
 "Write /etc/rancher/k3s/config.yaml.d/99-hostveil-secrets-encryption.yaml, enable encryption, rotate the keys, and restart k3s": "/etc/rancher/k3s/config.yaml.d/99-hostveil-secrets-encryption.yaml을 쓰고, 암호화를 켜고, 키를 교체한 뒤 k3s 재시작",
-"Write an execve rule for uid {uid} to /etc/audit/rules.d/90-hostveil-service-exec.rules and load it": "uid {uid}에 대한 execve 규칙을 /etc/audit/rules.d/90-hostveil-service-exec.rules에 쓰고 불러오기",
+"Write an audit rule for uid {uid} to /etc/audit/rules.d/90-hostveil-service-exec.rules and load it": "uid {uid}의 감사 규칙을 /etc/audit/rules.d/90-hostveil-service-exec.rules에 쓰고 불러오기",
 "Write down every service you open from another machine (a web interface, a game server, a media server). After this, they are closed unless a firewall rule allows them. SSH and ports that Docker publishes stay open.": "다른 기기에서 여는 서비스(웹 인터페이스, 게임 서버, 미디어 서버)를 모두 적어 두세요. 적용하면 방화벽 규칙이 허용하지 않는 서비스는 닫힙니다. SSH와 Docker가 공개한 포트는 계속 열려 있습니다.",
 "Write down the container ports you open to the internet. After this, you have to allow each of them again in the firewall.": "인터넷에 열어 둔 컨테이너 포트를 적어 두세요. 적용한 뒤에는 방화벽에서 하나씩 다시 허용해야 합니다.",
 "Write {dropin}": "{dropin} 쓰기",
@@ -1133,54 +1133,54 @@
   "how_to_fix": "접속이 막히지 않도록 SSH 포트를 먼저 허용하세요. 그다음 들어오는 트래픽을 기본적으로 거부하는 방화벽을 켜고, 필요한 포트만 허용하세요. Proxmox VE 호스트에서는 다른 방화벽을 설치하지 말고 Proxmox VE의 방화벽을 켜세요."
 },
 "forensic.audit-identity-unaudited": {
-  "title": "계정, sudo, SSH 설정 파일 변경이 감사되지 않음",
-  "description": "auditd가 실행 중이지만 /etc/passwd, /etc/shadow, /etc/sudoers, /etc/ssh/sshd_config 쓰기를 기록하는 감시 규칙이 없습니다. 침입자가 계정을 추가하거나 sudoers 또는 sshd_config를 바꿀 때, 이 규칙이 어느 프로세스와 사용자가 변경했는지 남깁니다.",
-  "how_to_fix": "/etc/audit/rules.d/91-hostveil-identity.rules에 각 경로의 `-w <경로> -p wa -k hostveil-identity` 규칙을 추가하고 `augenrules --load`를 실행하세요."
+  "title": "계정, sudo, SSH 설정의 변경이 기록되지 않음",
+  "description": "/etc/passwd, /etc/shadow, /etc/sudoers, /etc/ssh/sshd_config 가운데 변경을 기록하는 감사 규칙이 없는 파일이 있습니다. 규칙이 있으면 계정이 추가되는 등 파일이 바뀌었을 때 어느 사용자와 프로그램이 바꿨는지 알 수 있습니다.",
+  "how_to_fix": "/etc/audit/rules.d/91-hostveil-identity.rules를 만들고 파일마다 `-w <경로> -p wa -k hostveil-identity` 줄을 넣은 뒤 `augenrules --load`를 실행하세요."
 },
 "forensic.auditd-missing": {
-  "title": "이 호스트에서 어떤 프로그램이 실행되는지 아무것도 기록하지 않음",
-  "description": "Linux 감사 데몬이 설치되지 않았거나 실행되지 않아서, 누가 무엇을 실행했는지에 대한 커널의 기록이 어디에도 남지 않습니다. 웹 애플리케이션이 공격당하면 공격자의 첫 명령은 웹 서버 계정으로 실행되는데, 감사 기록이 없으면 공격자가 지우지 않고 남긴 것만 흔적으로 남습니다.",
-  "how_to_fix": "auditd를 설치하고 시작한 뒤(`apt-get install auditd` 또는 `dnf install audit`, 그다음 `systemctl enable --now auditd`) Hostveil을 다시 실행하세요. 웹 서버 계정이 실행하는 것을 기록하는 규칙을 제안합니다."
+  "title": "감사 서비스가 실행되고 있지 않음",
+  "description": "Linux 감사 서비스인 auditd가 설치되지 않았거나 실행되고 있지 않습니다. auditd는 어떤 프로그램이 실행되고 누가 중요한 파일을 바꾸는지 기록할 수 있습니다. 없으면 공격자가 여기서 무엇을 했는지 기록이 남지 않을 수 있습니다.",
+  "how_to_fix": "auditd를 설치하고(`apt-get install auditd` 또는 `dnf install audit`) `systemctl enable --now auditd`로 시작한 뒤 다시 검사하세요. 그러면 Hostveil이 계정 파일의 변경을 기록하는 규칙을 제안합니다. 웹 서버가 있으면 웹 서버가 시작하는 프로그램을 기록하는 규칙도 제안합니다."
 },
 "forensic.docker-log-disabled": {
-  "title": "Docker가 모든 컨테이너 로그를 버림",
-  "description": "/etc/docker/daemon.json에서 `log-driver`가 `none`으로 설정되어 Docker가 모든 컨테이너의 표준 출력과 표준 오류를 버립니다. 컨테이너로 띄운 웹 앱이나 프록시가 침해되어도 확인할 컨테이너 로그가 남지 않습니다.",
-  "how_to_fix": "/etc/docker/daemon.json의 `log-driver`를 `json-file`(`max-size`, `max-file` 옵션 포함)이나 `local`로 바꾸고 점검 시간에 Docker 데몬을 재시작하세요."
+  "title": "Docker가 기본적으로 컨테이너 로그를 남기지 않음",
+  "description": "/etc/docker/daemon.json의 `log-driver`가 `none`이라서, 로그 드라이버를 따로 설정하지 않은 컨테이너의 출력을 Docker가 모두 버립니다. 그런 컨테이너가 공격당하면 확인할 로그가 없습니다.",
+  "how_to_fix": "/etc/docker/daemon.json에서 `log-driver`를 `local`이나 `json-file`(`max-size`, `max-file` 옵션 포함)로 바꾸세요. 서비스가 잠시 멈춰도 될 때 Docker를 재시작하고, 새 설정을 쓰도록 컨테이너를 다시 만드세요."
 },
 "forensic.journald-retention": {
-  "title": "시스템 저널이 90일이 되기 전에 항목을 지움",
-  "description": "MaxRetentionSec 설정 때문에 journald가 90일보다 오래된 항목을 지웁니다. 침입은 보통 시작하고 몇 주가 지나서야 발견되는데, 그때는 침입이 어떻게 시작되었는지 보여 줄 항목이 이미 사라졌습니다.",
-  "how_to_fix": "journald 드롭인의 [Journal] 아래에 `MaxRetentionSec=90day`를 설정하고 `systemctl restart systemd-journald`를 실행하세요. 저널 크기 상한(SystemMaxUse)은 그대로 적용되므로 디스크가 가득 차지 않습니다."
+  "title": "시스템 로그가 90일보다 짧게 보관됨",
+  "description": "MaxRetentionSec 설정 때문에 journald가 90일이 지나지 않은 항목도 지웁니다. 침입은 몇 주 뒤에야 발견되는 경우가 많은데, 그때는 어떻게 들어왔는지 보여 주는 항목이 없을 수 있습니다.",
+  "how_to_fix": "/etc/systemd/journald.conf.d/ 아래의 파일에서 [Journal]에 `MaxRetentionSec=90day`를 설정하고 `systemctl restart systemd-journald`를 실행하세요. 기존 파일보다 이름순으로 뒤에 오는 파일이어야 합니다. 로그는 크기 한도(SystemMaxUse)를 넘지 않습니다."
 },
 "forensic.journald-volatile": {
-  "title": "시스템 저널이 재부팅할 때마다 사라짐",
-  "description": "journald가 로그를 메모리에만 보관해서, 마지막 재부팅 전에 기록된 로그인, 서비스 시작, 오류가 모두 사라집니다. 서버가 이상하면 많은 사람이 먼저 재부팅하는데, 그러면 이상했던 이유의 기록도 함께 지워집니다.",
-  "how_to_fix": "/etc/systemd/journald.conf.d/ 아래 드롭인에 `[Journal]`과 `Storage=persistent`를 넣고 `systemctl restart systemd-journald`를 실행하세요. /var/log/journal은 journald가 직접 만듭니다."
+  "title": "시스템 로그가 재부팅할 때마다 사라짐",
+  "description": "시스템 로그를 관리하는 journald가 로그를 디스크에 저장하지 않습니다. 재부팅하면 그 전의 로그인, 서비스 시작, 오류 기록이 없어집니다.",
+  "how_to_fix": "/etc/systemd/journald.conf.d/ 아래에 파일을 만들어 `[Journal]`과 `Storage=persistent`를 넣고 `systemctl restart systemd-journald`를 실행하세요. 기존 파일보다 이름순으로 뒤에 오는 파일이어야 합니다."
 },
 "forensic.logrotate-short": {
   "title": "로그가 90일이 되기 전에 지워짐",
-  "description": "logrotate 설정이 인증 로그나 웹 접근 로그를 90일보다 짧게 보관합니다. 침입 대부분은 시작하고 몇 주 뒤에야 발견되는데, 그때는 침입이 어떻게 시작되었는지 보여 줄 기록이 이미 회전되어 사라졌습니다. 정확한 보관 기간은 영어 원문에 있습니다.",
-  "how_to_fix": "해당 logrotate 파일의 `rotate` 값을 90일 이상이 되게 늘리세요(예: `weekly`라면 `rotate 13`, `daily`라면 `rotate 90`). 회전된 로그는 압축되므로 디스크를 많이 쓰지 않습니다."
+  "description": "logrotate 설정이 인증 로그나 웹 접근 로그를 90일보다 짧게 보관합니다. 침입은 몇 주 뒤에야 발견되는 경우가 많은데, 그때는 어떻게 들어왔는지 보여 주는 로그가 없을 수 있습니다.",
+  "how_to_fix": "해당 logrotate 파일에서 블록마다 90일 이상 보관하도록 `rotate` 값을 늘리세요. `weekly`라면 `rotate 12`, `daily`라면 `rotate 89`입니다. 디스크 공간이 충분한지도 확인하세요."
 },
 "forensic.no-remote-log": {
-  "title": "모든 로그가 이 호스트에만 보관됨",
-  "description": "rsyslog도 systemd-journal-upload도 로그를 다른 곳으로 보내지 않습니다. 여기서 root를 얻은 사람은 어떻게 들어왔는지 보여 주는 기록을 모두 고치거나 지울 수 있고, 능숙한 침입자라면 그렇게 합니다.",
-  "how_to_fix": "최소한 인증 로그는 직접 관리하는 다른 서버로 보내세요. rsyslog의 `*.* @@logs.example:514` 줄이나, systemd-journal-remote 호스트로 보내는 systemd-journal-upload를 쓸 수 있습니다."
+  "title": "로그를 다른 서버로 보내지 않음",
+  "description": "rsyslog의 로그 전송 설정도, 실행 중인 systemd-journal-upload도 찾지 못했습니다. root가 된 공격자는 이 호스트에만 있는 로그를 모두 바꾸거나 지울 수 있습니다. 다른 프로그램으로 로그를 보내고 있다면 Hostveil이 알아채지 못합니다.",
+  "how_to_fix": "적어도 인증 로그는 직접 관리하는 다른 서버로 보내세요. rsyslog에 `*.* @@logs.example:514` 같은 줄을 넣거나, systemd-journal-remote를 실행하는 서버로 systemd-journal-upload를 쓰면 됩니다."
 },
 "forensic.service-exec-unaudited": {
-  "title": "웹 서버 계정이 시작하는 프로그램이 기록되지 않음",
-  "description": "웹 서버가 설치되어 있는데, 그 계정이 시작하는 프로그램을 기록하는 감사 규칙이 없습니다. 웹 애플리케이션은 프로그램을 거의 실행하지 않으므로 정상적인 호스트에서는 이 규칙이 아무것도 기록하지 않습니다. 원격 코드 실행 버그가 터지면 공격자의 첫 명령을 시각과 인자와 함께 기록합니다.",
-  "how_to_fix": "웹 서버 계정의 euid에 대한 execve 감사 규칙을 /etc/audit/rules.d/ 아래에 만들고 `augenrules --load`를 실행하세요. 정확한 규칙 내용은 영어 원문에 있습니다. 기록은 `ausearch -k <키> -i`로 확인합니다."
+  "title": "웹 서버가 시작하는 프로그램이 기록되지 않음",
+  "description": "이 호스트에 웹 서버가 있는데, 웹 서버 계정이 시작하는 프로그램을 기록하는 감사 규칙이 없습니다. 웹 애플리케이션은 대부분 다른 프로그램을 시작하지 않습니다. 공격자가 웹 애플리케이션으로 들어오면 이 규칙이 공격자가 실행한 명령을 시각, 인자와 함께 기록합니다.",
+  "how_to_fix": "/etc/audit/rules.d/90-hostveil-service-exec.rules에 `-a always,exit -F arch=b64 -S execve -F euid=<uid> -k hostveil-svc-exec`와, 같은 내용에서 `arch=b32`로 바꾼 줄을 넣고 `augenrules --load`를 실행하세요. <uid>는 웹 서버 계정의 uid입니다. 기록은 `ausearch -k hostveil-svc-exec -i`로 볼 수 있습니다."
 },
 "forensic.time-unsynced": {
   "title": "시스템 시계가 동기화되어 있지 않음",
-  "description": "시계가 시간 서버와 동기화되지 않아서, 이 호스트의 모든 로그 시각이 알 수 없는 만큼 어긋나 있을 수 있습니다. 사건의 순서를 맞추고 다른 곳의 로그와 비교하는 일은 모두 이 시각에 달려 있습니다.",
-  "how_to_fix": "`timedatectl set-ntp true`를 실행하거나, 믿을 수 있는 시간 서버로 chrony나 systemd-timesyncd를 설정하세요. `timedatectl`에서 \"System clock synchronized\"가 yes인지 확인하세요."
+  "description": "시계가 시간 서버와 동기화되어 있지 않아 이 호스트의 로그 시각이 틀릴 수 있습니다. 그러면 일이 어떤 순서로 일어났는지 알기 어렵습니다.",
+  "how_to_fix": "`timedatectl set-ntp true`를 실행하거나 chrony 또는 systemd-timesyncd를 설정하세요. 그다음 `timedatectl`에 \"System clock synchronized: yes\"가 나오는지 확인하세요."
 },
 "forensic.weblog-no-size": {
   "title": "웹 접근 로그가 요청 크기를 기록하지 않음",
-  "description": "웹 접근 로그가 요청마다 URL과 상태 코드는 기록하지만 크기는 기록하지 않습니다. 요청 본문에 담긴 익스플로잇은 이 로그에서 같은 페이지로 온 평범한 요청과 똑같아 보입니다. 취약점이 발표된 뒤 이 호스트가 공격받았는지 로그로 알 수 없습니다.",
-  "how_to_fix": "로그 형식에 요청 크기를 추가하고 웹 서버를 다시 불러오세요. nginx는 `$request_length`, Apache는 `%I`(mod_logio)입니다. 서버별 정확한 방법은 영어 원문에 있습니다."
+  "description": "웹 접근 로그에 요청의 주소와 상태 코드는 남지만 크기는 남지 않습니다. 요청에 담긴 데이터에 공격을 숨기면 같은 페이지로 온 다른 요청과 똑같아 보여서, 이 호스트가 공격받았는지 로그로 알 수 없을 수 있습니다.",
+  "how_to_fix": "nginx에서는 `combined` 항목에 `$request_length`와 `$request_time`을 더한 `log_format`을 만들고 각 `access_log`에 그 이름을 적으세요. Apache에서는 CustomLog가 쓰는 LogFormat에 `%I`(받은 바이트 수, mod_logio 필요)와 `%D`(걸린 시간)를 추가하세요. 그다음 웹 서버를 다시 불러오세요."
 },
 "kube.anonymous-auth": {
   "title": "Kubernetes가 인증 없는 요청을 받음",
@@ -1258,14 +1258,14 @@
   "how_to_fix": "`lxc.apparmor.profile: unconfined`를 제거하고 특권 컨테이너의 `nesting=1`이나 `mount=` 설정을 끄세요. Docker 등 중첩 격리가 필요하면 VM이나 비특권 컨테이너로 옮기세요."
 },
 "backup.none-configured": {
-  "title": "백업 도구나 일정이 감지되지 않음",
-  "description": "이 호스트에서 알려진 백업 도구(restic, kopia, borg, borgmatic, proxmox-backup-client, vzdump, duplicity, backrest)나 표준 백업 설정 디렉터리를 찾지 못했습니다. 암호화된 외부 백업이 없으면 랜섬웨어나 업그레이드 실패 시 데이터를 영구적으로 잃을 수 있습니다.",
-  "how_to_fix": "Restic(Backrest 포함)이나 Kopia 같은 암호화 백업 도구를 설치해 외부 저장소로 주기적 스냅샷을 예약하고 복원 테스트를 진행하세요."
+  "title": "백업 도구를 찾지 못함",
+  "description": "Hostveil이 아는 백업 도구(restic, kopia, borg, borgmatic, proxmox-backup-client, vzdump, duplicity, backrest)와 그 설정을 찾지 못했습니다. 이 호스트 밖에 백업이 없으면 디스크 고장, 잘못된 업그레이드, 랜섬웨어로 데이터를 영영 잃을 수 있습니다.",
+  "how_to_fix": "Restic(Backrest를 쓰면 웹 화면에서 관리할 수 있습니다)이나 Kopia 같은 백업 도구를 설치하세요. 암호화한 백업을 이 호스트 밖의 저장소로 보내도록 예약하고, 가끔 복원이 되는지 확인하세요."
 },
 "backup.credentials-exposed": {
-  "title": "백업 설정이나 자격 증명 파일을 다른 사용자가 읽을 수 있음",
-  "description": "백업 설정 파일에는 저장소 암호화 비밀번호와 S3 등 외부 저장소 키가 들어 있는 경우가 많아, 그룹이나 기타 사용자에게 읽기 권한이 열려 있으면 다른 로컬 계정이 외부 백업을 탈취하거나 삭제할 수 있습니다.",
-  "how_to_fix": "해당 파일 권한을 소유자 전용(`chmod 0600`)으로 제한하세요."
+  "title": "다른 계정이 백업 설정을 열 수 있음",
+  "description": "소유자가 아닌 계정도 이 파일을 열 수 있습니다. 이런 파일에는 백업 암호와 저장소 키가 들어 있는 경우가 많고, 이를 아는 사람은 백업을 읽거나 지울 수 있습니다.",
+  "how_to_fix": "해당 파일에 `chmod 0600`을 실행해 소유자만 읽고 바꿀 수 있게 하세요."
 },
 "proxmox.webui-open": {
   "title": "Proxmox VE 웹 인터페이스가 어느 주소에서든 로그인을 받음",

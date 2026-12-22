@@ -17,11 +17,12 @@ func buildTightenBackupCreds(f model.Finding) (Fix, error) {
 		return Fix{}, fmt.Errorf("finding %s names no path", f.ID)
 	}
 	return Fix{
-		Label: "Restrict backup credential file to owner only",
+		Label: "Make the backup settings file readable only by its owner",
 		Kind:  model.RemediationAuto,
 		Actions: []Action{{
-			Label:    "chmod " + p + " to 0600",
-			Benefit:  "Removes group and world access from the backup credential file so other local accounts cannot read repository passphrases or storage keys.",
+			Label: "chmod " + p + " to 0600",
+			Benefit: "Other accounts on this host can no longer read the passphrase and storage " +
+				"keys in it.",
 			Kind:     ActionMode,
 			Paths:    []string{p},
 			NoFollow: true,
