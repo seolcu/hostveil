@@ -288,7 +288,7 @@ func TestAnIrreversibleEditIsNotUndoneWhenAStepFails(t *testing.T) {
 		t.Errorf("file = %q; it must be kept as written", got)
 	}
 	// The very first step fails, so all three are left.
-	for _, want := range []string{"written and kept", "Already done: nothing", "`k3s secrets-encrypt enable`, then", "rotate-keys"} {
+	for _, want := range []string{"was written and is still in place", "Commands that ran: none", "`k3s secrets-encrypt enable`, then", "rotate-keys"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error does not say %q: %v", want, err)
 		}

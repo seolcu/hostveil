@@ -51,7 +51,7 @@ func installArgv(r platform.CommandRunner, o Origin, path string) ([]string, err
 		if platform.Has(r, "dpkg") {
 			return []string{"dpkg", "-i", path}, nil
 		}
-		return nil, fmt.Errorf("this binary came from a .deb and neither apt-get nor dpkg is on PATH")
+		return nil, fmt.Errorf("this copy was installed from a .deb package, but neither apt-get nor dpkg is on PATH")
 	case OriginRPM:
 		if platform.Has(r, "dnf") {
 			return []string{"dnf", "install", "-y", path}, nil
@@ -59,7 +59,7 @@ func installArgv(r platform.CommandRunner, o Origin, path string) ([]string, err
 		if platform.Has(r, "rpm") {
 			return []string{"rpm", "-U", "--force", path}, nil
 		}
-		return nil, fmt.Errorf("this binary came from an .rpm and neither dnf nor rpm is on PATH")
+		return nil, fmt.Errorf("this copy was installed from an .rpm package, but neither dnf nor rpm is on PATH")
 	}
 	return nil, fmt.Errorf("origin %s is not a package", o)
 }
@@ -77,7 +77,7 @@ func RemovePackage(ctx context.Context, r platform.CommandRunner, o Origin) erro
 	case o == OriginRPM && platform.Has(r, "rpm"):
 		argv = []string{"rpm", "-e", "hostveil"}
 	default:
-		return fmt.Errorf("no package tool is available to remove this %s install", o)
+		return fmt.Errorf("there is no package tool on PATH to remove %s", o)
 	}
 	if out, err := r.Run(ctx, argv[0], argv[1:]...); err != nil {
 		return fmt.Errorf("%s failed: %w\n%s", argv[0], err, out)
@@ -89,8 +89,8 @@ func RemovePackage(ctx context.Context, r platform.CommandRunner, o Origin) erro
 // replace the operator's own build with a published one.
 func Rebuild(ctx context.Context, r platform.CommandRunner) error {
 	if !platform.Has(r, "go") {
-		return fmt.Errorf("this binary was built with `go install` and the Go toolchain is no longer on PATH, " +
-			"so Hostveil cannot rebuild it")
+		return fmt.Errorf("this copy was installed with `go install`, but Go is no longer on PATH, " +
+			"so it cannot be rebuilt")
 	}
 	target := "github.com/" + Repo + "/cmd/hostveil@latest"
 	if out, err := r.Run(ctx, "go", "install", target); err != nil {

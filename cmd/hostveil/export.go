@@ -28,14 +28,14 @@ func cmdExport(ctx context.Context, args []string) int {
 	)
 	fs.StringVar(&format, "format", "", "export format: json, sarif or markdown (required)")
 	fs.StringVar(&output, "output", "", "write to FILE instead of stdout")
-	fs.StringVar(&only, "only", "", "scan only these domains (comma-separated); a partial scan is not saved as the last-scan baseline")
-	fs.StringVar(&skip, "skip", "", "scan every domain except these (comma-separated); a partial scan is not saved as the last-scan baseline")
+	fs.StringVar(&only, "only", "", "scan only these domains (comma-separated); the result is not saved")
+	fs.StringVar(&skip, "skip", "", "scan every domain except these (comma-separated); the result is not saved")
 	addWithFlag(fs)
 	if code := parseFlags(fs, args); code >= 0 {
 		return code
 	}
 	if format == "" {
-		fmt.Fprintln(os.Stderr, "hostveil: --format is required (json, sarif, markdown)")
+		fmt.Fprintln(os.Stderr, "hostveil: --format is required (json, sarif or markdown)")
 		return 2
 	}
 	if !validExportFormat(format) {

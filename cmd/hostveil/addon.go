@@ -45,7 +45,7 @@ func cmdAddon(ctx context.Context, args []string) int {
 	}
 	a, ok := addon.ByName(name)
 	if !ok {
-		fmt.Fprintf(os.Stderr, "hostveil: there is no add-on called %q; see `hostveil addon list`\n", name)
+		fmt.Fprintf(os.Stderr, "hostveil: there is no add-on called %q. `hostveil addon list` shows them all.\n", name)
 		return 2
 	}
 	maybeElevate("addon")
@@ -69,7 +69,7 @@ func cmdAddon(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
 		return 1
 	}
-	fmt.Printf("%s %s: %s.\nIt will be downloaded from github.com/%s and installed in %s.\n",
+	fmt.Printf("%s %s: %s.\nIt is downloaded from github.com/%s and installed in %s.\n",
 		a.Name, rel.Version, a.Summary, a.Product.Repo, addon.Dir)
 	if !*yes && !promptYesNo("Install it?") {
 		return 1
@@ -123,7 +123,7 @@ func installAddon(ctx context.Context, r platform.CommandRunner, a addon.Addon, 
 	}
 	switch v, err := addon.Version(ctx, r, path); {
 	case err != nil:
-		return fmt.Errorf("%s was written and does not run: %w", path, err)
+		return fmt.Errorf("%s was installed but does not run: %w", path, err)
 	case !selfupdate.SameVersion(v, rel.Version):
 		return fmt.Errorf("%s reports %s after installing %s", path, v, rel.Version)
 	}
@@ -160,7 +160,7 @@ func updateAddon(ctx context.Context, r platform.CommandRunner, a addon.Addon, p
 		return nil
 	}
 	if os.Geteuid() != 0 {
-		return fmt.Errorf("version %s is available and installing it needs root; run `hostveil addon install %s`", rel.Version, a.Name)
+		return fmt.Errorf("version %s is available, but installing it needs root. Run `sudo hostveil addon install %s`", rel.Version, a.Name)
 	}
 	fmt.Printf("Updating the %s add-on to %s.\n", a.Name, rel.Version)
 	return installAddon(ctx, r, a, rel)
@@ -179,7 +179,7 @@ func runAddon(name string, args []string) int {
 	}
 	path, err := addon.Find(a)
 	if errors.Is(err, addon.ErrNotInstalled) {
-		fmt.Fprintf(os.Stderr, "hostveil: %s is an add-on and is not installed. Install it with:\n  hostveil addon install %s\n", name, name)
+		fmt.Fprintf(os.Stderr, "hostveil: the %s add-on is not installed. Install it with:\n  hostveil addon install %s\n", name, name)
 		return 1
 	} else if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)

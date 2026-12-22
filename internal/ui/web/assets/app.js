@@ -206,7 +206,7 @@ async function api(path, opts) {
   const res = await fetch(path, opts);
   if (!res.ok) {
     // A declined rollback answers 409, which the caller turns into a question.
-    const err = new Error((await res.text()) || res.statusText);
+    const err = new Error(tr((await res.text()).trim()) || res.statusText);
     err.status = res.status;
     throw err;
   }
@@ -345,7 +345,7 @@ function checkbox(f) {
   const box = Object.assign(document.createElement("input"), { type: "checkbox", checked: marked.has(fkey(f)) });
   box.className = "pick";
   const target = f.service ? `${ft(f, "title")} (${f.service})` : ft(f, "title");
-  box.setAttribute("aria-label", t("Select {title} for batch fix", { title: target }));
+  box.setAttribute("aria-label", t("Select {title} to fix together", { title: target }));
   box.onclick = (e) => e.stopPropagation();
   box.onchange = () => {
     box.checked ? marked.add(fkey(f)) : marked.delete(fkey(f));
@@ -360,7 +360,7 @@ function renderBatchbar() {
   bar.hidden = false;
   bar.replaceChildren(
     el("button", { class: "primary", onclick: applyBatch }, t("Fix selected ({n})", { n: marked.size })),
-    el("button", { onclick: selectAllAuto }, t("Select all auto")),
+    el("button", { onclick: selectAllAuto }, t("Select all Auto")),
     el("button", { onclick: clearMarked }, t("Clear"))
   );
 }
@@ -401,7 +401,7 @@ async function applyMany(findings, verb) {
       });
       o.skipped ? skipped++ : applied++;
     } catch (e) {
-      failures.push(tr(f.title || f.id) + ": " + tr(e.message));
+      failures.push((f.title || f.id) + ": " + e.message);
     }
   }
 
@@ -412,7 +412,7 @@ async function applyMany(findings, verb) {
   await refresh();
   const after = overall();
   const heading = document.querySelector("#modal h3");
-  if (heading) heading.textContent = t("Fixes applied");
+  if (heading) heading.textContent = t("Done fixing");
   const done = el("button", {}, t("Done"));
   done.onclick = closeModal;
   const lines = [el("p", {}, t("Applied {applied} · skipped {skipped} · failed {failed}.", { applied, skipped, failed: failures.length }))];
@@ -444,7 +444,7 @@ async function activate(body, heading, done) {
   }
   document.getElementById("modal").removeAttribute("data-busy");
   await refresh();
-  if (heading) heading.textContent = t("Fixes applied");
+  if (heading) heading.textContent = t("Done fixing");
   done.className = "primary";
   const failed = res && res.failed ? Object.keys(res.failed).length : 0;
   if (err || failed) {
@@ -603,7 +603,7 @@ function render({ refreshDetail = false } = {}) {
     ...(report.hasRun === false
       ? [el("span", { class: "gauge-na" }, t("Not scanned"))]
       : score.applicable === false
-        ? [el("span", { class: "gauge-na" }, t("N/A; nothing could be scanned"))]
+        ? [el("span", { class: "gauge-na" }, t("N/A: no domain could be scanned"))]
         : [meter(score.overall, band(score.overall)),
            el("span", { class: "gauge-score" }, String(score.overall), el("small", {}, "/100")),
            ...afterFixesNote(score.applicable, score.overall, score.after_safe_fixes,
@@ -722,8 +722,8 @@ function renderOverview(all, visible, rows) {
     ? t("Not scanned")
     : verdictHeading(report.score.overall)));
   box.append(el("p", { class: "over-lead" }, all.length === 1
-    ? t("{n} unresolved finding across the domains that ran.", { n: all.length })
-    : t("{n} unresolved findings across the domains that ran.", { n: all.length })));
+    ? t("{n} unresolved finding in the domains that ran.", { n: all.length })
+    : t("{n} unresolved findings in the domains that ran.", { n: all.length })));
 
   const chips = el("div", { class: "over-sev" });
   for (const [i, sev] of Object.entries(SEV)) {
@@ -736,12 +736,12 @@ function renderOverview(all, visible, rows) {
   // The one action that needs no per-finding decision.
   if (autos > 0) {
     const btn = el("button", { class: "primary over-fixall" }, autos === 1
-      ? t("Fix all {n} safe finding", { n: autos })
+      ? t("Fix {n} safe finding", { n: autos })
       : t("Fix all {n} safe findings", { n: autos }));
     btn.onclick = () => document.getElementById("fixall").click();
     box.append(btn);
     box.append(el("p", { class: "over-note" },
-      t("Each is previewed and backed up first, and reversible from History.")));
+      t("Each is backed up first and can be rolled back from History.")));
   }
 
   // Where the points between the score and 100 are (ScoreBreakdown.Left).
@@ -750,20 +750,20 @@ function renderOverview(all, visible, rows) {
   const leftRows = [];
   if (left.pending > 0)
     leftRows.push(["+" + pts(left.pending), left.pending_count === 1
-      ? t("when {n} applied fix takes effect. Restart the services they name.", { n: 1 })
+      ? t("when {n} applied fix takes effect. Restart the service it names.", { n: 1 })
       : t("when {n} applied fixes take effect. Restart the services they name.", { n: left.pending_count })]);
   if (left.review > 0)
     leftRows.push([pts(left.review), left.review_count === 1
-      ? t("held by {n} finding with a fix to read before applying.", { n: 1 })
-      : t("held by {n} findings with a fix to read before applying.", { n: left.review_count })]);
+      ? t("from {n} finding with a fix to review first.", { n: 1 })
+      : t("from {n} findings with a fix to review first.", { n: left.review_count })]);
   if (left.manual > 0)
     leftRows.push([pts(left.manual), left.manual_count === 1
-      ? t("held by {n} finding Hostveil leaves to you. Each one says why and how to fix it by hand.", { n: 1 })
-      : t("held by {n} findings Hostveil leaves to you. Each one says why and how to fix it by hand.", { n: left.manual_count })]);
+      ? t("from {n} finding to fix by hand. It explains how.", { n: 1 })
+      : t("from {n} findings to fix by hand. Each one explains how.", { n: left.manual_count })]);
   if (left.unavailable > 0)
     leftRows.push([pts(left.unavailable), left.unavailable_count === 1
-      ? t("held by {n} finding with no fix published yet. They clear when the vendor ships a patch.", { n: 1 })
-      : t("held by {n} findings with no fix published yet. They clear when the vendor ships a patch.", { n: left.unavailable_count })]);
+      ? t("from {n} finding with no fix yet. It goes away when the vendor's patch is released and installed.", { n: 1 })
+      : t("from {n} findings with no fix yet. They go away when the vendor's patch is released and installed.", { n: left.unavailable_count })]);
   if (report.score.applicable !== false && leftRows.length) {
     box.append(el("div", { class: "over-head" }, t("Points left")));
     const ul = el("ul", { class: "over-left" });
@@ -860,7 +860,7 @@ async function explainAI(f, btn) {
   const d = document.getElementById("detail");
   const old = d.querySelector(".aibox");
   if (old) old.remove();
-  const box = el("div", { class: "aibox" }, el("div", { class: "meta" }, t("Asking the local AI model…")));
+  const box = el("div", { class: "aibox" }, el("div", { class: "meta" }, t("Asking the AI model…")));
   d.append(box);
   if (btn) btn.disabled = true;
   try {
@@ -868,7 +868,7 @@ async function explainAI(f, btn) {
     if (seq !== detailSeq) return;
     box.replaceChildren(
       el("div", { class: "howto" }, t("AI explanation (advisory)")),
-      ex.ai ? el("p", {}, ex.ai) : el("p", { class: "meta" }, tr(ex.ai_error) || t("The AI provider returned nothing."))
+      ex.ai ? el("p", {}, ex.ai) : el("p", { class: "meta" }, tr(ex.ai_error) || t("The AI model returned no answer."))
     );
   } catch (e) {
     if (seq !== detailSeq) return;
@@ -931,9 +931,9 @@ function drawPreviewInto(box, f, p) {
 // fixFacts says whether this action can be undone and when it takes effect.
 function fixFacts(a) {
   const out = [];
-  if (a.type === "exec") out.push(t("Runs a command. Hostveil cannot undo it from History."));
-  else if (a.irreversible) out.push(t("Recorded in History, but it cannot be rolled back."));
-  else out.push(t("Backed up first. You can undo it from History."));
+  if (a.type === "exec") out.push(t("Runs a command. Hostveil cannot roll it back."));
+  else if (a.irreversible) out.push(t("Hostveil cannot roll this back. History only records it."));
+  else out.push(t("Backed up first. You can roll it back from History."));
   if (a.takes_effect_on) out.push(t("Takes effect after {when}.", { when: tr(a.takes_effect_on) }));
   return out;
 }
@@ -1012,8 +1012,8 @@ async function showHistory() {
   d.replaceChildren(
     el("h3", {}, t("Applied fixes")),
     el("div", { class: "meta" }, cps.length === 1
-      ? t("{n} checkpoint  ·  newest first", { n: 1 })
-      : t("{n} checkpoints  ·  newest first", { n: cps.length }))
+      ? t("{n} fix  ·  newest first", { n: 1 })
+      : t("{n} fixes  ·  newest first", { n: cps.length }))
   );
   // Some checkpoints could not be read, and those cannot be rolled back.
   if (res.warning) {
@@ -1046,7 +1046,7 @@ async function showAdvise() {
 
   const textarea = Object.assign(document.createElement("textarea"), {
     className: "ctxinput", value: ctx,
-    placeholder: t("Describe this host in one line; its purpose, and whether it favors staying current or staying stable."),
+    placeholder: t("Describe this host in one line: what it is for, and whether you prefer new versions or stability."),
   });
   const saveBtn = el("button", {}, t("Save"));
   d.append(el("div", { class: "fixbox ctxbox" },
@@ -1096,12 +1096,12 @@ function checkpointBox(cp) {
     // Kept in the log; the original file is already back.
     if (cp.diff) body.append(diffPre(cp.diff));
     body.append(el("p", { class: "empty" },
-      t("Rolled back at {when}. The original file is in place.", { when: undone })));
+      t("Rolled back at {when}.", { when: undone })));
   } else if (cp.reversible) {
     if (cp.diff) body.append(diffPre(cp.diff));
     if (cp.restart_service) {
       body.append(el("div", { class: "warn" },
-        "⚠  " + t("Rolling back may require restarting '{svc}'.", { svc: cp.restart_service })));
+        "⚠  " + t("You may need to restart '{svc}'. If it is a container, recreate it instead.", { svc: cp.restart_service })));
     }
     const btn = el("button", {}, t("Roll back"));
     btn.onclick = () => rollback(cp, btn);
@@ -1110,7 +1110,7 @@ function checkpointBox(cp) {
     // Exec fixes back up no files, so show what ran.
     if (cp.commands) body.append(cmdList(cp.commands));
     body.append(el("p", { class: "empty" },
-      t("This fix ran a command and edited no file, so there is nothing to restore automatically. Undo it by hand if you need to.")));
+      t("Hostveil has no backup for this fix, so it cannot roll it back. Undo it by hand if you need to.")));
   }
 
   return el("div", { class: "fixbox" },
@@ -1121,7 +1121,7 @@ function checkpointBox(cp) {
 
 async function rollback(cp, btn) {
   const ok = await confirmModal(t("Roll back \"{label}\"?", { label: tr(cp.label) }),
-    t("This restores the original file as it was before the fix was applied."), t("Roll back"));
+    t("This restores what was there before the fix."), t("Roll back"));
   if (!ok) return;
   const run = async () => {
     const post = (force) => api("/api/rollback", {
@@ -1138,7 +1138,7 @@ async function rollback(cp, btn) {
         // own, so ask again before forcing it.
         if (e.status !== 409) throw e;
         const overwrite = await confirmModal(t("Overwrite it anyway?"),
-          tr(e.message) + " " + t("This restores Hostveil's backup over the current file and discards those changes. Rollback writes no checkpoint of its own, so this cannot be undone."),
+          e.message + ". " + t("Rolling back would overwrite the file with Hostveil's backup and discard those edits. Rollback keeps no backup of its own, so this cannot be undone."),
           t("Overwrite"));
         if (!overwrite) return;
         o = await post(true);
@@ -1205,9 +1205,9 @@ document.getElementById("modal").addEventListener("click", (e) => {
 function showOutcomeModal(title, o) {
   const lines = [];
   if (o.new_score) lines.push(el("p", {}, t("Score: {n}/100", { n: o.new_score.overall })));
-  if (o.restart_hint) lines.push(el("p", { class: "warn" }, t("Restart '{svc}' for it to take effect.", { svc: o.restart_hint })));
+  if (o.restart_hint) lines.push(el("p", { class: "warn" }, t("You may need to restart '{svc}'. If it is a container, recreate it instead.", { svc: o.restart_hint })));
   if (o.verify_message) lines.push(el("p", {}, tr(o.verify_message)));
-  if (o.checkpoint_id) lines.push(el("p", { class: "meta" }, t("Rollback checkpoint: {id}", { id: o.checkpoint_id })));
+  if (o.checkpoint_id) lines.push(el("p", { class: "meta" }, t("Rollback ID: {id}", { id: o.checkpoint_id })));
   const done = el("button", { class: "primary" }, t("Done"));
   done.onclick = closeModal;
   openModal(el("div", {}, el("h3", {}, title), ...lines, el("div", { class: "row" }, done)));
@@ -1293,7 +1293,7 @@ exportBtn.onclick = () => {
   const cancel = el("button", { onclick: closeModal }, t("Cancel"));
   dl.onclick = () => whileBusy(dl, t("Exporting…"), async () => {
     const res = await fetch("/api/export?format=" + encodeURIComponent(chosen));
-    if (!res.ok) throw new Error((await res.text()) || res.statusText);
+    if (!res.ok) throw new Error(tr((await res.text()).trim()) || res.statusText);
     const blob = await res.blob();
     const cd = res.headers.get("content-disposition") || "";
     const name = /filename="([^"]+)"/.exec(cd)?.[1] || ("hostveil-report." + chosen);
@@ -1332,7 +1332,7 @@ const rescanBtn = document.getElementById("rescan");
 rescanBtn.onclick = () => whileBusy(rescanBtn, t("Rescanning…"), async () => {
   marked.clear();
   const res = await fetch("/api/rescan", { method: "POST", headers: { "Content-Type": "application/json" } });
-  if (!res.ok && res.status !== 409) throw new Error((await res.text()) || res.statusText);
+  if (!res.ok && res.status !== 409) throw new Error(tr((await res.text()).trim()) || res.statusText);
   await watchScan(t("Rescanning"));
   flash(t("Rescan complete."));
 });
@@ -1459,7 +1459,7 @@ fixallBtn.onclick = async () => {
   if (!autos) return;
   const after = report.score.after_safe_fixes;
   const ok = await confirmModal(t("Apply every safe fix?"),
-    t("{n} safe fixes are applied now, each backed up first and reversible from History. Score: {from} to about {to}.",
+    t("Hostveil applies {n} safe fixes now. Each is backed up first and can be rolled back from History. Score: {from} now, about {to} after.",
       { n: autos, from: report.score.overall, to: after }),
     t("Fix all safe"));
   if (!ok) return;

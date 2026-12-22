@@ -24,7 +24,7 @@ func TestMarkdownHeaderAndFooterCarryVersion(t *testing.T) {
 	if !strings.Contains(got, "v-test") {
 		t.Error("build version does not appear in the header/footer")
 	}
-	if !strings.Contains(got, "No AI was used to produce this report") {
+	if !strings.Contains(got, "No AI was used to write this report") {
 		t.Error("missing the no-AI disclosure in the footer")
 	}
 }
@@ -49,7 +49,7 @@ func TestMarkdownFindingsCarryPlainLanguageContent(t *testing.T) {
 		t.Error("a fixed finding must be excluded from the export")
 	}
 
-	if !strings.Contains(got, "Why Hostveil won't do this for you.") {
+	if !strings.Contains(got, "Why there is no automatic fix.") {
 		t.Error("Manual finding should render WhyNoFix")
 	}
 	if !strings.Contains(got, "Removing the mount would break the container's intended function") {
@@ -85,7 +85,7 @@ func TestMarkdownCallsOutASkippedDomain(t *testing.T) {
 
 func TestMarkdownSeverityLegendUsesSeverityDescription(t *testing.T) {
 	got := markdownOf(t)
-	if !strings.Contains(got, "Nothing has to be broken first.") {
+	if !strings.Contains(got, "without an account or a password on this host.") {
 		t.Error("severity legend should include SeverityHigh's description")
 	}
 }
@@ -122,7 +122,7 @@ func TestMarkdownRendersBothHowToFixAndWhyNoFixAndEscapesTables(t *testing.T) {
 	if !strings.Contains(got, "**How to fix it.** Edit the file by hand.") {
 		t.Error("missing HowToFix when WhyNoFix is also set")
 	}
-	if !strings.Contains(got, "**Why Hostveil won't do this for you.** Hostveil leaves this choice to the operator.") {
+	if !strings.Contains(got, "**Why there is no automatic fix.** Hostveil leaves this choice to the operator.") {
 		t.Error("missing WhyNoFix when HowToFix is also set")
 	}
 	if !strings.Contains(got, "| paths | /a, /b line2\\|pipe |") {

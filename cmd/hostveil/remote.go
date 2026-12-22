@@ -50,7 +50,7 @@ func runRemoteScan(ctx context.Context, target, only, skip string) (model.Report
 		}
 	}
 	if err != nil {
-		return model.Report{}, fmt.Errorf("remote scan on %s failed (ensure hostveil is installed on the target and SSH key auth works): %w", target, err)
+		return model.Report{}, fmt.Errorf("remote scan on %s failed (check that Hostveil is installed there and that you can log in with an SSH key): %w", target, err)
 	}
-	return model.Report{}, fmt.Errorf("remote scan on %s returned unreadable output", target)
+	return model.Report{}, fmt.Errorf("remote scan on %s returned output that Hostveil could not read", target)
 }

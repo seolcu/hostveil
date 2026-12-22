@@ -141,174 +141,152 @@ func printUsage(w *os.File) {
 Usage:
   hostveil                       Open the interactive TUI (on a terminal)
   hostveil scan [flags]          Scan the host and report security findings
-  hostveil tui [--theme]         Open the interactive TUI explicitly
-  hostveil fix <id> [flags]      Preview and apply the fix for a finding
+  hostveil tui [--theme]         Open the interactive TUI
+  hostveil fix <id> [flags]      Preview the fix for a finding and apply it
   hostveil fix --all             Apply every safe (Auto) fix at once
-  hostveil fix --all --review    ...and the Review ones, through their first
-                                 alternative, after reading what they are
-  hostveil explain <id> [flags]  Explain a finding (optionally via AI)
-  hostveil explain [--ai]        List every fixable finding's benefit/cost, and
-                                 (with --ai) a verdict for this host specifically
-  hostveil export --format FMT   Export the scan report: json, sarif or
-                                 markdown (see Export flags below)
-  hostveil ai-context [TEXT]     Show, set, or clear ("--clear") the saved
-                                 description of this host that --ai uses
-  hostveil serve [flags]         Serve the localhost web dashboard (alias: web)
-  hostveil rollback <id> [flags] Undo a previously applied fix
-  hostveil history [--scans]     List applied fixes and their rollback IDs;
-                                 --scans lists the score of every saved scan
+  hostveil fix --all --review    Apply the Review fixes too
+  hostveil explain <id> [flags]  Explain a finding
+  hostveil explain [--ai]        List every finding Hostveil can fix, with what
+                                 each fix improves and what it can break
+  hostveil export --format FMT   Export the scan report: json, sarif or markdown
+  hostveil ai-context [TEXT]     Show, set or clear the description of this host
+                                 that --ai uses
+  hostveil serve [flags]         Serve the web dashboard locally (alias: web)
+  hostveil rollback <id> [flags] Undo an applied fix
+  hostveil history [--scans]     List applied fixes and their rollback IDs, or
+                                 with --scans the score of every saved scan
   hostveil addon [list]          List add-ons and whether they are installed
-  hostveil addon install <name>  Install or update an add-on (--yes to not ask)
+  hostveil addon install <name>  Install or update an add-on
   hostveil addon remove <name>   Remove an add-on
-  hostveil triage [args]         Check whether this host has been compromised;
-                                 needs the triage add-on
-  hostveil diagnostics [flags]   Collect version/OS/crash/scan info into one
-                                 file to attach to a bug report by hand
+  hostveil triage [args]         Check whether this host has been compromised
+                                 (needs the triage add-on)
+  hostveil diagnostics [flags]   Collect version, system, crash and scan details
+                                 to attach to a bug report
   hostveil update [flags]        Update Hostveil and its installed add-ons
-  hostveil uninstall [--yes]     Remove Hostveil and its add-ons, keeping its
-                                 saved state
+  hostveil uninstall [--yes]     Remove Hostveil and its add-ons, but keep the
+                                 saved scans and backups
   hostveil version               Print the version (also: --version, -V)
   hostveil help                  Show this help (also: --help, -h)
 
 Scan flags:
-  -v, --verbose   Show each finding's description and fix guidance
+  -v, --verbose   Show each finding's description and how to fix it
   --json          Output the report as JSON
-  --sarif         Output the report as SARIF 2.1.0, the format CI systems
-                  and GitHub code scanning ingest
+  --sarif         Output the report as SARIF 2.1.0, a format that CI systems
+                  and GitHub code scanning read
   --output FILE   Write the report to FILE instead of stdout. The exit
-                  status is unchanged, so a CI gate still works.
+                  status is the same.
   --only LIST     Scan only these domains (comma-separated, e.g.
-                  --only ssh,firewall). A partial scan is not saved as the
-                  last-scan baseline and reports no delta.
-  --skip LIST     Scan every domain except these (comma-separated)
-  --ssh TARGET    Scan a remote host over SSH (e.g. user@host) where hostveil
-                  is installed and render the report locally
-  --notify URL    Send a webhook alert (Discord, Slack, Gotify, ntfy, or JSON)
-                  when --notify-on matches
+                  --only ssh,firewall). The result is not saved and not
+                  compared with the last scan.
+  --skip LIST     Scan every domain except these. Not saved either.
+  --ssh TARGET    Scan another host over SSH (e.g. user@host). Hostveil must be
+                  installed there.
+  --notify URL    Send an alert to a webhook (Discord, Slack, Gotify, ntfy, or
+                  any URL that accepts JSON) when --notify-on matches
   --notify-on M   When to send --notify alerts: drift (default), high, or always
   --with LIST     Also run these opt-in domains (today: forensic). tui,
                   serve, fix, explain and export take it too.
   --no-color      Disable colored output
 
 Export flags:
-  --format FMT    json, sarif or markdown (required). json and sarif are
-                  byte-identical to scan --json/--sarif. markdown explains
-                  each finding and its fix in plain language, for a person
-                  to read.
+  --format FMT    json, sarif or markdown (required). json and sarif are the
+                  same as scan --json and --sarif. markdown is a report for
+                  people, with each finding and its fix explained.
   --output FILE   Write to FILE instead of stdout
   --only LIST     Scan only these domains (comma-separated)
   --skip LIST     Scan every domain except these (comma-separated)
 
 Fix flags:
-  --all           Apply every safe (Auto) fix; Review and Manual are left alone
-  --review        With --all, apply the Review fixes too, each through its
-                  first alternative. Manual is still left alone.
-  --service NAME  Disambiguate a finding that affects multiple services
-  --action N      For Review fixes, pick alternative N (0-based)
-  --yes           Apply without an interactive confirmation
+  --all           Apply every safe (Auto) fix
+  --review        With --all, also apply the Review fixes, using the first
+                  alternative of each. Fixes that can break a service relying
+                  on the old setting are listed for you to apply one by one.
+  --service NAME  Choose the service when a finding affects several
+  --action N      For Review fixes, choose alternative N (counted from 0)
+  --yes           Apply without asking
 
 Update and uninstall flags:
-  --check         update only: report whether a newer release exists and stop.
-                  Exit 10 means one is available, so a cron job can act on it.
-  --yes           Apply without an interactive confirmation
+  --check         update only: say whether a newer release exists, and stop
+  --yes           Do not ask first
 
 Explain flags:
-  --service NAME  Disambiguate a finding that affects multiple services
-  --ai            Add a plain-language AI explanation. Ollama (local) by
-                  default; set HOSTVEIL_AI_PROVIDER=anthropic or openai to
-                  use an external API instead. See Environment below. Uses
-                  the saved host description (hostveil ai-context) if one
-                  is set, to make the answer specific to this host.
-                  With no finding ID, adds a verdict per fixable finding
-                  (Apply/Skip/Depends) under the benefit/cost listing.
-  --only LIST     With no finding ID: scan only these domains
-  --skip LIST     With no finding ID: scan every domain except these
+  --service NAME  Choose the service when a finding affects several
+  --ai            Add an explanation written by an AI model: Ollama on this
+                  host, unless HOSTVEIL_AI_PROVIDER says otherwise. Without a
+                  finding ID, the AI says for each fix whether to apply it.
+  --only LIST     Without a finding ID: scan only these domains
+  --skip LIST     Without a finding ID: scan every domain except these
 
 Ai-context flags:
-  --clear         Remove the saved host description instead of showing it
+  --clear         Remove the saved description
 
 Rollback flags:
-  --force         Restore even if the file changed after the fix was applied.
-                  Rollback keeps no backup of its own, so by default it
-                  declines to discard those edits.
+  --force         Restore the backup even if the file changed after the fix.
+                  Those later changes are lost.
 
 Diagnostics flags:
-  --trace FILE    Attach a command trace produced with HOSTVEIL_DEBUG=1
-  --unredacted    Skip redacting IPs and home-directory usernames (local
-                  use only)
+  --trace FILE    Attach a command trace made with HOSTVEIL_DEBUG=1
+  --unredacted    Keep IP addresses and home-directory usernames. Do not
+                  share this output.
   --output FILE   Write the report to FILE instead of printing it
 
 TUI and dashboard flags:
-  --theme NAME    Color theme: hostveil (default), onedark, gruvbox,
-                  nord, catppuccin, tokyonight. The TUI's picker (press t) remembers
-                  your choice; --theme and HOSTVEIL_THEME override it.
-  --glyphs NAME   Symbol set for status markers: plain (default) or nerd.
-                  nerd draws them from a patched Nerd Font; a terminal cannot
-                  be asked what font it has, so this is opt-in. Also on scan,
-                  and settable once with HOSTVEIL_GLYPHS.
-  --addr ADDR     serve only: host:port to bind the dashboard to (default
-                  127.0.0.1:8787); the port is not optional. The dashboard
-                  answers only requests addressed to localhost, so this cannot
-                  publish it to the network; forward the port over SSH instead.
+  --theme NAME    Color theme: hostveil (default), onedark, gruvbox, nord,
+                  catppuccin, tokyonight. The TUI remembers the theme you pick
+                  with t; --theme and HOSTVEIL_THEME override it.
+  --glyphs NAME   Symbols for status markers: plain (default), or nerd if your
+                  terminal uses a Nerd Font. scan takes it too.
+  --addr ADDR     serve only: the host:port to listen on (default
+                  127.0.0.1:8787). The dashboard answers only requests for
+                  localhost. To open it from another computer, forward the port
+                  over SSH.
 
-The dashboard prints a URL carrying a one-off access token, and every route
-requires it: loopback separates this host from the network. Other accounts on
-this machine can still reach it, and serve runs as root. Open the printed URL;
-the token then becomes a session cookie for that browser.
+serve prints a URL with an access token that is new on every run. Every request
+needs the token, because other accounts on this machine can reach the port too.
+Open the URL once, and the browser keeps the token as a session cookie.
 
 Exit status:
-  hostveil scan is a CI or cron gate:
-    0  the scan ran and found nothing High
-    1  at least one unfixed High finding
-    3  a detection domain failed completely, so the scan covered less of the
-       host than it should have; a clean-looking result you cannot trust
-  A domain skipped for a missing dependency, or degraded to partial coverage,
-  does not change the status; both are reported in the output instead.
-  hostveil update --check adds 10: a newer release is available. Without
-  --check, update and every other command exit 0 on success, 1 on failure,
-  and 2 on a usage error. fix --all exits 1 if any fix failed or the batch
-  was interrupted.
+  hostveil scan:
+    0  no HIGH finding
+    1  at least one HIGH finding that is not fixed
+    3  no HIGH finding, but a domain failed and was not checked
+  A domain that was skipped or checked only in part does not change the status.
+  The output lists it.
+  hostveil update --check: 10 when a newer release is available.
+  Everything else: 0 on success, 1 on failure, 2 on a usage error. fix --all
+  exits 1 if a fix failed or the run was interrupted.
 
 Environment:
-  HOSTVEIL_DEBUG=1     Trace every command Hostveil runs against the host, to
-                       stderr: what ran, how long it took, and whether it
-                       failed. This is what to attach to a bug report about a
-                       domain being skipped or a check reporting the wrong
-                       thing. Command output is not logged: it
-                       routinely contains environment variables.
-  HOSTVEIL_NO_SUDO=1   Never re-exec under sudo (for scripts and CI)
+  HOSTVEIL_DEBUG=1     Print every command Hostveil runs to stderr, with how
+                       long it took and whether it failed. Attach this to a bug
+                       report about a skipped domain or a wrong finding. The
+                       output of the commands is left out, because it can
+                       contain secrets.
+  HOSTVEIL_NO_SUDO=1   Never run again with sudo (for scripts and CI)
   HOSTVEIL_NO_UPDATE_CHECK
-                       Set to any value and Hostveil never contacts GitHub on
-                       its own. Without it, scan, tui and serve refresh a
-                       cached answer to "is there a newer release" once a day.
+                       Set to any value to turn off the daily check for a new
+                       release, which scan, tui and serve make on GitHub
   HOSTVEIL_THEME=NAME  Color theme for the TUI and the dashboard
-  HOSTVEIL_GLYPHS=SET  Symbol set for the TUI and scan: plain or nerd
+  HOSTVEIL_GLYPHS=SET  Symbols for the TUI and scan: plain or nerd
   NO_COLOR=1           Disable colored output
 
-  HOSTVEIL_AI_PROVIDER=NAME    Which AI backend 'explain --ai' and the AI
-                               buttons use: ollama (default; local, nothing
-                               leaves the host), anthropic (the Claude API),
-                               or openai (any vendor speaking the OpenAI
-                               chat-completions shape: OpenAI itself,
-                               OpenRouter, Groq, Together, ...).
-  HOSTVEIL_OLLAMA_HOST=URL     provider=ollama: where the server listens
+  HOSTVEIL_AI_PROVIDER=NAME    The AI that explain --ai and the AI buttons use:
+                               ollama (default; runs locally, so nothing leaves
+                               the host), anthropic (the Claude API), or openai
+                               (OpenAI, or a service with a compatible API such
+                               as OpenRouter, Groq or Together)
+  HOSTVEIL_OLLAMA_HOST=URL     ollama: the server's address
                                (default http://127.0.0.1:11434)
-  HOSTVEIL_OLLAMA_MODEL=NAME   provider=ollama: which model to ask
-                               (default llama3.2)
-  ANTHROPIC_API_KEY=KEY        provider=anthropic: the Claude API key; the
-                               same variable every Anthropic tool reads
+  HOSTVEIL_OLLAMA_MODEL=NAME   ollama: the model (default llama3.2)
+  ANTHROPIC_API_KEY=KEY        anthropic: the API key
   HOSTVEIL_ANTHROPIC_MODEL=NAME
-                               provider=anthropic: which model to ask
-                               (default claude-opus-5)
-  HOSTVEIL_OPENAI_BASE_URL=URL provider=openai: the API origin
+                               anthropic: the model (default claude-opus-5)
+  HOSTVEIL_OPENAI_BASE_URL=URL openai: the API address
                                (default https://api.openai.com/v1)
-  HOSTVEIL_OPENAI_API_KEY=KEY  provider=openai: the API key
-  HOSTVEIL_OPENAI_MODEL=NAME   provider=openai: which model to ask;
-                               required; there is no cross-vendor default
-  All of the above are advisory-only: they affect 'explain --ai' and the AI
-  buttons in the TUI and dashboard, and nothing else. No score, finding, or
-  fix depends on a model being reachable, and only a finding's title,
-  description, suggested fix, and service name are ever sent to it: never
-  raw evidence.
+  HOSTVEIL_OPENAI_API_KEY=KEY  openai: the API key
+  HOSTVEIL_OPENAI_MODEL=NAME   openai: the model (required)
+  AI only adds explanations. Findings, scores and fixes never depend on it. It
+  receives the finding's title, description, fix and service name, and your
+  description of this host. It never receives the evidence.
 `)
 }

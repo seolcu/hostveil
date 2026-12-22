@@ -57,7 +57,7 @@ func (m *appModel) detailFactsRows(f model.Finding, w int) []string {
 		out = append(out, "", s.accent.Render("AI EXPLANATION (ADVISORY)"))
 		switch {
 		case m.aiBusy:
-			out = append(out, s.dim.Render("asking the local AI model…"))
+			out = append(out, s.dim.Render("asking the AI model…"))
 		case m.aiText != "":
 			out = append(out, styledRows(s.bone, wrap(m.aiText, w))...)
 		default:
@@ -135,13 +135,13 @@ func (m *appModel) previewRows() []string {
 		out = append(out, "")
 		if a.Irreversible {
 			out = append(out, indentRows([]string{lipgloss.NewStyle().Foreground(s.cHigh).Render(
-				m.gl.Of(glyph.Warning) + " This cannot be undone from history.")}, bodyInset)...)
+				m.gl.Of(glyph.Warning) + " Hostveil cannot roll this back.")}, bodyInset)...)
 		} else {
 			out = append(out, indentRows([]string{s.safe.Render(
-				m.gl.Of(glyph.OK) + " Hostveil backs the file up before writing, and h undoes this.")}, bodyInset)...)
+				m.gl.Of(glyph.OK) + " Backed up first. You can roll it back from history (h).")}, bodyInset)...)
 		}
 	case "exec":
-		out = append(out, indentRows([]string{s.dim.Render("These commands will run:")}, bodyInset)...)
+		out = append(out, indentRows([]string{s.dim.Render("These commands will run. Hostveil cannot roll them back:")}, bodyInset)...)
 		for _, cmd := range a.Commands {
 			out = append(out, indentRows([]string{s.dim.Render(truncate("$ "+strings.Join(cmd, " "),
 				max(textwidth.MinWrap, m.width-bodyInset-stepInset)))}, bodyInset+stepInset)...)

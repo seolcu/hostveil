@@ -77,8 +77,8 @@ func find(a Addon, dir string, owner uint32) (string, error) {
 	for p, info := range map[string]os.FileInfo{path: fi, dir: dirInfo} {
 		st, ok := info.Sys().(*syscall.Stat_t)
 		if !ok || st.Uid != owner || info.Mode().Perm()&0o022 != 0 {
-			return "", fmt.Errorf("%s can be changed by an account other than root, so Hostveil will not run it; "+
-				"reinstall it with `hostveil addon install %s`", p, a.Name)
+			return "", fmt.Errorf("%s can be changed by an account other than root, so Hostveil will not run it. "+
+				"Reinstall it with `hostveil addon install %s`", p, a.Name)
 		}
 	}
 	return path, nil

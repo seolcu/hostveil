@@ -367,7 +367,7 @@ func (s *Store) List() ([]Checkpoint, error) {
 type DamagedError struct{ IDs []string }
 
 func (e *DamagedError) Error() string {
-	return fmt.Sprintf("%d checkpoint(s) are unreadable and cannot be rolled back: %s",
+	return fmt.Sprintf("some fixes cannot be rolled back, because their records are damaged (%d): %s",
 		len(e.IDs), strings.Join(e.IDs, ", "))
 }
 
@@ -436,8 +436,7 @@ type ExternalEditError struct {
 }
 
 func (e *ExternalEditError) Error() string {
-	return fmt.Sprintf("%s has changed since the fix was applied; rolling back would discard those edits "+
-		"(re-run with --force to restore the backup anyway)", e.Path)
+	return fmt.Sprintf("%s changed after the fix was applied", e.Path)
 }
 
 // checkUnmodified reports whether a file still holds content that Hostveil
@@ -517,8 +516,8 @@ func verifyBlob(bf BackedFile, data []byte) error {
 	if bf.BlobSHA256 == "" || SHA256Hex(data) == bf.BlobSHA256 {
 		return nil
 	}
-	return fmt.Errorf("the backup of %s is damaged (%d bytes, wrong checksum); "+
-		"restoring it would overwrite the live file with corrupt data", bf.Path, len(data))
+	return fmt.Errorf("the backup of %s is damaged (%d bytes, wrong checksum), "+
+		"so it was not restored", bf.Path, len(data))
 }
 
 // Rollback restores every backed-up file in a checkpoint to its original

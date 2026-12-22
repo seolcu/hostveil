@@ -85,7 +85,7 @@ func TestThePreviewSaysWhatItIsBeforeItAsks(t *testing.T) {
 		"COMPOSE.DS018",                        // which finding this repairs
 		"AUTO",                                 // and how much judgement Hostveil thinks it needs
 		"/opt/stacks/cloud/docker-compose.yml", // the file it edits
-		"backs the file up",                    // and that it can be undone
+		"Backed up first",                      // and that it can be undone
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("the preview does not say %q before asking to apply:\n%s", want, got)
@@ -103,7 +103,7 @@ func TestThePreviewPromisesNoBackupForACommand(t *testing.T) {
 			Commands: [][]string{{"docker", "compose", "pull", "nextcloud"}}}},
 	}
 	got := plain(m.View().Content)
-	if strings.Contains(got, "backs the file up") {
+	if strings.Contains(got, "Backed up first") {
 		t.Errorf("the preview promises a backup for a command that writes no file:\n%s", got)
 	}
 	if !strings.Contains(got, "no rollback checkpoint") {
@@ -121,10 +121,10 @@ func TestThePreviewPromisesNoUndoForAnIrreversibleEdit(t *testing.T) {
 			Diff: "--- a\n+++ b\n@@ -0,0 +1 @@\n+secrets-encryption: true\n"}},
 	}
 	got := plain(m.View().Content)
-	if strings.Contains(got, "backs the file up") {
+	if strings.Contains(got, "Backed up first") {
 		t.Errorf("the preview promises an undo for an edit that has none:\n%s", got)
 	}
-	if !strings.Contains(got, "cannot be undone") {
+	if !strings.Contains(got, "cannot roll this back") {
 		t.Errorf("the preview does not say the edit cannot be undone:\n%s", got)
 	}
 }

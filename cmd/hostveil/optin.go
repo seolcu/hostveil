@@ -44,7 +44,7 @@ func parseOptIn(list string) ([]model.Source, error) {
 		out = append(out, src)
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("no domains named")
+		return nil, fmt.Errorf("no domain was named")
 	}
 	return out, nil
 }

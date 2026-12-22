@@ -36,8 +36,8 @@ func maybeElevate(cmd string) {
 	}
 	sudo, err := exec.LookPath("sudo")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "hostveil: no sudo on PATH, so this runs as "+
-			"the current user; the checks that need root will report what they could not read.")
+		fmt.Fprintln(os.Stderr, "hostveil: there is no sudo on PATH, so this runs as "+
+			"the current user. The checks that need root will report what they could not read.")
 		return
 	}
 	exe, err := os.Executable()
@@ -45,8 +45,8 @@ func maybeElevate(cmd string) {
 		return
 	}
 	// On stderr, so `--json` on stdout stays clean.
-	fmt.Fprintln(os.Stderr, "Hostveil needs root to read /etc/shadow, sshd_config, and the firewall state; re-running with sudo.")
-	fmt.Fprintln(os.Stderr, "It only reads until you ask it to fix something. Set HOSTVEIL_NO_SUDO=1 to skip this (some checks will be skipped too).")
+	fmt.Fprintln(os.Stderr, "Hostveil needs root to read files such as /etc/shadow and the firewall rules, so it is running again with sudo.")
+	fmt.Fprintln(os.Stderr, "A scan changes none of them. Set HOSTVEIL_NO_SUDO=1 to run without root. Some checks are then skipped.")
 
 	argv := append(elevatedArgv(exe, os.Getenv), os.Args[1:]...)
 	//nolint:gosec // G204: re-execs this binary's own argv, by design

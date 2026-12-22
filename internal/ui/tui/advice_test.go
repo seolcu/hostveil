@@ -118,7 +118,7 @@ func TestAIContextAcceptsSpaceMultiRuneAndWrapsPrompt(t *testing.T) {
 	}
 
 	view := plain(am.View().Content)
-	if !strings.Contains(view, "staying stable:") {
+	if !strings.Contains(view, "stability.") {
 		t.Errorf("prompt was clipped on a 60-column terminal:\n%s", view)
 	}
 }

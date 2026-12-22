@@ -68,9 +68,9 @@ func (o Origin) String() string {
 
 // Advice is what to tell an operator when the origin is unknown.
 func (o Origin) Advice() string {
-	return "Hostveil could not tell how this binary was installed, so it will not replace or delete it. " +
-		"Use the tool that put it there. If you installed it with the script, it should be at " +
-		"/usr/bin/hostveil; a copy somewhere else is yours to manage."
+	return "Hostveil cannot tell how this binary was installed, so it will not update or remove it. " +
+		"Use the tool you installed it with. The install script puts Hostveil at /usr/bin/hostveil, " +
+		"so replace or delete a copy anywhere else by hand."
 }
 
 // Release is a version and the archive that carries it.

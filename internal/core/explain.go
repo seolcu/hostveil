@@ -8,6 +8,9 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
+// aiUnreachable is the note shown in place of an AI answer.
+const aiUnreachable = "no AI provider is reachable (check HOSTVEIL_AI_PROVIDER and its settings)"
+
 // Explain returns a plain-language explanation of a finding. Plain always comes
 // from the finding itself. With useAI and a reachable provider, an advisory AI
 // explanation is added.
@@ -17,7 +20,7 @@ func (e *Engine) Explain(ctx context.Context, f model.Finding, useAI bool) model
 		return exp
 	}
 	if e.ai == nil || !e.ai.Available(ctx) {
-		exp.AIError = "no AI provider is reachable (check HOSTVEIL_AI_PROVIDER and its credentials)"
+		exp.AIError = aiUnreachable
 		return exp
 	}
 	text, err := e.ai.Explain(ctx, f, e.AIContext())
@@ -44,11 +47,11 @@ func (e *Engine) SetAIContext(text string) error { return ai.SaveContext(e.store
 func plainExplanation(f model.Finding) string {
 	var b strings.Builder
 	b.WriteString(f.Title)
-	b.WriteString(": severity: " + f.Severity.String())
+	b.WriteString(" (severity: " + f.Severity.String())
 	if f.Service != "" {
 		b.WriteString(", service: " + f.Service)
 	}
-	b.WriteString(".\n\n")
+	b.WriteString(")\n\n")
 	if f.Description != "" {
 		b.WriteString(f.Description + "\n\n")
 	}
@@ -57,7 +60,7 @@ func plainExplanation(f model.Finding) string {
 	}
 	// Last, so that it does not bury the instructions.
 	if f.WhyNoFix != "" {
-		b.WriteString("\n\nWhy Hostveil will not do this for you: " + f.WhyNoFix)
+		b.WriteString("\n\nWhy there is no automatic fix: " + f.WhyNoFix)
 	}
 	return strings.TrimSpace(b.String())
 }

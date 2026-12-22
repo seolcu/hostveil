@@ -95,8 +95,8 @@ func TestDeclinedRollbackOffersToForce(t *testing.T) {
 
 	// The operator has to be told both that the file changed and that forcing
 	// cannot be undone.
-	body := m.View().Content
-	for _, want := range []string{"discarding those changes", "cannot be undone"} {
+	body := strings.Join(strings.Fields(plain(m.View().Content)), " ")
+	for _, want := range []string{"discard those edits", "cannot be undone"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("the declined screen does not say %q:\n%s", want, body)
 		}

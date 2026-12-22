@@ -26,7 +26,7 @@ func isLoopbackAddr(addr string) bool {
 func cmdServe(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	var addr string
-	fs.StringVar(&addr, "addr", "127.0.0.1:8787", "address to bind the dashboard to")
+	fs.StringVar(&addr, "addr", "127.0.0.1:8787", "host:port to listen on")
 	themeID := fs.String("theme", "", "color theme ("+themeList()+")")
 	addWithFlag(fs)
 	if code := parseAndElevate(fs, args); code >= 0 {
@@ -46,10 +46,9 @@ func cmdServe(ctx context.Context, args []string) int {
 	// port-forward still works, because the browser sends localhost.
 	if !isLoopbackAddr(addr) {
 		fmt.Fprintf(os.Stderr,
-			"hostveil: bound to %s, but the dashboard still answers only requests addressed to localhost.\n"+
-				"That works through a port-forward (the browser sends localhost either way) and refuses\n"+
-				"anything that reaches this machine by IP or hostname. For remote access prefer an SSH\n"+
-				"tunnel: ssh -L 8787:127.0.0.1:8787 you@this-host\n", addr)
+			"hostveil: listening on %s, but the dashboard answers only requests for localhost.\n"+
+				"Opening it by this machine's IP address or hostname does not work. To use it from\n"+
+				"another computer, forward the port: ssh -L 8787:127.0.0.1:8787 you@this-host\n", addr)
 	}
 
 	// Construction does no I/O. With no provider reachable, /api/explain returns
@@ -62,15 +61,15 @@ func cmdServe(ctx context.Context, args []string) int {
 	}
 	// The first scan runs before the listener opens and can take minutes, so
 	// the URL is not announced as live.
-	fmt.Printf("Hostveil is scanning the host; the dashboard opens on %s when it finishes.\n", addr)
+	fmt.Printf("Hostveil is scanning the host. The dashboard opens on %s when the scan finishes.\n", addr)
 	// Over SSH, 127.0.0.1 in the operator's browser is their own machine.
-	where := "Then open this exact URL"
+	where := "Then open this URL"
 	if hint := sshHint(os.Getenv, addr); hint != "" {
-		fmt.Printf("\nYou are connected over SSH, so that address is this machine. Your own computer is a different one.\n"+
-			"Run this on your own machine and leave it open:\n\n  %s\n", hint)
-		where = "\nThen open this exact URL there"
+		fmt.Printf("\nYou are connected over SSH, so your own computer cannot open that address directly.\n"+
+			"Run this on your own computer and leave it open:\n\n  %s\n", hint)
+		where = "\nThen open this URL there"
 	}
-	fmt.Printf("%s; it carries the access token for this run:\n  %s\n", where, srv.URL())
+	fmt.Printf("%s. It contains the access token for this run:\n  %s\n", where, srv.URL())
 	if err := srv.ListenAndServe(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
 		return 1

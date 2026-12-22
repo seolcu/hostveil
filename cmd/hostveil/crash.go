@@ -17,9 +17,9 @@ func reportCrash(args []string, r any, stack []byte) int {
 		cmd = args[0]
 	}
 	diagnostics.RecordCrash(history.DefaultDir(), diagnostics.NewRecord(version, cmd, "cli", r, stack))
-	fmt.Fprintln(os.Stderr, "hostveil: crashed; this is a bug.")
+	fmt.Fprintln(os.Stderr, "hostveil crashed. This is a bug in Hostveil.")
 	// The message makes no claim about whether the host was changed: this path
 	// can be reached from a panic in the middle of a write.
-	fmt.Fprintln(os.Stderr, "Run `hostveil diagnostics` to package the details for a bug report.")
+	fmt.Fprintln(os.Stderr, "Run `hostveil diagnostics` to collect the details for a bug report.")
 	return 1
 }

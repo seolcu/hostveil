@@ -129,7 +129,7 @@ func Send(ctx context.Context, client *http.Client, rawURL, host string, report 
 		_ = resp.Body.Close()
 	}()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("notification webhook returned HTTP %d", resp.StatusCode)
+		return fmt.Errorf("the webhook returned HTTP %d", resp.StatusCode)
 	}
 	return nil
 }
@@ -153,7 +153,7 @@ func buildPayload(host string, report model.Report, delta model.Delta) Payload {
 		changedIDs = append(changedIDs, c.Current.ID)
 	}
 	var parts []string
-	parts = append(parts, fmt.Sprintf("Score: %s, HIGH active: %d", scoreText(report), high))
+	parts = append(parts, fmt.Sprintf("Score: %s, HIGH findings: %d", scoreText(report), high))
 	if len(newIDs) > 0 {
 		parts = append(parts, "New: "+strings.Join(newIDs, ", "))
 	}

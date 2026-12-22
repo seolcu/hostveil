@@ -34,7 +34,7 @@ func cmdUpdate(ctx context.Context, args []string) int {
 		check bool
 		yes   bool
 	)
-	fs.BoolVar(&check, "check", false, "report whether a newer version exists and exit without installing")
+	fs.BoolVar(&check, "check", false, "say whether a newer release exists, and stop")
 	fs.BoolVar(&yes, "yes", false, "do not ask before installing")
 	// Elevation depends on the flags here: --check makes one HTTP request and
 	// writes nothing, so it must not ask for a password.
@@ -44,7 +44,7 @@ func cmdUpdate(ctx context.Context, args []string) int {
 
 	exe, err := os.Executable()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "hostveil: cannot locate this binary:", err)
+		fmt.Fprintln(os.Stderr, "hostveil: cannot find the path of this binary:", err)
 		return 1
 	}
 	runner := platform.DefaultRunner{Timeout: 5 * time.Minute}
@@ -63,10 +63,10 @@ func cmdUpdate(ctx context.Context, args []string) int {
 		return addonUpdateCode(ctx, runner, check)
 	}
 	if selfupdate.IsNewer(version, rel.Version) {
-		fmt.Printf("Hostveil %s is already newer than the latest release (%s).\n", version, rel.Version)
+		fmt.Printf("Hostveil %s is newer than the latest release (%s).\n", version, rel.Version)
 		return addonUpdateCode(ctx, runner, check)
 	}
-	fmt.Printf("Hostveil %s is installed; %s is available.\n", version, rel.Version)
+	fmt.Printf("Hostveil %s is installed, and %s is available.\n", version, rel.Version)
 	if check {
 		// A distinct status, so a cron job can branch on it.
 		return 10
@@ -75,7 +75,7 @@ func cmdUpdate(ctx context.Context, args []string) int {
 		fmt.Fprintln(os.Stderr, "\nhostveil: "+origin.Advice())
 		return 1
 	}
-	fmt.Printf("This binary came from %s, so Hostveil will update it that way.\n", origin)
+	fmt.Printf("It was installed with %s and will be updated the same way.\n", origin)
 	if !yes && !promptYesNo("Update now?") {
 		return 1
 	}
@@ -87,12 +87,12 @@ func cmdUpdate(ctx context.Context, args []string) int {
 	// `go install` from a cached build, exit 0 without changing it.
 	switch now, err := selfupdate.InstalledVersion(ctx, runner, exe); {
 	case err != nil:
-		fmt.Printf("Hostveil %s was installed, but asking the binary its version failed: %v\n", rel.Version, err)
+		fmt.Printf("Hostveil %s was installed, but its version could not be checked: %v\n", rel.Version, err)
 		return 1
 	case !selfupdate.SameVersion(now, rel.Version):
-		fmt.Fprintf(os.Stderr, "hostveil: the install reported success and %s still reports %s.\n", exe, now)
-		fmt.Fprintln(os.Stderr, "Nothing was changed. This happens when the package manager already "+
-			"records the new version, or when the binary on disk was replaced by hand.")
+		fmt.Fprintf(os.Stderr, "hostveil: the install reported success, but %s is still version %s.\n", exe, now)
+		fmt.Fprintln(os.Stderr, "This happens when the package manager already records the new version, "+
+			"or when the file was replaced by hand.")
 		return 1
 	}
 	selfupdate.SaveCache(stateDir(), selfupdate.Cache{CheckedAt: time.Now(), Latest: rel.Version})
@@ -163,9 +163,9 @@ func fetchVerified(ctx context.Context, r platform.CommandRunner, p selfupdate.P
 		cleanup()
 		return nil, "", nil, err
 	case checked:
-		fmt.Println("  ✓ build provenance verified")
+		fmt.Println("  ✓ built by the official release workflow")
 	default:
-		fmt.Println("  · provenance not checked (install the GitHub CLI to enable it)")
+		fmt.Println("  · where it was built was not checked (that needs the GitHub CLI)")
 	}
 	return data, path, cleanup, nil
 }
@@ -179,7 +179,7 @@ func cmdUninstall(ctx context.Context, args []string) int {
 
 	exe, err := os.Executable()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "hostveil: cannot locate this binary:", err)
+		fmt.Fprintln(os.Stderr, "hostveil: cannot find the path of this binary:", err)
 		return 1
 	}
 	runner := platform.DefaultRunner{Timeout: 5 * time.Minute}
@@ -189,7 +189,7 @@ func cmdUninstall(ctx context.Context, args []string) int {
 		return 1
 	}
 
-	fmt.Printf("This will remove Hostveil %s, installed by %s.\n", version, origin)
+	fmt.Printf("This will remove Hostveil %s, installed with %s.\n", version, origin)
 	if note := selfupdate.StateNote(history.DefaultDir()); note != "" {
 		fmt.Println("\n" + note)
 	}
@@ -214,7 +214,7 @@ func cmdUninstall(ctx context.Context, args []string) int {
 			fmt.Fprintf(os.Stderr, "hostveil: the %s add-on was not removed: %v\n", a.Name, err)
 			return 1
 		case removed:
-			fmt.Printf("✓ The %s add-on removed.\n", a.Name)
+			fmt.Printf("✓ The %s add-on was removed.\n", a.Name)
 		}
 	}
 	return 0

@@ -24,10 +24,10 @@ func fixableActive(findings []model.Finding) []model.Finding {
 // benefit and side effect of each fixable finding's fix.
 func plainAdvice(findings []model.Finding) string {
 	if len(findings) == 0 {
-		return "No active findings have a registered fix right now."
+		return "Hostveil has no fix for any of the current findings."
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d finding(s) with a registered fix, and their trade-off:\n\n", len(findings))
+	fmt.Fprintf(&b, "Findings Hostveil can fix: %d\n\n", len(findings))
 	for _, f := range findings {
 		fmt.Fprintf(&b, "[%s] %s", strings.ToUpper(f.Severity.String()), f.Title)
 		if f.Service != "" {
@@ -55,7 +55,7 @@ func (e *Engine) Advise(ctx context.Context, findings []model.Finding, useAI boo
 		return adv
 	}
 	if e.ai == nil || !e.ai.Available(ctx) {
-		adv.AIError = "no AI provider is reachable (check HOSTVEIL_AI_PROVIDER and its credentials)"
+		adv.AIError = aiUnreachable
 		return adv
 	}
 	text, err := e.ai.Advise(ctx, fixable, e.AIContext())

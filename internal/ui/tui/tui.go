@@ -523,7 +523,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case previewMsg:
 		if msg.err != nil {
-			m.status = "Cannot preview: " + msg.err.Error()
+			m.status = "Preview failed: " + msg.err.Error()
 			m.mode = modeMessage
 			return m, nil
 		}
@@ -585,12 +585,12 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// The recreated containers close ports other domains reported (see
 		// core.linkConsequences), and only a rescan shows it.
 		m.mode = modeScanning
-		m.status = fmt.Sprintf("%s %d fixes are in force. Rescanning…", m.gl.Of(glyph.OK), msg.outcome.InForce)
+		m.status = fmt.Sprintf("%s %d fixes have taken effect. Rescanning…", m.gl.Of(glyph.OK), msg.outcome.InForce)
 		return m, m.startScan()
 
 	case historyMsg:
 		if msg.err != nil {
-			m.status = "Cannot read history: " + msg.err.Error()
+			m.status = "Could not load history: " + msg.err.Error()
 			m.mode = modeMessage
 			return m, nil
 		}
@@ -1031,13 +1031,13 @@ func (m *appModel) keyHistory(key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if cp := m.checkpoints[m.cpCursor]; !cp.RolledBackAt.IsZero() {
-			m.status = "That fix was already rolled back at " +
-				cp.RolledBackAt.Local().Format("01-02 15:04") + "; the original file is in place."
+			m.status = "This fix was already rolled back at " +
+				cp.RolledBackAt.Local().Format("01-02 15:04") + "."
 			m.mode = modeMessage
 			return m, nil
 		}
 		if !m.checkpoints[m.cpCursor].Reversible {
-			m.status = "That fix ran a command and edited no file, so there is nothing to restore automatically."
+			m.status = "Hostveil has no backup for this fix, so it cannot roll it back. Undo it by hand if you need to."
 			m.mode = modeMessage
 			return m, nil
 		}
@@ -1121,7 +1121,7 @@ func (m *appModel) startBatch() tea.Cmd {
 		sel = m.report.AutoFixable(m.filter)
 	}
 	if len(sel) == 0 {
-		m.status = "No auto-fixable findings to apply."
+		m.status = "There are no safe fixes to apply."
 		m.mode = modeMessage
 		return nil
 	}
@@ -1136,7 +1136,7 @@ func (m *appModel) startBatch() tea.Cmd {
 
 func (m *appModel) runBatch(sel []model.Finding) tea.Cmd {
 	m.mode = modeApplying
-	m.applyLabel = fmt.Sprintf("%d finding(s)", len(sel))
+	m.applyLabel = fmt.Sprintf("Safe fixes: %d", len(sel))
 	m.applyStartedAt, m.applyElapsed = time.Now(), 0
 	return tea.Batch(batchCmd(m.runCtx(), m.engine, sel), tickElapsed())
 }
@@ -1225,7 +1225,7 @@ func (m *appModel) startPreview() tea.Cmd {
 	}
 	f := m.active[m.cursor]
 	if !f.IsFixable() {
-		m.status = fmt.Sprintf("%s is %s; see the guidance in its detail view.", f.ID, f.Remediation.Label())
+		m.status = fmt.Sprintf("%s is %s, so there is no automatic fix. Its detail view says what to do.", f.ID, f.Remediation.Label())
 		m.mode = modeMessage
 		return nil
 	}
@@ -1256,7 +1256,7 @@ func (m *appModel) applySummary(o model.FixOutcome) string {
 		lines = append(lines, "Press h to undo it.")
 	}
 	if o.RestartHint != "" {
-		lines = append(lines, "", m.gl.Of(glyph.Warning)+" You may need to restart '"+o.RestartHint+"'.")
+		lines = append(lines, "", m.gl.Of(glyph.Warning)+" "+model.RestartNote(o.RestartHint))
 	}
 	if o.VerifyMessage != "" {
 		lines = append(lines, "", o.VerifyMessage)
@@ -1275,7 +1275,7 @@ func (m *appModel) rollbackSummary(o model.RollbackOutcome) string {
 		fmt.Sprintf("New score: %d/100", o.NewScore.Overall),
 	}
 	if o.RestartService != "" {
-		lines = append(lines, "", m.gl.Of(glyph.Warning)+" You may need to restart '"+o.RestartService+"'.")
+		lines = append(lines, "", m.gl.Of(glyph.Warning)+" "+model.RestartNote(o.RestartService))
 	}
 	return strings.Join(lines, "\n")
 }

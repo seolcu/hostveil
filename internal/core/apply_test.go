@@ -267,7 +267,7 @@ func TestABatchChargesAPendingFixToo(t *testing.T) {
 		t.Fatalf("Pending = %v, want [%s]", out.Pending, f.ID)
 	}
 	// Without this, a score that did not move reads as a tool that did nothing.
-	if !strings.Contains(out.Message, "not in force") {
+	if !strings.Contains(out.Message, "not taken effect yet") {
 		t.Errorf("the summary does not explain the score that did not move: %q", out.Message)
 	}
 	// Applying it again would write a second checkpoint for an unchanged file.
@@ -761,7 +761,7 @@ func TestInterruptedBatchReportsWhatItDidNotReach(t *testing.T) {
 	if !strings.Contains(out.Message, "Interrupted") {
 		t.Errorf("Message = %q, want it to say the batch was interrupted", out.Message)
 	}
-	if !strings.Contains(out.Message, "3 of 3 were never attempted") {
+	if !strings.Contains(out.Message, "3 of 3 were not attempted") {
 		t.Errorf("Message = %q, want it to count what was never reached", out.Message)
 	}
 }
