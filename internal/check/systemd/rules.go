@@ -31,7 +31,8 @@ func disabled(v string) bool { return v != "" && v != "yes" }
 
 // off reports whether an enumerated protection is disabled. ProtectSystem and
 // ProtectHome have several enabled values (full, strict, read-only, tmpfs), and
-// systemd prints every spelling of disabled as "no".
+// RestrictNamespaces can be the list of types still allowed. systemd prints every
+// spelling of disabled as "no".
 func off(v string) bool { return v == "no" }
 
 var rules = []rule{
@@ -84,7 +85,7 @@ var rules = []rule{
 	{id: "systemd.protect-kernel-logs", title: "A service can read or alter kernel logs", sev: model.SeverityLow, desc: "ProtectKernelLogs is off, so a compromised service may obtain sensitive kernel diagnostics or interfere with them.", directive: "ProtectKernelLogs=yes", flagged: func(u unit) bool { return disabled(u.ProtectKernelLogs) }},
 	{id: "systemd.protect-clock", title: "A service can change the system clock", sev: model.SeverityLow, desc: "ProtectClock is off, so a privileged service can alter system or hardware clocks and undermine logs, certificates, and scheduled work.", directive: "ProtectClock=yes", flagged: func(u unit) bool { return disabled(u.ProtectClock) }},
 	{id: "systemd.restrict-suid-sgid", title: "A service can create setuid or setgid files", sev: model.SeverityMedium, desc: "RestrictSUIDSGID is off, leaving a path for a compromised service to create files that grant privileges when executed later.", directive: "RestrictSUIDSGID=yes", flagged: func(u unit) bool { return disabled(u.RestrictSUIDSGID) }},
-	{id: "systemd.restrict-namespaces", title: "A service can create every namespace type", sev: model.SeverityMedium, desc: "RestrictNamespaces is off, exposing namespace-related kernel attack surface that most ordinary services do not need.", directive: "RestrictNamespaces=yes", flagged: func(u unit) bool { return disabled(u.RestrictNamespaces) }},
+	{id: "systemd.restrict-namespaces", title: "A service can create every namespace type", sev: model.SeverityMedium, desc: "RestrictNamespaces is off, exposing namespace-related kernel attack surface that most ordinary services do not need.", directive: "RestrictNamespaces=yes", flagged: func(u unit) bool { return off(u.RestrictNamespaces) }},
 	{id: "systemd.lock-personality", title: "A service can change its execution personality", sev: model.SeverityLow, desc: "LockPersonality is off, allowing a compromised process to switch execution domains and reach compatibility code it normally would not use.", directive: "LockPersonality=yes", flagged: func(u unit) bool { return disabled(u.LockPersonality) }},
 	{id: "systemd.memory-deny-write-execute", title: "A service can create writable executable memory", sev: model.SeverityMedium, desc: "MemoryDenyWriteExecute is off, so injected code can more easily create or modify executable memory. Some JIT runtimes legitimately require it.", directive: "MemoryDenyWriteExecute=yes", flagged: func(u unit) bool { return disabled(u.MemoryDenyWriteExecute) }},
 }
