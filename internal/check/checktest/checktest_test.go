@@ -8,10 +8,6 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// The trap this package has to get right. The nineteen fakes it replaced took
-// two opposite defaults (some listed the binaries present, some the ones
-// missing) and a fixture that means one and silently gets the other still
-// runs. It just tests a different host than the one it names.
 func TestOnlyAndWithoutAreOppositeDefaults(t *testing.T) {
 	if _, err := New().LookPath("anything"); err != nil {
 		t.Errorf("the default host has every binary: %v", err)
@@ -22,8 +18,6 @@ func TestOnlyAndWithoutAreOppositeDefaults(t *testing.T) {
 	if _, err := New().Only("ufw").LookPath("ufw"); err != nil {
 		t.Errorf("Only(ufw) must leave ufw: %v", err)
 	}
-	// A host with no tooling at all, which several checkers read as a
-	// confident "absent".
 	if _, err := New().Only().LookPath("ufw"); err == nil {
 		t.Error("Only() with no names is a host with no binaries")
 	}
@@ -38,9 +32,6 @@ func TestOnlyAndWithoutAreOppositeDefaults(t *testing.T) {
 	}
 }
 
-// An unscripted command errors. The
-// distinction is the whole reason the checkers have a Degraded state: empty
-// output is an answer, and a command that would not run is not.
 func TestUnscriptedCommandErrors(t *testing.T) {
 	r := New().Script("hello\n", "echo", "hello")
 	out, err := r.Run(context.Background(), "echo", "hello")
@@ -55,10 +46,6 @@ func TestUnscriptedCommandErrors(t *testing.T) {
 	}
 }
 
-// The reason Docker and Listeners exist at all: the argv comes from platform,
-// so a change to the probe reaches every fixture. A test that scripted its own
-// copy would keep passing against the stale spelling, because the fake's miss
-// and a daemon that will not answer produce the same value.
 func TestScriptedProbesUsePlatformsArgv(t *testing.T) {
 	r := New().Docker("27.0.3")
 	if ok, reason := platform.DockerReachable(context.Background(), r); !ok {
@@ -87,8 +74,6 @@ func TestScriptedProbesUsePlatformsArgv(t *testing.T) {
 	}
 }
 
-// A fixture built from a map must not vary between runs, or a failure is
-// reproducible only sometimes.
 func TestComposeProjectsIsOrdered(t *testing.T) {
 	r := ComposeProjects(map[string]string{"zeta": "/z.yml", "alpha": "/a.yml"})
 	out, err := r.Run(context.Background(), "docker", "compose", "ls", "--all", "--format", "json")
@@ -105,8 +90,6 @@ func TestComposeProjectsIsOrdered(t *testing.T) {
 	if rows[0].ConfigFiles != "/a.yml" {
 		t.Errorf("config file lost: %+v", rows[0])
 	}
-	// The daemon has to answer, or every checker skips before reading any of
-	// this.
 	if ok, _ := platform.DockerReachable(context.Background(), r); !ok {
 		t.Error("ComposeProjects must script a reachable daemon")
 	}

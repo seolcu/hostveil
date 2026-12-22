@@ -24,11 +24,7 @@ func writeCompose(t *testing.T, dir, name, body string) string {
 
 const goodStack = "services:\n  app:\n    image: myapp\n    privileged: true\n"
 
-// A project docker knows about but whose file cannot be parsed is a stack
-// this scan says nothing about. It used to be dropped with a bare `continue`
-// and the domain reported ScanDone over the rest: the only place in the
-// tree that let "I couldn't look" pass for "nothing there", which is
-// what scores a never-audited stack as clean.
+// A skipped stack must not score as an audited one.
 func TestAnUnparseableProjectDegradesTheDomain(t *testing.T) {
 	dir := t.TempDir()
 	good := writeCompose(t, dir, "good.yml", goodStack)
@@ -47,8 +43,6 @@ func TestAnUnparseableProjectDegradesTheDomain(t *testing.T) {
 	if partial.Covered != 1 || partial.Total != 2 {
 		t.Errorf("coverage = %d/%d, want 1/2", partial.Covered, partial.Total)
 	}
-	// The stack that did parse is still audited; partial means incomplete,
-	// not failed.
 	var sawPrivileged bool
 	for _, f := range findings {
 		if f.ID == "compose.ds001" {
@@ -60,8 +54,6 @@ func TestAnUnparseableProjectDegradesTheDomain(t *testing.T) {
 	}
 }
 
-// The flag must stay quiet when every project parses, or Degraded stops
-// meaning anything.
 func TestAllProjectsParsingIsNotDegraded(t *testing.T) {
 	dir := t.TempDir()
 	good := writeCompose(t, dir, "good.yml", goodStack)
@@ -72,8 +64,7 @@ func TestAllProjectsParsingIsNotDegraded(t *testing.T) {
 	}
 }
 
-// docker sometimes lists a project with no config file at all. There is
-// nothing to audit and nothing we failed to read, so it must not degrade.
+// docker sometimes lists a project with no config file. Nothing was left unread.
 func TestAProjectWithNoConfigFileIsNotPartialCoverage(t *testing.T) {
 	r := checktest.ComposeProjects(map[string]string{"orphan": ""})
 	if _, err := (&Checker{}).Check(context.Background(), platform.Env{Runner: r}); err != nil {

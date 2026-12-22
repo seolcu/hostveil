@@ -5,7 +5,6 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -14,51 +13,30 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// Caddy is audited for the two settings that matter and nothing else.
+// Caddy is audited for an exposed admin API, which has no authentication and can
+// replace the whole running configuration, and for `file_server browse`. Its
+// `protocols` option accepts nothing older than TLS 1.2, so there is no TLS rule.
 //
-//   - **The admin API.** Caddy serves a REST endpoint that can read and replace
-//     its entire running configuration, and it has no authentication of its
-//     own. The default binds it to localhost:2019, which is safe; the `admin`
-//     global option or the CADDY_ADMIN environment variable can move it onto
-//     every interface, and then anyone who reaches the port can point the
-//     proxy fronting every other service wherever they like. That is a worse
-//     exposure than Traefik's insecure dashboard, which only reads.
-//   - **`file_server browse`**, Caddy's spelling of nginx's `autoindex on`.
-//
-// What nginx is also audited for and Caddy is not: deprecated TLS versions.
-// Caddy's `protocols` subdirective accepts tls1.2 and tls1.3 and nothing
-// older, so there is no configuration of it that this rule could flag.
-//
-// Only the Caddyfile is read. A JSON configuration is reported as a coverage
-// gap, because a Caddyfile's absence says nothing
-// about what the JSON beside it contains.
+// Only the Caddyfile is read. A JSON configuration is a coverage gap.
 
-// caddyDefaultConfig is where both the distribution packages and the official
-// image keep the Caddyfile.
+// caddyDefaultConfig is the path both the packages and the official image use.
 const caddyDefaultConfig = "/etc/caddy/Caddyfile"
 
-// caddyGlobal is the parent recorded for a line inside the global options
-// block: a block opened by a bare `{` at the top of the file, which is the
-// only place `admin` is valid.
+// caddyGlobal is the parent recorded for a line inside the global options block,
+// which a bare `{` opens. `admin` is valid only there.
 const caddyGlobal = "{"
 
-// caddyLine is one directive of a Caddyfile: its tokens, and the first token
-// of the line that opened the block it sits in ("" at top level).
+// caddyLine is one directive: its tokens, and the first token of the line that
+// opened the block it sits in ("" at top level).
 type caddyLine struct {
 	tokens []string
 	parent string
 }
 
-// caddyLines tokenizes a Caddyfile into directives.
-//
-// The grammar is line-oriented, unlike nginx's: a newline ends a directive, a
-// token that is exactly `{` opens a block and one that is exactly `}` closes
-// it. Braces inside a token are placeholders (`{env.ADMIN}`), which is why they are compared as whole unquoted tokens. `#` starts a
-// comment only at the start of a token, and quotes and backticks group a token
-// across whitespace. A heredoc (`<<MARKER`) runs to the line that starts with
-// the marker, and its body is skipped: it is
-// content the proxy serves, and an `admin :2019` inside a respond body is not
-// a setting.
+// caddyLines splits a Caddyfile into directives. A newline ends a directive, and
+// a token opens or closes a block only when it is a whole unquoted brace, because
+// braces inside a token are placeholders (`{env.ADMIN}`). A heredoc's body is
+// content the proxy serves, so it is skipped.
 func caddyLines(body string) []caddyLine {
 	var out []caddyLine
 	var stack []string
@@ -71,8 +49,8 @@ func caddyLines(body string) []caddyLine {
 	heredoc := ""
 	for _, line := range strings.Split(body, "\n") {
 		if heredoc != "" {
-			// The closing marker may carry the rest of the directive after it
-			// (`HTML 200`); those arguments are not directives either.
+			// The closing marker may be followed by the directive's remaining arguments
+			// (`HTML 200`).
 			if f := strings.Fields(line); len(f) > 0 && f[0] == heredoc {
 				heredoc = ""
 			}
@@ -116,8 +94,8 @@ type caddyToken struct {
 	quoted bool
 }
 
-// caddyTokens splits one line. A quoted token that runs past the end of the
-// line is cut there: Caddy allows it, and what it holds is a value.
+// caddyTokens splits one line. `#` starts a comment only at the start of a token.
+// A quoted token that runs past the end of the line is cut there.
 func caddyTokens(line string) []caddyToken {
 	var out []caddyToken
 	var b strings.Builder
@@ -156,8 +134,7 @@ func caddyTokens(line string) []caddyToken {
 	return out
 }
 
-// caddyAdmin returns the admin address the global options set, and whether
-// they set one at all.
+// caddyAdmin returns the admin address the global options set, if any.
 func caddyAdmin(lines []caddyLine) (string, bool) {
 	for _, l := range lines {
 		if l.parent != caddyGlobal || l.tokens[0] != "admin" {
@@ -172,9 +149,8 @@ func caddyAdmin(lines []caddyLine) (string, bool) {
 	return "", false
 }
 
-// caddyBrowse reports whether any file_server turns directory listing on,
-// either inline (`file_server browse`, `file_server /media/* browse`) or as a
-// subdirective of its block.
+// caddyBrowse reports whether any file_server turns directory listing on, inline
+// (`file_server /media/* browse`) or as a subdirective of its block.
 func caddyBrowse(lines []caddyLine) bool {
 	for _, l := range lines {
 		switch {
@@ -191,12 +167,9 @@ func caddyBrowse(lines []caddyLine) bool {
 	return false
 }
 
-// adminExposed reports whether an admin listen address is reachable from
-// anything but this host (or, inside a container, anything but the
-// container). It also returns the port, when the address names one.
-//
-// A placeholder (`{env.ADMIN}`) is not judged: its value is not in the file,
-// and inventing one would be a finding about a guess.
+// adminExposed reports whether an admin listen address is reachable from beyond
+// this host or container, and the port when the address names one. A placeholder
+// (`{env.ADMIN}`) is not judged, because its value is not in the file.
 func adminExposed(addr string) (exposed bool, port string) {
 	addr = strings.TrimSpace(addr)
 	if addr == "" || addr == "off" || strings.Contains(addr, "{") {
@@ -224,66 +197,27 @@ func adminExposed(addr string) (exposed bool, port string) {
 	return true, p
 }
 
-// caddyFiles returns every file reachable from entry through import
-// directives, plus the ones it could not read. resolve maps an import pattern
-// as the config writes it onto a host path; for the packaged Caddy it is the
-// identity, for a container it goes through the bind mounts.
+// caddyFiles returns every file reachable from entry through import directives,
+// plus the ones it could not read. resolve maps an absolute import pattern onto a
+// host path; for a container it goes through the bind mounts.
 func caddyFiles(entry string, resolve func(string) (string, bool)) (files, unread []string) {
-	seen := map[string]bool{}
-	var walk func(p string, depth int)
-	walk = func(p string, depth int) {
-		if depth > 10 || seen[p] {
-			return
-		}
-		seen[p] = true
-		b, err := platform.ReadFileBounded(p, 4<<20)
-		if err != nil {
-			unread = append(unread, p)
-			return
-		}
-		files = append(files, p)
-		for _, l := range caddyLines(string(b)) {
+	return includedFiles(entry, func(file, body string) []string {
+		var patterns []string
+		for _, l := range caddyLines(body) {
 			if l.tokens[0] != "import" || len(l.tokens) < 2 {
 				continue
 			}
+			// A snippet name (`import common`) matches no file; the snippet is
+			// defined in a file already being read.
 			pattern := l.tokens[1]
 			if !filepath.IsAbs(pattern) {
-				pattern = filepath.Join(filepath.Dir(p), pattern)
+				patterns = append(patterns, filepath.Join(filepath.Dir(file), pattern))
 			} else if host, ok := resolve(pattern); ok {
-				pattern = host
-			} else {
-				continue
-			}
-			// A snippet name (`import common`) matches no file and is
-			// already in this one.
-			matches, gerr := filepath.Glob(pattern)
-			if gerr != nil {
-				continue
-			}
-			if len(matches) == 0 && strings.ContainsAny(pattern, "*?[") {
-				if _, rerr := os.ReadDir(filepath.Dir(pattern)); rerr != nil && !os.IsNotExist(rerr) {
-					unread = append(unread, pattern)
-				}
-				continue
-			}
-			for _, m := range matches {
-				fi, serr := os.Stat(m)
-				if serr != nil {
-					if !os.IsNotExist(serr) {
-						unread = append(unread, m)
-					}
-					continue
-				}
-				if !fi.IsDir() {
-					walk(m, depth+1)
-				}
+				patterns = append(patterns, host)
 			}
 		}
-	}
-	walk(entry, 0)
-	sort.Strings(files)
-	sort.Strings(unread)
-	return files, unread
+		return patterns
+	})
 }
 
 // caddyAudit is what one Caddy configuration says.
@@ -315,8 +249,8 @@ func auditCaddyfile(entry string, resolve func(string) (string, bool)) caddyAudi
 	return a
 }
 
-// auditHostCaddy reads a packaged Caddy's configuration directory. It returns
-// the findings, the files that list directories, and the coverage gap if any.
+// auditHostCaddy reads a packaged Caddy's configuration directory. It returns the
+// findings, the files that list directories, and the coverage gap if any.
 func auditHostCaddy(root string) (findings []model.Finding, browse []string, gap string, covered bool) {
 	entry := filepath.Join(root, "Caddyfile")
 	if _, err := os.Stat(entry); err != nil {
@@ -342,7 +276,6 @@ func auditHostCaddy(root string) (findings []model.Finding, browse []string, gap
 	return findings, a.browse, gap, true
 }
 
-// isCaddy decides from the image reference, as isTraefik does.
 func isCaddy(s compose.Service) bool {
 	return imageBase(s.Image) == "caddy"
 }
@@ -359,7 +292,7 @@ func imageBase(ref string) string {
 }
 
 // containerPath maps a path inside a container onto the host through the
-// service's bind mounts, the longest matching target winning.
+// service's bind mounts. The longest matching target wins.
 func containerPath(svc compose.Service, p string) (string, bool) {
 	best := -1
 	var out string
@@ -379,12 +312,11 @@ func containerPath(svc compose.Service, p string) (string, bool) {
 	return out, best >= 0
 }
 
-// caddyConfigArg returns the --config path from the service's command, or the
-// image's default.
+// caddyConfigArg returns the service's --config path, or the image's default.
 func caddyConfigArg(svc compose.Service) string {
 	var args []string
 	for _, entry := range svc.Command {
-		args = append(args, splitCommandTokens(entry)...)
+		args = append(args, strings.Fields(entry)...)
 	}
 	for i, arg := range args {
 		a := strings.TrimSpace(arg)
@@ -398,9 +330,8 @@ func caddyConfigArg(svc compose.Service) string {
 	return caddyDefaultConfig
 }
 
-// auditContainerCaddy audits one Caddy service. The admin address is judged
-// from the Caddyfile when it sets one, since an explicit option overrides the
-// CADDY_ADMIN default, and from the environment otherwise.
+// auditContainerCaddy audits one Caddy service. An admin option in the Caddyfile
+// overrides CADDY_ADMIN.
 func auditContainerCaddy(p compose.Project, name string, svc compose.Service) (findings []model.Finding, browse []string, gap string) {
 	cfg := caddyConfigArg(svc)
 	var a caddyAudit
@@ -418,22 +349,19 @@ func auditContainerCaddy(p compose.Project, name string, svc compose.Service) (f
 	case cfg != caddyDefaultConfig:
 		gap = "service " + name + " reads its Caddyfile from " + cfg + ", which is not a bind mount Hostveil can read"
 	}
-	// Neither mounted nor overridden: the image's own Caddyfile, which keeps
-	// the default admin address and serves no listing.
+	// Neither mounted nor overridden is the image's own Caddyfile, which keeps the
+	// default admin address and serves no listing.
 
 	addr, where := a.admin, "admin "+a.admin+" in "+a.adminFile
 	if a.adminFile == "" {
-		for k, v := range svc.Environment {
-			if k == "CADDY_ADMIN" {
-				addr, where = v, "environment: CADDY_ADMIN="+v
-			}
+		if v, ok := svc.Environment["CADDY_ADMIN"]; ok {
+			addr, where = v, "environment: CADDY_ADMIN="+v
 		}
 	}
 	if exposed, port := adminExposed(addr); exposed {
-		// Inside a container, a non-loopback admin address is reachable from
-		// every container on the same network; it is reachable from off-host
-		// only when the port is also published. The first needs a foothold,
-		// the second needs nothing.
+		// Inside a container, a non-loopback address is reachable from every container
+		// on the network, which takes a foothold. Publishing the port exposes it
+		// off-host.
 		sev := model.SeverityMedium
 		if port == "" {
 			port = "2019"
@@ -482,9 +410,8 @@ func caddyAdminFinding(addr, where string, sev model.Severity, service, file str
 		opts = append(opts, model.WithEvidence("config", file))
 	}
 	opts = append(opts, extra...)
-	// Fixable where it is one line in a Caddyfile that a host-installed Caddy
-	// reloads. A container reads it at start and may take it from CADDY_ADMIN,
-	// neither of which is an edit-and-reload.
+	// A host-installed Caddy reloads an edited Caddyfile. A container reads it only
+	// at start and may take the address from CADDY_ADMIN.
 	kind := model.RemediationManual
 	if service == "" && file != "" {
 		kind = model.RemediationReview

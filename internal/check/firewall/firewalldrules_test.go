@@ -8,7 +8,7 @@ import (
 	"github.com/seolcu/hostveil/internal/check/checktest"
 )
 
-// Captured from a real Fedora 44 (firewalld 2.4.4), LC_ALL=C.
+// Captured from Fedora 44 (firewalld 2.4.4), LC_ALL=C.
 const fedoraPublic = `public (default, active)
   target: default
   ingress-priority: 0
@@ -57,8 +57,7 @@ func TestFedoraDefaultZoneBlocksWhatItDoesNotOpen(t *testing.T) {
 	}
 }
 
-// The fix's own rule, as firewalld lists it, beats an open port: on the real
-// host the port answered from outside before the rule and not after.
+// The fix adds this rule.
 func TestANegativePriorityRejectBeatsAnOpenPort(t *testing.T) {
 	out := strings.Replace(fedoraPublic, "  ports: \n", "  ports: 6379/tcp 9000-9010/tcp\n", 1)
 	if v := ReadFirewalld(context.Background(), firewalldRunner(out)); v.Blocks(6379) || v.Blocks(9005) {
@@ -81,7 +80,6 @@ func TestAnAcceptingTargetBlocksNothing(t *testing.T) {
 	}
 }
 
-// Anything this does not read can open a port, so it is never "blocked".
 func TestWhatItCannotReadIsNeverBlocked(t *testing.T) {
 	for name, out := range map[string]string{
 		"source":         strings.Replace(fedoraPublic, "  sources: \n", "  sources: 10.0.0.0/8\n", 1),
@@ -112,9 +110,7 @@ func TestAStoppedFirewalldBlocksNothing(t *testing.T) {
 	}
 }
 
-// firewall-cmd exits 252 when firewalld is not running, as root or not.
-// That is an answer: the host has no firewall running, and with nothing else
-// filtering that is firewall.inactive, not "cannot read firewall state".
+// firewall-cmd exits 252 when firewalld is not running.
 func TestAStoppedFirewalldIsInactiveNotUnknown(t *testing.T) {
 	r := checktest.New().Only("firewall-cmd").Fail(checktest.ExitStatus(252), "firewall-cmd", "--state")
 	if st, _ := Probe(context.Background(), r); st != StatusInactive {

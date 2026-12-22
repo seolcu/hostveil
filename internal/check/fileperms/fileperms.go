@@ -1,9 +1,5 @@
-// Package fileperms implements a native checker for the two things that
-// decide who can read and write a sensitive host file: its permission bits
-// and its owner. A world-writable /etc/passwd or a group-readable SSH host
-// key is a quiet but serious hole, and so is a mode-0600 /etc/shadow that
-// belongs to somebody other than root: 0600 says "only the owner", and the
-// whole question is who that is.
+// Package fileperms checks the permission bits and the owner of sensitive host
+// files.
 package fileperms
 
 import (
@@ -20,13 +16,12 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// Rule declares the strictest acceptable permission for one sensitive file.
-// A file is flagged when its permission bits include anything outside
-// MaxMode (i.e. perm &^ MaxMode != 0).
+// Rule declares the strictest acceptable permission for one sensitive file. A
+// file is flagged when perm &^ MaxMode != 0.
 type Rule struct {
 	Path        string      // exact path, or a glob when Glob is true
-	Patterns    []string    // multiple globs when one finding covers a toolchain
-	Glob        bool        // expand Path with filepath.Glob (e.g. SSH host keys)
+	Patterns    []string    // several paths or globs, used in place of Path
+	Glob        bool        // expand Path with filepath.Glob
 	MaxMode     os.FileMode // strictest acceptable perm bits
 	Sev         model.Severity
 	ID          string
@@ -35,112 +30,69 @@ type Rule struct {
 	Remediation model.RemediationKind
 }
 
-// paths resolves the rule to the concrete files to stat. An error means the
-// rule could not be evaluated at all, which is a coverage gap and not a pass.
+// paths resolves the rule to the concrete files to stat. An error is a coverage
+// gap.
 //
-// The glob is the reason this exists. filepath.Glob reports a directory it
-// cannot read as zero matches and a nil error (indistinguishable from a host
-// that simply has no SSH host keys) so an /etc/ssh the scan cannot enter
-// would silently clear a High-severity rule about private keys being readable.
-// Asking the directory directly is the only way to tell the two apart.
-//
-// It assumes the wildcard is in the last element, which is the shape Rule
-// documents and the only shape defaultRules uses.
+// filepath.Glob reports an unreadable directory as zero matches and a nil error,
+// so an empty result is confirmed by reading the directory. This assumes the
+// wildcard is in the last path element.
 func (r Rule) paths() ([]string, error) {
-	if len(r.Patterns) > 0 {
-		var out []string
-		seen := map[string]bool{}
-		for _, pattern := range r.Patterns {
-			if !strings.ContainsAny(pattern, "*?[") {
-				if !seen[pattern] {
-					seen[pattern] = true
-					out = append(out, pattern)
-				}
-				continue
-			}
-			matches, err := filepath.Glob(pattern)
-			if err != nil {
+	patterns := r.Patterns
+	if len(patterns) == 0 {
+		if !r.Glob {
+			return []string{r.Path}, nil
+		}
+		patterns = []string{r.Path}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, pattern := range patterns {
+		matches := []string{pattern}
+		if strings.ContainsAny(pattern, "*?[") {
+			var err error
+			if matches, err = filepath.Glob(pattern); err != nil {
 				return nil, fmt.Errorf("cannot expand %s: %w", pattern, err)
 			}
 			if len(matches) == 0 {
 				dir := filepath.Dir(pattern)
-				if _, rerr := os.ReadDir(dir); rerr != nil && !os.IsNotExist(rerr) {
+				if _, err := os.ReadDir(dir); err != nil && !os.IsNotExist(err) {
 					return nil, fmt.Errorf("cannot read %s; the files it holds were not checked", dir)
-				}
-				continue
-			}
-			for _, m := range matches {
-				if !seen[m] {
-					seen[m] = true
-					out = append(out, m)
 				}
 			}
 		}
-		return out, nil
+		for _, m := range matches {
+			if !seen[m] {
+				seen[m] = true
+				out = append(out, m)
+			}
+		}
 	}
-	if !r.Glob {
-		return []string{r.Path}, nil
-	}
-	matches, err := filepath.Glob(r.Path)
-	if err != nil {
-		return nil, fmt.Errorf("cannot expand %s: %w", r.Path, err)
-	}
-	if len(matches) > 0 {
-		return matches, nil
-	}
-	dir := filepath.Dir(r.Path)
-	if _, err := os.ReadDir(dir); err != nil && !os.IsNotExist(err) {
-		return nil, fmt.Errorf("cannot read %s; the files it holds were not checked", dir)
-	}
-	// The directory is absent or empty of matches. Nothing to judge.
-	return nil, nil
+	return out, nil
 }
 
-// ownerFinding reports sensitive files that are not owned by root.
-//
-// The mode rules above answer "how much access do the bits grant" and
-// stopped there, which is only half the question: mode 0600 grants
-// everything to the owner and nothing to anyone else, so a /etc/shadow at
-// 0600 owned by an ordinary user hands that user every password hash on the
-// host, and the mode check calls it clean, because 0600 is exactly what it
-// wants to see. Ownership is the other half, and every file in this table
-// belongs to root on every distribution.
-//
-// One finding for all of them: the remediation is
-// the same `chown root:root` in every case, and a host where this has gone
-// wrong has usually had it go wrong to several files at once (a restore from
-// a backup taken as the wrong user, an extracted archive).
+// ownerFindingID reports sensitive files not owned by root. Mode 0600 gives the
+// owner full access, so a /etc/shadow owned by an ordinary user passes the mode
+// rules. All files share one finding because the remediation is the same.
 const ownerFindingID = "fileperms.owner"
 
-// rootUID is the owner every file in the rule table must have on a real
-// host. These are paths whose ownership is fixed by the system: Checker.OwnerUID exists only so a test can assert both
-// directions without caring which account runs the suite.
+// rootUID owns every file in the rule table on a real host.
 const rootUID = 0
 
 // Checker reports sensitive files with over-permissive modes.
 type Checker struct {
 	// Rules is the set of files to check; overridable for tests.
 	Rules []Rule
-	// OwnerUID is the uid every rule's file must belong to. Zero means
-	// root, which is the answer on every real host; it is a field so a test
-	// can assert the wrongly-owned case without having to run as a
-	// particular account, and so the suite behaves the same under root and
-	// under CI's unprivileged user.
+	// OwnerUID is the uid every rule's file must belong to: root, or the
+	// account running the suite in tests.
 	OwnerUID int
 }
 
 // New returns a fileperms checker with the default sensitive-file rules.
-func New() *Checker { return &Checker{Rules: defaultRules(), OwnerUID: rootUID} }
+func New() *Checker { return &Checker{Rules: DefaultRules(), OwnerUID: rootUID} }
 
-// DefaultRules is defaultRules, exported for one caller outside this
-// package: internal/fix's roundtrip tests need the same MaxMode table
-// production uses, the same reason agent.DefaultRuntimes is exported. A
-// fixture holding its own copy of these masks does not fail when the two
-// drift apart: it silently tests a mode that is no longer the one shipped,
-// and nothing catches that except a test that can read this table.
-func DefaultRules() []Rule { return defaultRules() }
-
-func defaultRules() []Rule {
+// DefaultRules is the shipped rule table. internal/fix's round-trip tests read it
+// too.
+func DefaultRules() []Rule {
 	return []Rule{
 		{Path: "/etc/shadow", MaxMode: 0o640, Sev: model.SeverityHigh, ID: "fileperms.shadow",
 			Title: "/etc/shadow is more permissive than it should be",
@@ -163,9 +115,9 @@ func defaultRules() []Rule {
 		{Path: "/etc/at.deny", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.at-deny", Title: "The at denylist is writable by non-root users", Desc: "A user who can alter the at denylist can change who may schedule commands for later execution."},
 		{Path: "/etc/cron.allow", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.cron-allow", Title: "The cron allowlist is writable by non-root users", Desc: "The cron allowlist decides who may schedule recurring jobs and should be controlled only by root."},
 		{Path: "/etc/cron.deny", MaxMode: 0o644, Sev: model.SeverityMedium, ID: "fileperms.cron-deny", Title: "The cron denylist is writable by non-root users", Desc: "A user who can alter the cron denylist can change who is permitted to schedule recurring jobs."},
-		// Write and read are two findings. Debian and Ubuntu ship 0644, which lets
-		// local accounts read root's schedule and nothing more; a writable
-		// crontab is a path to root, the same as a writable /etc/cron.d entry.
+		// Write and read are two findings: Debian and Ubuntu ship 0644, which only
+		// lets local accounts read root's schedule, while a writable crontab is a
+		// path to root.
 		{Path: "/etc/crontab", MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.crontab", Title: "The system crontab is writable by non-root users", Desc: "The system crontab runs commands as root, so non-root write access is a direct privilege-escalation path."},
 		{Path: "/etc/crontab", MaxMode: 0o600, Sev: model.SeverityLow, ID: "fileperms.crontab-readable", Title: "The system crontab is readable by every local account", Desc: "Any local account can read the schedule and command lines of root's system jobs, which can name scripts, paths or credentials worth targeting."},
 		{Path: "/etc/passwd-", MaxMode: 0o644, Sev: model.SeverityHigh, ID: "fileperms.passwd-backup", Title: "The passwd backup is writable by non-root users", Desc: "The backup account database can be restored later, so unauthorized changes can become active credentials after recovery work."},
@@ -184,20 +136,13 @@ func defaultRules() []Rule {
 // Source identifies the fileperms domain.
 func (*Checker) Source() model.Source { return model.SourceFilePerms }
 
-// Available is always true: it simply stats whichever of its target files
-// exist and skips the rest.
+// Available is always true. Files that do not exist are skipped.
 func (*Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 	return true, ""
 }
 
-// Check stats each rule's file(s) and flags any over-permissive mode, and any
-// file not owned by root.
-//
-// A rule it could not evaluate is recorded as a coverage gap. "This file is not here" and "I was not allowed to look at it"
-// both used to arrive as a non-nil error from Stat and both were skipped, so
-// a rule that could not run reported exactly like a rule that passed, on a
-// domain whose whole job is noticing that a sensitive file is readable by the
-// wrong people.
+// Check flags every rule's file whose mode is too permissive or whose owner is not
+// root. A file it could not look at is a coverage gap.
 func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, error) {
 	var findings []model.Finding
 	var wrongOwner, wrongOwnerPaths []string
@@ -218,28 +163,17 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 			fi, err := os.Stat(p)
 			switch {
 			case os.IsNotExist(err):
-				continue // no SSH server, no /etc/shadow: nothing to judge
+				continue // nothing to judge
 			case err != nil:
-				// Not the same as absent. The rule was not evaluated for this
-				// file, and saying nothing would report it as having passed.
 				unstattable = append(unstattable, p)
 				continue
 			case !fi.Mode().IsRegular():
-				// Every rule names a file whose contents are the risk, and
-				// Stat follows symlinks. A masked systemd unit is a symlink
-				// to /dev/null: `systemctl mask` makes exactly that, and
-				// /dev/null is 0666 by design, so judging it read every
-				// masked service on the host as a world-writable root unit:
-				// High, on hosts that had masked rpcbind to shrink their
-				// surface. The fix refuses it too (planModes takes only
-				// regular files), so the finding could never be cleared.
-				// Directories, devices and FIFOs are not what any rule
-				// describes.
+				// Stat follows symlinks, and `systemctl mask` makes a unit a
+				// symlink to /dev/null, which is 0666. Only regular files are
+				// judged, and the fix refuses anything else too.
 				continue
 			}
-			// Checked for every rule, and independently of the mode: a file
-			// can have impeccable bits and the wrong owner, which is the
-			// case the mode check reads as clean.
+			// Independent of the mode, which can be right while the owner is not.
 			if uid, ok := fileUID(fi); ok && uid != c.OwnerUID && !seenWrongOwner[p] {
 				seenWrongOwner[p] = true
 				wrongOwner = append(wrongOwner, fmt.Sprintf("%s (uid %d)", p, uid))
@@ -269,11 +203,8 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 			model.WithDescription(rule.Desc),
 			model.WithHowToFix(fmt.Sprintf("Tighten the mode to %#o or stricter, e.g. `chmod %#o %s`.", rule.MaxMode, rule.MaxMode, badPaths[0])),
 			model.WithEvidence("files", strings.Join(badEvidence, model.EvidenceSeparator)),
-			// The machine-readable twin of "files": the fix needs the paths
-			// alone, and parsing them back out of "/etc/shadow (0644), …"
-			// breaks on any path containing ", " or " (". The separator is
-			// PathListSeparator for the second
-			// half of that reason: ", " is legal inside a path too.
+			// The fix reads "paths": a path may contain the ", " or " (" that
+			// "files" uses.
 			model.WithEvidence("paths", strings.Join(badPaths, model.PathListSeparator)),
 			model.WithEvidence("expected", fmt.Sprintf("%#o", rule.MaxMode)),
 		))
@@ -281,34 +212,24 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 
 	if len(wrongOwner) > 0 {
 		sort.Strings(wrongOwner)
+		sort.Strings(wrongOwnerPaths)
 		findings = append(findings, model.NewFinding(ownerFindingID,
 			"A sensitive system file is not owned by root",
 			model.SeverityHigh, model.SourceFilePerms, model.RemediationReview,
 			model.WithDescription("These files are owned by an account other than root. Permission bits are only half of who can read and write a file: the other half is who the owner is. A mode-0600 /etc/shadow grants everything to its owner and nothing to anyone else, so if that owner is an ordinary user, they hold every password hash on the host while the permissions look exactly right."),
 			model.WithHowToFix("Restore root ownership of the user and leave the group as it is, e.g. `chown root "+strings.SplitN(wrongOwner[0], " ", 2)[0]+"`. Check the group too: /etc/shadow is usually root:shadow on Debian and root:root elsewhere. If this happened to several files at once, something restored them as the wrong user; look at how they got there before assuming a chown is the whole fix."),
 			model.WithEvidence("files", strings.Join(wrongOwner, model.EvidenceSeparator)),
-			model.WithEvidence("owner-paths", strings.Join(sortedCopy(wrongOwnerPaths), model.PathListSeparator)),
+			model.WithEvidence("owner-paths", strings.Join(wrongOwnerPaths, model.PathListSeparator)),
 		))
 	}
 	return findings, cov.Err()
 }
 
-// fileUID reports the owning uid, and whether the platform gave one.
-//
-// ok is false where the stat result carries no Unix owner. That reads as
-// "could not tell", and the caller flags nothing: the same rule the rest of
-// this tool follows, because an unowned-looking file is a gap in what we can
-// see.
+// fileUID reports the owning uid. ok is false where the platform gives none.
 func fileUID(fi os.FileInfo) (int, bool) {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
 		return 0, false
 	}
 	return int(st.Uid), true
-}
-
-func sortedCopy(xs []string) []string {
-	out := append([]string(nil), xs...)
-	sort.Strings(out)
-	return out
 }

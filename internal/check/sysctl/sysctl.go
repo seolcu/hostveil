@@ -1,13 +1,8 @@
-// Package sysctl implements a kernel-hardening checker over the runtime
-// values in /proc/sys. It audits a small, defensible set of parameters
-// whose safe value is the same on essentially every self-hosted server:
-// the quiet knobs that stop a local foothold from becoming root and a
-// spoofed packet from becoming a route.
+// Package sysctl audits kernel hardening parameters in /proc/sys whose safe value
+// is the same on nearly every self-hosted server.
 //
-// net.ipv4.ip_forward is not audited. Docker, WireGuard,
-// Tailscale exit nodes, libvirt, LXD, and Kubernetes all legitimately
-// enable it, none of that is detectable from here, and a rule that accuses
-// most self-hosters' routers erodes trust in the whole domain.
+// net.ipv4.ip_forward is left out. Docker, WireGuard, libvirt and Kubernetes all
+// need it on, and none of that can be detected from here.
 package sysctl
 
 import (
@@ -23,19 +18,14 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// Reading is one parameter as this kernel gave it. Present is false when the
-// /proc/sys file is absent: the knob is not built into this kernel, which is
-// not the same as the knob being set to zero and is the distinction the whole
-// domain turns on.
+// Reading is one parameter's value. Present is false when this kernel does not
+// have the parameter, which differs from a value of zero.
 type Reading struct {
 	Value   int64
 	Present bool
 }
 
-// Rule audits one kernel parameter (or a small set that shares one
-// remediation). Flagged decides from the values that exist on this kernel;
-// a parameter this kernel does not have arrives Present: false, so there is
-// nothing to harden.
+// Rule audits one kernel parameter, or a few that share one remediation.
 type Rule struct {
 	ID    string
 	Title string
@@ -44,60 +34,35 @@ type Rule struct {
 	Keys  []string // dotted sysctl names, e.g. "kernel.kptr_restrict"
 	Want  string   // the sysctl.d line(s) the how-to-fix recommends
 
-	// Flagged is handed the readings for Keys, in Keys order, and nothing
-	// else. Use is/isNot/below/anyIs.
-	//
-	// It used to take the whole reading as a map, and every rule spelled its
-	// own key out a second time inside the closure to look it up. Two copies
-	// of one string with nothing holding them together, and a divergence
-	// between them fails in the worst available direction: the map is built
-	// from Keys, so a closure asking for anything else gets the zero value
-	// with ok=false, answers "not flagged", and the rule silently stops
-	// existing on every host. Not a rule that reports the wrong thing: a
-	// rule that reports nothing, which is indistinguishable from a clean
-	// kernel.
-	//
-	// Passing the values positionally is what makes that unrepresentable:
-	// there is no key to get wrong, because there is no key.
+	// Flagged receives the readings for Keys, in Keys order. They are positional so
+	// that no rule can look up a key it does not list.
 	Flagged func(vals []Reading) bool
 
-	// Set is the same recommendation as Want in machine-readable form: the
-	// exact key=value pairs a fix writes into a drop-in or passes to
-	// `sysctl -w`. Want stays prose because it also carries the caveats
-	// ("or 2 on VPN/multi-homed hosts") that a person needs and a fix must
-	// not act on.
-	//
-	// It names only keys this rule audits. Writing a value the
-	// checker never reads would produce a fix whose effect the next scan
-	// cannot confirm, and on a host with IPv6 disabled `sysctl -w` on an
-	// absent key fails completely: taking the rest of the fix with it.
+	// Set is Want as the key=value pairs a fix writes. It names only keys this
+	// rule audits: the next scan could not confirm any other, and `sysctl -w`
+	// fails as a whole when one key is absent.
 	Set []string
-	// Remediation is Review only where a safe value depends on the host being
-	// a router, relay, or multi-homed. Unset means the persistent file edit is
-	// unambiguous and therefore Auto.
+	// Remediation is Review where a safe value depends on the host's role as a
+	// router, relay or multi-homed host. Unset means Auto.
 	Remediation model.RemediationKind
 }
 
 // Checker reports weak kernel-parameter values.
 type Checker struct {
-	// Root is the /proc/sys mount to read; overridable for tests.
-	Root string
-	// Rules is the parameter set to audit; overridable for tests.
+	// Root is the /proc/sys mount to read.
+	Root  string
 	Rules []Rule
-	// ConfDirs and ConfFile are the sysctl.d search path and the legacy
-	// single file, read to find out which one decides a weak value. See
-	// origin.go; overridable for tests.
+	// ConfDirs and ConfFile are the sysctl.d search path and the legacy single
+	// file. See origin.go.
 	ConfDirs []string
 	ConfFile string
-	// ModprobePath records optional kernel drivers disabled by policy.
+	// ModprobePath is Hostveil's own modprobe.d file.
 	ModprobePath string
-	// ProcModules lists the loaded modules (/proc/modules); overridable for
-	// tests. Empty leaves every module finding Review.
+	// ProcModules lists the loaded modules. Empty leaves every module finding
+	// Review.
 	ProcModules string
-	// InContainer answers whether this scan is running inside a container.
-	// Injected so the demotion below can be tested at all: the real gate
-	// reads /.dockerenv and /proc/1, and a test cannot make this process be
-	// in a container. nil means the real one: see New.
+	// InContainer reports whether this scan runs inside a container; nil means
+	// platform.ContainerRuntime.
 	InContainer func() (bool, string)
 }
 
@@ -113,9 +78,6 @@ func New() *Checker {
 	}
 }
 
-// containerGate is the check's own view of the question, defaulting to the
-// platform one. Kept as a method so every call site reads the same whether or
-// not a test replaced it.
 func (c *Checker) containerGate() (bool, string) {
 	if c.InContainer != nil {
 		return c.InContainer()
@@ -123,13 +85,8 @@ func (c *Checker) containerGate() (bool, string) {
 	return platform.ContainerRuntime()
 }
 
-// The predicates the rules use. A rule with one key reads as `is(0)`, and
-// there is no second copy of its key to drift from Keys.
-//
-// Each takes the readings for the rule's own Keys. A parameter this kernel
-// does not have is never a finding: an absent knob cannot be misconfigured,
-// and treating Present: false as a zero would flag every kernel built without
-// Yama for having ptrace_scope "set to 0".
+// The predicates the rules use. A parameter this kernel does not have is never a
+// finding.
 
 // is flags the single key when the kernel has it and it equals n.
 func is(n int64) func([]Reading) bool {
@@ -146,8 +103,7 @@ func below(n int64) func([]Reading) bool {
 	return func(v []Reading) bool { return v[0].Present && v[0].Value < n }
 }
 
-// anyIs flags when any key the kernel has equals n. For the rules where two
-// parameters share one remediation and either one being off is the finding.
+// anyIs flags when any key the kernel has equals n.
 func anyIs(n int64) func([]Reading) bool {
 	return func(vals []Reading) bool {
 		for _, v := range vals {
@@ -223,8 +179,7 @@ func defaultRules() []Rule {
 			Keys:        []string{"kernel.sysrq"},
 			Want:        "kernel.sysrq = 0 (or a restricted bitmask such as 176)",
 			Set:         []string{"kernel.sysrq=0"},
-			// Only the fully-enabled value is flagged: anything else is
-			// either off or a deliberate restricted mask.
+			// Any other value is off or a restricted mask.
 			Flagged: is(1),
 		},
 		{
@@ -270,9 +225,7 @@ func defaultRules() []Rule {
 // Source identifies the sysctl domain.
 func (*Checker) Source() model.Source { return model.SourceSysctl }
 
-// Available requires a readable /proc/sys. Its absence (non-Linux test
-// environments, heavily sandboxed containers) is a clean skip: there are no
-// kernel parameters to audit.
+// Available requires a readable /proc/sys.
 func (c *Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 	fi, err := os.Stat(filepath.Join(c.Root, "kernel"))
 	if err != nil || !fi.IsDir() {
@@ -281,14 +234,10 @@ func (c *Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 	return true, ""
 }
 
-// Check reads each rule's parameters and flags weak values. A parameter
-// whose file does not exist is a knob this kernel does not have (Yama not
-// built, IPv4 disabled) and is silently fine; one that exists but cannot be
-// read is ground not covered, and the domain says so with a PartialError
-// so "could not look" never passes for "nothing there".
+// Check reads each rule's parameters and flags weak values. A missing file is a
+// parameter this kernel does not have. One that exists but cannot be read is
+// reported in a PartialError.
 func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, error) {
-	// Asked once for the whole scan: it is a question
-	// about the host, and the answer cannot change between two rules.
 	inContainer, containerWhy := c.containerGate()
 
 	var findings []model.Finding
@@ -304,7 +253,7 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 			case err == nil:
 				vals[i] = Reading{Value: v, Present: true}
 			case os.IsNotExist(err):
-				// absent knob; nothing to audit
+				// this kernel does not have it
 			default:
 				unreadable = append(unreadable, key)
 				failed = true
@@ -321,12 +270,9 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 		opts := []model.FindingOption{
 			model.WithDescription(r.Desc),
 			model.WithEvidence("value", evidenceFor(r.Keys, vals)),
-			// Name the file the default persistent action may create so
-			// rollback measurements can record its absence before fixing.
+			// Rollback measurements record this file's absence before fixing.
 			model.WithEvidence("fix-target", dropIn),
-			// The machine-readable form of the same recommendation, so the
-			// fix registry can build an action from the finding alone; a
-			// fix never sees the Rule it came from.
+			// A fix sees only the finding, never the Rule.
 			model.WithEvidence("set", strings.Join(r.Set, ",")),
 		}
 		if origin, ok := originOf(r.Keys, vals, byKey); ok {
@@ -334,8 +280,7 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 				model.WithEvidence("set-by", origin.String()),
 				model.WithEvidence("fix-origin", origin.Path),
 			)
-			outranks := origin.Path == defaultConfFile ||
-				(c.ConfFile != "" && origin.Path == c.ConfFile) ||
+			outranks := origin.Path == c.ConfFile ||
 				filepath.Base(origin.Path) > filepath.Base(dropIn)
 			if outranks {
 				opts = append(opts, model.WithHowToFix(fmt.Sprintf(
@@ -386,11 +331,9 @@ func (c *Checker) Check(_ context.Context, env platform.Env) ([]model.Finding, e
 					state = "yes"
 				}
 				opts = append(opts, model.WithEvidence("loaded", state))
-				// A network protocol nothing has loaded has no user on this
-				// host, so blocking it cannot stop anything that runs today:
-				// Auto. usb-storage stays Review whatever /proc/modules says,
-				// because its user is a backup drive that is plugged in next
-				// week.
+				// Blocking a network protocol nothing has loaded cannot stop anything
+				// that runs today, so it is Auto. usb-storage may be needed by a
+				// backup drive that is not plugged in, so it stays Review.
 				if state == "no" && module.name != "usb-storage" {
 					kind = model.RemediationAuto
 				}
@@ -427,15 +370,8 @@ func moduleBlocked(data []byte, module string) bool {
 	return false
 }
 
-// modprobeConfig is every .conf in the directory of Hostveil's own modprobe
-// file, its own included, as one text.
-//
-// It read Hostveil's file alone, so a module the operator had blocked in
-// /etc/modprobe.d/blacklist.conf (where the CIS benchmark and every
-// hardening guide put the line) was reported as loadable. modprobe reads the
-// whole directory, and so does this. The names modprobe treats as one
-// (usb-storage and usb_storage) match either way (moduleBlocked), and so do
-// the four ways of writing the block.
+// modprobeConfig returns every .conf in the directory of Hostveil's own modprobe
+// file as one text, because an operator may have blocked a module in another file.
 func modprobeConfig(own string) []byte {
 	var out []byte
 	dir := filepath.Dir(own)
@@ -456,55 +392,22 @@ func modprobeConfig(own string) []byte {
 	return out
 }
 
-// demoteForContainer turns a sysctl finding into a Manual one when the scan is
-// running inside a container.
-//
-// The *reading* is not wrong and the finding stays: /proc/sys inside a
-// container shows the host kernel's value for every knob that is not
-// namespaced (kernel.kptr_restrict and kernel.dmesg_restrict among them) so
-// the weakness being reported is real and it is the host's.
-//
-// The *fix* is the problem. It writes /etc/sysctl.d/60-hostveil-*.conf and
-// declares it takes effect on `sysctl --system` or the next boot. Neither can
-// reach the host kernel from in here, and the drop-in disappears with the
-// container besides. So the file would appear, the fix would report success, a
-// checkpoint would be recorded, and the value would never move, which
-// internal/fix/sysctl.go already calls the worst available outcome, and
-// declines for a drop-in that would lose to a file under /usr or /run. This is
-// the same refusal, for a stronger version of the same reason.
-//
-// It is done here because this is a statement
-// about how much human judgement the finding needs, which is the checker's
-// half of that decision. Engine.classify resolves the two by taking whichever
-// is more cautious, so declaring Manual is enough on its own: the registered
-// Review fix is never offered, and nothing in internal/fix has to learn what a
-// container is.
-//
-// Reachable through instructions this project publishes: the README and the
-// measured-results page both say to try it on a container, and
-// `fix --all --review` applies these.
+// demoteForContainer makes a sysctl finding Manual when the scan runs inside a
+// container. The reading is right, because /proc/sys shows the host kernel's value
+// for every parameter that is not namespaced. A drop-in written here cannot reach
+// that kernel, so the fix would report success and change nothing. Engine.classify
+// takes the more cautious kind, so the registered fix is not offered.
 func demoteForContainer(f *model.Finding, why, want string) {
 	f.Remediation = model.RemediationManual
 	f.WhyNoFix = "This is a container. The value is the host kernel's, and no file written in here can change it."
 	f.HowToFix = why + ", so a drop-in written in here cannot change the value: it belongs to the host kernel, " +
 		"and this filesystem goes away with the container. Set `" + want + "` on the host instead, under its /etc/sysctl.d, " +
 		"then run `sysctl --system` there."
-	f.Evidence = mergeEvidence(f.Evidence, "scanned_from", "inside a container")
+	f.Evidence["scanned_from"] = "inside a container"
 }
 
-// mergeEvidence adds a key to a finding's evidence, which NewFinding built and
-// may have left nil.
-func mergeEvidence(m map[string]string, key, val string) map[string]string {
-	if m == nil {
-		return map[string]string{key: val}
-	}
-	m[key] = val
-	return m
-}
-
-// readKey reads one dotted sysctl key from Root and parses its first field
-// as an integer. All audited parameters are single integers; anything else
-// is treated as unreadable.
+// readKey reads one dotted sysctl key from Root as an integer. All audited
+// parameters are single integers; anything else counts as unreadable.
 func (c *Checker) readKey(key string) (int64, error) {
 	path := filepath.Join(c.Root, strings.ReplaceAll(key, ".", "/"))
 	data, err := os.ReadFile(path) //nolint:gosec // paths are the fixed rule table under /proc/sys
@@ -522,8 +425,8 @@ func (c *Checker) readKey(key string) (int64, error) {
 	return n, nil
 }
 
-// evidenceFor renders the observed values in rule-key order, so evidence is
-// stable across scans and a repeat scan produces no spurious delta.
+// evidenceFor renders the observed values in rule-key order, so that a repeat scan
+// produces no spurious delta.
 func evidenceFor(keys []string, vals []Reading) string {
 	var parts []string
 	for i, k := range keys {
@@ -534,8 +437,7 @@ func evidenceFor(keys []string, vals []Reading) string {
 	return strings.Join(parts, model.EvidenceSeparator)
 }
 
-// loadedModules reads /proc/modules. known is false when it cannot be read,
-// which leaves the module findings as they were.
+// loadedModules reads /proc/modules. known is false when it cannot be read.
 func loadedModules(path string) (loaded map[string]bool, known bool) {
 	if path == "" {
 		return nil, false

@@ -17,8 +17,6 @@ func vuln(sev string, vectors ...string) trivyVuln {
 	return v
 }
 
-// Hostveil's High is remote, unauthenticated and needs nobody's help; the
-// CVSS base metrics state exactly that, so they decide.
 func TestSeverityFollowsTheCVSSVector(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -40,7 +38,6 @@ func TestSeverityFollowsTheCVSSVector(t *testing.T) {
 	}
 }
 
-// The vectors survive the cache: a report read back gives the same severity.
 func TestCompactReportKeepsTheVectors(t *testing.T) {
 	raw := []byte(`{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"CVE-1","Severity":"HIGH","Description":"long text",
 		"CVSS":{"nvd":{"V3Vector":"CVSS:3.1/AV:L/AC:L/PR:L/UI:N/S:U/C:H/I:H/A:H","V3Score":7.8}}}]}]}`)

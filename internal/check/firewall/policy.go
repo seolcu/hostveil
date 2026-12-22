@@ -9,44 +9,20 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// The probe answers "is a firewall running", and for two of the four
-// front-ends that was the whole test. nftables and iptables have to show a
-// base chain whose default policy drops or rejects (hasHostFirewall and
-// hasDropPolicy both insist on it) while ufw was accepted on the strength
-// of "Status: active" and firewalld on `--state` exiting 0.
-//
-// So Hostveil held a hand-written ruleset to a stricter standard than the
-// two managed front-ends. `ufw enable` after `ufw default allow incoming`
-// produced a perfect score on the third-heaviest axis while the host
-// accepted everything, which is the same posture that scores 0 through
-// firewall.inactive when nftables is the tool in use. A firewall that is
-// running and permitting is not a firewall; it is a log.
-//
-// This closes that. It asks the same question of the two managed
-// front-ends that the other two already had to answer, and (like every
-// other probe here) reports "cannot tell" when the query fails.
-
-// inboundPolicy is what the active front-end does with a packet no rule
-// matched.
+// inboundPolicy is what the active front-end does with a packet no rule matched.
 type inboundPolicy int
 
 const (
-	// policyUnknown means the front-end could not be queried. Almost always
-	// missing root, and never evidence of either answer.
+	// policyUnknown means the front-end could not be queried, usually for lack
+	// of root.
 	policyUnknown inboundPolicy = iota
-	// policyDeny means unmatched inbound traffic is dropped or rejected.
 	policyDeny
-	// policyAllow means it is accepted.
-	policyAllow
+	policyAllow // accepted
 )
 
-// defaultInbound reports the active firewall's default inbound policy.
-//
-// which is the front-end probe() reported active, and it decides how the
-// question is asked. nftables and iptables need no query at all: probe
-// only calls them active when it has already seen a drop or reject policy
-// on the input hook, so asking again could only produce a different answer
-// by reading something else.
+// defaultInbound reports the default inbound policy of which, the front-end Probe
+// reported active. nftables and iptables need no query: Probe calls them active
+// only after seeing a drop or reject policy.
 func defaultInbound(ctx context.Context, r platform.CommandRunner, which string) inboundPolicy {
 	switch which {
 	case "ufw":
@@ -73,8 +49,7 @@ func defaultInbound(ctx context.Context, r platform.CommandRunner, which string)
 		b, err := platform.ReadFileBounded(pveClusterFirewall, 1<<20)
 		switch {
 		case os.IsNotExist(err):
-			// No cluster.fw means every option is at its default, and the
-			// default policy_in is DROP.
+			// Without cluster.fw, policy_in has its default, DROP.
 			return policyDeny
 		case err != nil:
 			return policyUnknown
@@ -85,14 +60,11 @@ func defaultInbound(ctx context.Context, r platform.CommandRunner, which string)
 	}
 }
 
-// pveClusterFirewall is the datacenter firewall configuration, where
-// policy_in lives. A var so a test can point it at a fixture.
+// pveClusterFirewall is the datacenter firewall configuration. A var for tests.
 var pveClusterFirewall = "/etc/pve/firewall/cluster.fw"
 
-// parsePVEPolicyIn reads policy_in from cluster.fw's [OPTIONS] section. Its
-// default is DROP; ACCEPT turns the enabled firewall into one that passes
-// everything no rule names, which is the same finding as ufw with a default
-// of allow.
+// parsePVEPolicyIn reads policy_in from cluster.fw's [OPTIONS] section. The
+// default is DROP.
 func parsePVEPolicyIn(body string) inboundPolicy {
 	section := ""
 	for _, line := range strings.Split(body, "\n") {
@@ -119,11 +91,6 @@ func parsePVEPolicyIn(body string) inboundPolicy {
 // parseUFWDefault reads the incoming half of ufw's default line:
 //
 //	Default: deny (incoming), allow (outgoing), disabled (routed)
-//
-// Only the incoming direction is read. Outgoing defaults to allow on
-// essentially every host and denying it is a deliberate, unusual choice:
-// flagging it would accuse the overwhelming majority of correct
-// configurations.
 func parseUFWDefault(out string) inboundPolicy {
 	for _, line := range strings.Split(strings.ToLower(out), "\n") {
 		line = strings.TrimSpace(line)
@@ -142,20 +109,13 @@ func parseUFWDefault(out string) inboundPolicy {
 			}
 		}
 	}
-	// The line is there on every ufw version that supports `status verbose`.
-	// Its absence means the output is not what this parser was written for,
-	// which is "cannot tell", not "allow".
+	// Every ufw version with `status verbose` prints the line, so without it the
+	// output is not understood.
 	return policyUnknown
 }
 
-// parseFirewalldTarget reads the zone target from `firewall-cmd --list-all`:
-//
-//	public (active)
-//	  target: default
-//
-// Only an explicit ACCEPT target permits unmatched inbound traffic.
-// "default" is firewalld's own name for reject, and DROP and %%REJECT%% say
-// so directly.
+// parseFirewalldTarget reads the zone target from `firewall-cmd --list-all`. Only
+// ACCEPT permits unmatched inbound traffic; "default" means reject.
 func parseFirewalldTarget(out string) inboundPolicy {
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
@@ -170,21 +130,9 @@ func parseFirewalldTarget(out string) inboundPolicy {
 	return policyUnknown
 }
 
-// defaultAllowFinding reports a firewall that runs and permits.
-//
-// It carries the same level as firewall.inactive, because it is the same
-// posture: the difference is only that this one looks fixed. The level says
-// the backstop is missing. No exposure is confirmed: the host may
-// well be behind a router or a cloud security group, which is why the
-// description says so.
-//
-// The fix carries the same reason firewall.inactive's does, and the same
-// resolution: with the port sshd is listening on in evidence, it
-// can allow that port first and only then flip the default policy, as two
-// commands of one action. It stays Review: the change cannot be rolled back
-// and it takes every other inbound port with it, which an operator should
-// decide in advance. It is buildable for ufw and for firewalld,
-// whose fix flips the default zone's target.
+// defaultAllowFinding reports a firewall that runs and permits. It has the same
+// level and the same fix constraints as firewall.inactive: the SSH port must be
+// known, and the change cannot be rolled back, so it is Review.
 func defaultAllowFinding(which string) model.Finding {
 	how := "Run `ufw default deny incoming`, then `ufw reload`. Make sure your SSH port is allowed first (`ufw allow OpenSSH`): the deny policy takes effect immediately and an unallowed session is the one you are using."
 	if which == "pve-firewall" {

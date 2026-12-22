@@ -9,8 +9,6 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The fix writes a drop-in this checker reads back, under the same
-// precedence k3s applies, so the loop closes here, with the fake root.
 func TestTheK3sFixesClearTheirFindings(t *testing.T) {
 	for _, id := range []string{"kube.anonymous-auth", "kube.secrets-unencrypted"} {
 		t.Run(id, func(t *testing.T) {
@@ -47,8 +45,7 @@ func TestTheK3sFixesClearTheirFindings(t *testing.T) {
 	}
 }
 
-// A flag on the command line outranks every file, so a drop-in would change
-// nothing: Manual, with the reason.
+// The command line wins over every file, so a drop-in would change nothing.
 func TestACommandLineFlagIsNotFixedByAFile(t *testing.T) {
 	root := host(t, stock())
 	f := has(scan(t, root, unit("server --kube-apiserver-arg anonymous-auth=true").Env()), "kube.anonymous-auth")

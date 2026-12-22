@@ -16,11 +16,8 @@ import (
 
 var timedatectlArgv = []string{"timedatectl", "show", "--property=NTPSynchronized,NTP"}
 
-// checkTimeSync reports an unsynchronised clock. Every timeline an
-// investigation builds lines up this host's log times against each other and
-// against the outside world (a provider's abuse report, another server's
-// log) and a drifting clock makes "the login came before the upload" a
-// guess.
+// checkTimeSync reports an unsynchronised clock. An investigation orders events by
+// their log times and matches them with other hosts' logs.
 func (c *Checker) checkTimeSync(ctx context.Context, env platform.Env) ([]model.Finding, bool) {
 	if env.ServiceManager != platform.SMSystemd || !platform.Has(env.Runner, "timedatectl") {
 		return nil, true
@@ -47,8 +44,8 @@ func (c *Checker) checkTimeSync(ctx context.Context, env platform.Env) ([]model.
 	)}, true
 }
 
-// LogrotateFiles are the rotation configs that decide how long the logs an
-// investigation reads first (authentication and web access) are kept.
+// LogrotateFiles are the rotation configs for the authentication and web access
+// logs.
 var LogrotateFiles = []string{
 	"/etc/logrotate.d/rsyslog",
 	"/etc/logrotate.d/apache2",
@@ -56,22 +53,19 @@ var LogrotateFiles = []string{
 	"/etc/logrotate.d/nginx",
 }
 
-// periodDays is how many days one rotation period covers.
 var periodDays = map[string]int{"daily": 1, "weekly": 7, "monthly": 30, "yearly": 365}
 
-// LogrotateBlock is one `{ … }` stanza: which files it rotates, how often,
-// and how many old copies it keeps.
+// LogrotateBlock is one `{ ... }` stanza of a logrotate file.
 type LogrotateBlock struct {
 	Paths  []string
 	Rotate int // -1 when the block does not set it
 	Period string
-	// Sized is true when the block rotates by size only, which makes its
-	// coverage depend on traffic and not on anything written here.
+	// Sized is true when the block rotates by size, so its coverage depends on
+	// traffic.
 	Sized bool
 }
 
-// Days is how far back the block's logs reach, or -1 when that depends on
-// something this file does not say.
+// Days is how far back the block's logs reach, or -1 when this file does not say.
 func (b LogrotateBlock) Days(defRotate int, defPeriod string) int {
 	rot, per := b.Rotate, b.Period
 	if rot < 0 {
@@ -92,8 +86,8 @@ func (b LogrotateBlock) Days(defRotate int, defPeriod string) int {
 
 var rotateLine = regexp.MustCompile(`^\s*rotate\s+(\d+)\s*$`)
 
-// ParseLogrotate splits a logrotate file into its blocks. It reads only the
-// directives that decide coverage and ignores scripts.
+// ParseLogrotate splits a logrotate file into its blocks, reading only the
+// directives that decide coverage.
 func ParseLogrotate(src string) []LogrotateBlock {
 	var (
 		blocks  []LogrotateBlock
@@ -146,8 +140,7 @@ func ParseLogrotate(src string) []LogrotateBlock {
 }
 
 // logrotateDefaults reads the global rotate count and period from
-// /etc/logrotate.conf, falling back to logrotate's own defaults (keep none,
-// rotate weekly on Debian's shipped config).
+// /etc/logrotate.conf. Without them it assumes no copies kept and weekly rotation.
 func (c *Checker) logrotateDefaults() (int, string) {
 	rot, per := 0, "weekly"
 	src, ok := c.read("/etc/logrotate.conf")
@@ -174,8 +167,8 @@ func (c *Checker) logrotateDefaults() (int, string) {
 	return rot, per
 }
 
-// RotateFor is the rotate count that makes one period reach the retention
-// target, given the live file counts as one period.
+// RotateFor is the rotate count that makes a period reach the retention target,
+// counting the live file as one period.
 func RotateFor(period string) int {
 	d := periodDays[period]
 	if d == 0 {
@@ -226,8 +219,7 @@ func (c *Checker) checkLogrotate() ([]model.Finding, bool) {
 	return findings, true
 }
 
-// apacheConfGlobs and nginxConfGlobs are where each server's log directives
-// live on Debian- and Red Hat-family hosts.
+// apacheConfGlobs and nginxConfGlobs cover Debian- and Red Hat-family hosts.
 var apacheConfGlobs = []string{
 	"/etc/apache2/apache2.conf", "/etc/apache2/sites-enabled/*", "/etc/apache2/conf-enabled/*",
 	"/etc/httpd/conf/httpd.conf", "/etc/httpd/conf.d/*.conf",
@@ -259,10 +251,9 @@ func (c *Checker) readGlobs(globs []string) (string, bool) {
 	return b.String(), found
 }
 
-// checkWebLogs reports an access log that does not record how big each
-// request was. An exploit that smuggles a payload in a request body looks
-// in a standard "combined" log like any other POST to the same URL; the
-// request's size is often the only thing in the log that tells them apart.
+// checkWebLogs reports an access log that does not record request sizes. In a
+// "combined" log, an exploit in a request body looks like any other POST to the
+// same URL.
 func (c *Checker) checkWebLogs() ([]model.Finding, bool) {
 	var findings []model.Finding
 	if conf, ok := c.readGlobs(apacheConfGlobs); ok {
@@ -317,8 +308,8 @@ func (c *Checker) checkWebLogs() ([]model.Finding, bool) {
 	return findings, true
 }
 
-// stripNginxComments removes # comments outside single- or double-quoted
-// strings so commented-out log_format or access_log lines are never matched.
+// stripNginxComments removes # comments outside quoted strings, so commented-out
+// directives are not matched.
 func stripNginxComments(src string) string {
 	var b strings.Builder
 	b.Grow(len(src))
@@ -370,9 +361,8 @@ var rsyslogForward = regexp.MustCompile(`(?m)^[^#\n]*(?:\s@@?[\[\w]|omfwd)`)
 
 var journalUploadArgv = []string{"systemctl", "show", "systemd-journal-upload.service", "--property=ActiveState"}
 
-// checkRemoteLog reports that no log leaves the host. Whoever gains root on a
-// server can delete its logs, and the first thing a careful intruder does is
-// exactly that; a copy elsewhere is the only one they cannot reach.
+// checkRemoteLog reports that no log leaves the host. An intruder with root can
+// delete every local log.
 func (c *Checker) checkRemoteLog(ctx context.Context, env platform.Env) ([]model.Finding, bool) {
 	if conf, ok := c.readGlobs([]string{"/etc/rsyslog.conf", "/etc/rsyslog.d/*.conf"}); ok && rsyslogForward.MatchString(conf) {
 		return nil, true
@@ -394,9 +384,8 @@ func (c *Checker) checkRemoteLog(ctx context.Context, env platform.Env) ([]model
 	)}, true
 }
 
-// checkDockerLog reports when Docker's daemon.json disables container logging
-// via "log-driver": "none". Without container logs, `docker logs` and
-// the triage add-on have no record of requests or errors inside containers.
+// checkDockerLog reports a daemon.json with "log-driver": "none", which leaves no
+// record of what happened inside containers.
 func (c *Checker) checkDockerLog() ([]model.Finding, bool) {
 	raw, ok := c.read("/etc/docker/daemon.json")
 	if !ok {

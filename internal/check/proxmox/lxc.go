@@ -12,8 +12,8 @@ import (
 
 const pveLXCDir = "/etc/pve/lxc"
 
-// auditLXC inspects Proxmox LXC guest configuration files under /etc/pve/lxc.
-// A missing directory simply means no LXC containers are defined on this node.
+// auditLXC inspects the LXC guest configs. A missing directory means this node
+// has no LXC containers.
 func (c *Checker) auditLXC() ([]model.Finding, string) {
 	dir := c.path(pveLXCDir)
 	entries, err := os.ReadDir(dir)
@@ -56,7 +56,7 @@ func auditLXCConfig(ctid, path string, data []byte) []model.Finding {
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
-		// Stop at snapshot sections ([snapshot-name]); only current config counts.
+		// A [snapshot-name] section starts here; only the current config counts.
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			break
 		}

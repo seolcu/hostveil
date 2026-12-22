@@ -14,11 +14,10 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// The fixtures below are cut from real hosts, under LC_ALL=C: a Raspberry Pi
-// on Debian trixie, an Ubuntu noble VM with Caddy's own repository, and a
-// stock Ubuntu noble laptop.
+// The fixtures below are cut from real hosts, under LC_ALL=C: a Raspberry Pi on
+// Debian trixie, an Ubuntu noble VM with Caddy's repository, and a stock Ubuntu
+// noble laptop.
 
-// uuDump renders what `apt-config dump` prints for the two keys.
 func uuDump(patterns, allowed []string) string {
 	var b strings.Builder
 	b.WriteString(originsPatternKey + " \"\";\n")
@@ -34,14 +33,14 @@ func uuDump(patterns, allowed []string) string {
 	return b.String()
 }
 
-// Debian's 50unattended-upgrades as trixie ships it.
+// debianDefaults is 50unattended-upgrades as Debian trixie ships it.
 var debianDefaults = []string{
 	"origin=Debian,codename=${distro_codename},label=Debian",
 	"origin=Debian,codename=${distro_codename},label=Debian-Security",
 	"origin=Debian,codename=${distro_codename}-security,label=Debian-Security",
 }
 
-// Ubuntu's, which still uses the legacy form.
+// ubuntuAllowed is Ubuntu's, in the legacy form.
 var ubuntuAllowed = []string{
 	"${distro_id}:${distro_codename}",
 	"${distro_id}:${distro_codename}-security",
@@ -125,7 +124,6 @@ tzdata:
 
 var piNames = []string{"cifs-utils", "libc6", "linux-image-rpi-v8", "raspi-utils-core", "tzdata"}
 
-// originsEnv scripts every command the origin question runs.
 func originsEnv(distroID, upgradable, dump, policy, candidates string, names ...string) platform.Env {
 	r := checktest.New().Outputs(map[string]string{"apt list --upgradable": upgradable})
 	r.Script(dump, "apt-config", "dump", originsPatternKey, allowedOriginsKey)
@@ -135,8 +133,7 @@ func originsEnv(distroID, upgradable, dump, policy, candidates string, names ...
 }
 
 // ubuntuOrigins is a stock Ubuntu host whose upgrades all come from the
-// distribution, for tests about something else that still reach the origin
-// question.
+// distribution.
 func ubuntuOrigins(upgradable string, names ...string) platform.Env {
 	return originsEnv("ubuntu", upgradable, uuDump(nil, ubuntuAllowed), "Package files:\n", "", names...)
 }
@@ -150,8 +147,6 @@ func codenameChecker(t *testing.T, codename string) *Checker {
 	return c
 }
 
-// The host this finding was written for: unattended-upgrades on, Debian's
-// default patterns, and the Pi archive carrying the kernel and libc.
 func TestAPiArchiveLeftOutOfUnattendedUpgradesIsReported(t *testing.T) {
 	env := originsEnv("debian", piUpgradable, uuDump(debianDefaults, nil), piPolicy, piCandidates, piNames...)
 	fs, err := codenameChecker(t, "trixie").Check(context.Background(), env)
@@ -166,8 +161,8 @@ func TestAPiArchiveLeftOutOfUnattendedUpgradesIsReported(t *testing.T) {
 	if !strings.Contains(repos, "Raspberry Pi Foundation (3: libc6 linux-image-rpi-v8 raspi-utils-core)") {
 		t.Errorf("repositories = %q", repos)
 	}
-	// tzdata waits in Debian's own stable-updates, which the distribution
-	// leaves out; cifs-utils is in -security, which is allowed.
+	// tzdata waits in Debian's own stable-updates, and cifs-utils is in the allowed
+	// -security suite.
 	if strings.Contains(repos, "Debian") {
 		t.Errorf("the distribution's own pockets were reported: %q", repos)
 	}
@@ -177,8 +172,7 @@ func TestAPiArchiveLeftOutOfUnattendedUpgradesIsReported(t *testing.T) {
 	if !strings.Contains(f.Description, "kernel or a core library") {
 		t.Error("a kernel and libc waiting should be called out")
 	}
-	// The count the rest of the domain gives is one (the -security row)
-	// which is why this finding exists.
+	// Only the -security row is counted here.
 	if p := find(t, fs, "updates.pending-security"); p.Evidence["pending"] != "1" {
 		t.Errorf("pending = %q, want 1", p.Evidence["pending"])
 	}
@@ -200,8 +194,7 @@ func TestAllowingTheArchiveClearsIt(t *testing.T) {
 }
 
 // Caddy's repository is named "cloudsmith/caddy/stable" and labelled
-// "source=none". The '/' must not stop a glob, and a label with '=' in it
-// cannot go into a pattern unattended-upgrades would parse.
+// "source=none": a glob must match the '/', and the label cannot go in a pattern.
 const caddyPolicy = `Package files:
  100 /var/lib/dpkg/status
      release a=now
@@ -256,8 +249,7 @@ func TestAGlobCrossesSlashesTheWayFnmatchDoes(t *testing.T) {
 	}
 }
 
-// A stock Ubuntu host with only -updates waiting: Ubuntu leaves that pocket
-// out of the default, so this is not news and must stay quiet.
+// Ubuntu leaves -updates out of its default.
 func TestTheDistributionsOwnUpdatesPocketIsNotReported(t *testing.T) {
 	policy := `Package files:
  500 http://kr.archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages
@@ -283,8 +275,6 @@ func TestTheDistributionsOwnUpdatesPocketIsNotReported(t *testing.T) {
 	}
 }
 
-// The legacy "origin:archive" form allows exactly o=…,a=…, after the same
-// substitution.
 func TestLegacyAllowedOriginsAreHonoured(t *testing.T) {
 	p := uuPatterns(uuDump(nil, []string{"${distro_id}:${distro_codename}-security"}), "Ubuntu", "noble")
 	if len(p) != 1 {
@@ -298,16 +288,13 @@ func TestLegacyAllowedOriginsAreHonoured(t *testing.T) {
 	}
 }
 
-// A key unattended-upgrades does not know fails its pattern; it does not
-// silently allow everything.
 func TestAnUnknownKeyAllowsNothing(t *testing.T) {
 	if patternMatches([][2]string{{"o", "Tailscale"}, {"bogus", "x"}}, aptRelease{Origin: "Tailscale"}) {
 		t.Error("a pattern with an unknown key matched")
 	}
 }
 
-// Not being able to ask apt is a gap in the domain, never "nothing excluded",
-// and the rest of the domain's answers survive it.
+// The gap must not hide the domain's other findings.
 func TestAnUnansweredOriginQuestionDegradesTheDomain(t *testing.T) {
 	env := originsEnv("debian", piUpgradable, uuDump(debianDefaults, nil), piPolicy, piCandidates, piNames...)
 	env.Runner.(*checktest.Runner).Fail(errors.New("E: Could not open lock file"), "apt-cache", "policy")
@@ -319,8 +306,8 @@ func TestAnUnansweredOriginQuestionDegradesTheDomain(t *testing.T) {
 	find(t, fs, "updates.pending-security")
 }
 
-// Without a codename every ${distro_codename} pattern would be compared as
-// written and fail, reporting the distribution itself as excluded.
+// Without a codename every ${distro_codename} pattern would fail to match and the
+// distribution itself would be reported as excluded.
 func TestAMissingCodenameIsAGapNotAFinding(t *testing.T) {
 	env := originsEnv("debian", piUpgradable, uuDump(debianDefaults, nil), piPolicy, piCandidates, piNames...)
 	c := aptChecker(t, true, false)
@@ -337,8 +324,6 @@ func TestAMissingCodenameIsAGapNotAFinding(t *testing.T) {
 	}
 }
 
-// With unattended-upgrades off, updates.disabled is the whole story and the
-// question is not asked at all.
 func TestTheQuestionIsNotAskedWhenUnattendedUpgradesIsOff(t *testing.T) {
 	c := aptChecker(t, false, false)
 	fs, err := c.Check(context.Background(), aptEnv(piUpgradable))

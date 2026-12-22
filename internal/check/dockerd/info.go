@@ -10,12 +10,7 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// info is the effective daemon state, as the daemon itself reports it.
-//
-// This is the only trustworthy source for the three default-hardening rules.
-// daemon.json says what the operator wrote down, which after an edit without
-// a restart is a statement about the future; `docker info` says what the
-// process running right now is doing, which is what an attacker meets.
+// info is the effective daemon state, as `docker info` reports it.
 type info struct {
 	noNewPrivileges bool
 	usernsRemap     bool
@@ -23,13 +18,11 @@ type info struct {
 	liveRestore     bool
 	swarmActive     bool
 
-	// opts is the raw SecurityOptions list, kept for evidence so an operator
-	// can see the same string the daemon reports.
+	// opts is the raw SecurityOptions list, kept for evidence.
 	opts []string
 }
 
-// securityOptions renders the daemon's security options for evidence, sorted
-// so a repeat scan produces no spurious delta.
+// securityOptions renders the daemon's security options for evidence, sorted.
 func (i info) securityOptions() string {
 	if len(i.opts) == 0 {
 		return "none reported"
@@ -39,10 +32,7 @@ func (i info) securityOptions() string {
 	return strings.Join(out, model.EvidenceSeparator)
 }
 
-// infoJSON is the narrow view of `docker info` this domain needs. The full
-// document is several kilobytes (the runtime table alone carries every OCI
-// feature the installed runc supports) and decoding it into a map would
-// mean carrying all of that through a scan for five fields.
+// infoJSON is the part of `docker info` this domain needs.
 type infoJSON struct {
 	SecurityOptions    []string `json:"SecurityOptions"`
 	LiveRestoreEnabled bool     `json:"LiveRestoreEnabled"`
@@ -51,11 +41,8 @@ type infoJSON struct {
 	} `json:"Swarm"`
 }
 
-// readInfo asks the daemon what it is doing.
-//
-// The format is `{{json .}}`. The shorter `--format json` only exists in Docker CLI 23 and later. A checker that fails on an older
-// CLI reports a degraded domain on a host that is merely not new, and the
-// difference costs nothing to avoid.
+// readInfo runs `docker info`. The shorter `--format json` needs Docker CLI 23 or
+// later.
 func readInfo(ctx context.Context, r platform.CommandRunner) (info, bool, string) {
 	out, err := r.Run(ctx, "docker", "info", "--format", "{{json .}}")
 	if err != nil {
@@ -71,9 +58,7 @@ func readInfo(ctx context.Context, r platform.CommandRunner) (info, bool, string
 		liveRestore: d.LiveRestoreEnabled,
 		swarmActive: d.Swarm.LocalNodeState == "active",
 	}
-	// SecurityOptions is a list of "name=value" entries where the presence of
-	// the name is the signal: the daemon lists a feature only when it is in
-	// force, so absence means off.
+	// The daemon lists an option only when it is in force.
 	for _, o := range d.SecurityOptions {
 		switch name, _, _ := strings.Cut(o, ","); name {
 		case "name=no-new-privileges":

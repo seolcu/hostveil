@@ -9,15 +9,11 @@ import (
 	"time"
 )
 
-// The paths this checker reads live inside other people's home directories,
-// and it reads them as root. Everything here is one account arranging its own
-// home so that a routine audit does something on its behalf.
+// These paths are inside other people's home directories and are read as root, so
+// an account can arrange its own home to attack the scan.
 
-// The worst of the three: a symlink where the config file should be, pointing
-// at a file the attacker does not own. Following it would let any user collect
-// an agent.config-perms finding *about /etc/passwd* (carrying an Auto chmod
-// fix) and have `fix --all` tighten the password database to 0600, which
-// breaks logins, sudo, and every getpwnam on the host.
+// Following the link would produce an Auto chmod finding about /etc/passwd, and
+// `fix --all` would break logins for the whole host.
 func TestSymlinkedConfigProducesNoModeFinding(t *testing.T) {
 	h := newHost(t, "mallory")
 	victim := filepath.Join(t.TempDir(), "passwd")
@@ -33,7 +29,7 @@ func TestSymlinkedConfigProducesNoModeFinding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fs, _ := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, _ := h.checker().Check(context.Background(), envListening(""))
 	for _, f := range fs {
 		if f.ID == "agent.config-perms" || f.ID == "agent.secret-exposed" {
 			t.Fatalf("a symlinked config produced %s with evidence %v; "+
@@ -45,9 +41,6 @@ func TestSymlinkedConfigProducesNoModeFinding(t *testing.T) {
 	}
 }
 
-// Same trick against the credentials path, which is the Secret rule and the
-// higher-severity finding. Reading through the link would also mean parsing
-// the victim's contents looking for API keys.
 func TestSymlinkedSecretFileProducesNoFinding(t *testing.T) {
 	h := newHost(t, "mallory")
 	victim := filepath.Join(t.TempDir(), "shadow")
@@ -63,7 +56,7 @@ func TestSymlinkedSecretFileProducesNoFinding(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	fs, _ := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, _ := h.checker().Check(context.Background(), envListening(""))
 	for _, f := range fs {
 		if f.ID == "agent.secret-exposed" {
 			t.Fatalf("a symlinked secret file produced %s: %v", f.ID, f.Evidence)
@@ -71,9 +64,7 @@ func TestSymlinkedSecretFileProducesNoFinding(t *testing.T) {
 	}
 }
 
-// A FIFO in place of a config file used to park the scan inside open(2)
-// forever: it blocks until a writer appears, and the attacker simply never
-// writes. There is no timeout on a file read, so the whole scan hangs.
+// Opening a FIFO blocks until a writer appears, and a file read has no timeout.
 func TestFIFOConfigDoesNotHangTheScan(t *testing.T) {
 	h := newHost(t, "mallory")
 	p := filepath.Join(h.homes["mallory"], ".openclaw", "openclaw.json")
@@ -86,7 +77,7 @@ func TestFIFOConfigDoesNotHangTheScan(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		_, _ = h.checker().Check(context.Background(), envNoFirewall(""))
+		_, _ = h.checker().Check(context.Background(), envListening(""))
 		close(done)
 	}()
 	select {
@@ -96,8 +87,6 @@ func TestFIFOConfigDoesNotHangTheScan(t *testing.T) {
 	}
 }
 
-// A symlink to /dev/zero reads forever and allocates while it does. The size
-// cap turns it into an ordinary unreadable-config degradation.
 func TestUnboundedDeviceConfigIsBounded(t *testing.T) {
 	if _, err := os.Stat("/dev/zero"); err != nil {
 		t.Skip("no /dev/zero")
@@ -113,7 +102,7 @@ func TestUnboundedDeviceConfigIsBounded(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		_, _ = h.checker().Check(context.Background(), envNoFirewall(""))
+		_, _ = h.checker().Check(context.Background(), envListening(""))
 		close(done)
 	}()
 	select {
@@ -123,13 +112,11 @@ func TestUnboundedDeviceConfigIsBounded(t *testing.T) {
 	}
 }
 
-// The defence must not cost the ordinary case. A real config, read normally,
-// still yields its findings.
 func TestARealConfigIsStillRead(t *testing.T) {
 	h := newHost(t, "alice")
 	h.write("alice", ".openclaw/openclaw.json", cleanOpenClaw, 0o644)
 
-	fs, err := h.checker().Check(context.Background(), envNoFirewall(""))
+	fs, err := h.checker().Check(context.Background(), envListening(""))
 	if err != nil {
 		t.Fatalf("check: %v", err)
 	}

@@ -9,8 +9,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// findingsFor parses a compose fragment and audits its single service,
-// returning the finding IDs produced.
+// findingsFor parses a compose fragment and audits its single service, returning
+// the findings by ID.
 func findingsFor(t *testing.T, yaml string) map[string]model.Finding {
 	t.Helper()
 	proj, err := compose.Parse("test.yml", []byte(yaml))
@@ -114,7 +114,6 @@ func TestHardenedServiceIsClean(t *testing.T) {
       test: ["CMD", "true"]
     ports:
       - "127.0.0.1:8080:80"`)
-	// Only allow the low-severity "no healthcheck"? It has one. Should be clean.
 	if len(got) != 0 {
 		t.Errorf("hardened service produced findings: %v", keys(got))
 	}
@@ -189,11 +188,6 @@ func TestInlineSecretDetected(t *testing.T) {
 	}
 }
 
-// The same file written the other way. compose accepts a list of KEY=value
-// as well as a map, and the fixtures here only ever used the map, so the
-// list branch of the parser was executed by no test in the repository, and a
-// break in it would not fail: the service would come back with no environment
-// and a compose file full of passwords would audit clean.
 func TestInlineSecretDetectedInTheListForm(t *testing.T) {
 	got := findingsFor(t, `services:
   db:
@@ -206,9 +200,7 @@ func TestInlineSecretDetectedInTheListForm(t *testing.T) {
 	}
 }
 
-// And the pass-through form, which names a variable and takes its value from
-// the host's environment. There is no secret in the file, and reading the
-// name as the value would report one on a file that hardcodes nothing.
+// The entry only names a variable of the host's environment.
 func TestPassThroughVariableIsNotAHardcodedSecret(t *testing.T) {
 	got := findingsFor(t, `services:
   db:
@@ -255,7 +247,6 @@ func keys(m map[string]model.Finding) []string {
 	return out
 }
 
-// TestLongFormPortParsing covers the long-syntax port mapping.
 func TestLongFormPortParsing(t *testing.T) {
 	got := findingsFor(t, `services:
   cache:
@@ -272,14 +263,9 @@ func TestLongFormPortParsing(t *testing.T) {
 	}
 }
 
-// TestEmittedFindingsCarryWhatTheirFixNeeds catches a whole class of silent
-// failure. classify swallows a fix-builder error and demotes the finding to
-// Manual, so a checker that forgets a piece of evidence its builder reads
-// produces a finding that looks correct, scores correctly, and simply never
-// offers the fix that is registered for it. ds019 shipped that way: it
-// recorded the image but not the host port that buildBindLoopback requires.
+// Engine.classify demotes a finding whose fix fails to build to Manual without
+// reporting why, so a missing evidence key would hide a registered fix.
 func TestEmittedFindingsCarryWhatTheirFixNeeds(t *testing.T) {
-	// One service per rule that has a registered fix.
 	yaml := `services:
   panel:
     image: portainer/portainer-ce
@@ -303,7 +289,7 @@ func TestEmittedFindingsCarryWhatTheirFixNeeds(t *testing.T) {
 	var checked int
 	for _, name := range proj.ServiceNames() {
 		for _, f := range auditService(proj.Services[name]) {
-			// Mirror what Checker.Check attaches before the engine sees it.
+			// What Checker.Check attaches.
 			f.Metadata = mergeMeta(f.Metadata, map[string]string{
 				"file":    "/tmp/docker-compose.yml",
 				"service": name,
@@ -323,8 +309,6 @@ func TestEmittedFindingsCarryWhatTheirFixNeeds(t *testing.T) {
 	}
 }
 
-// A password the file takes from .env is not hardcoded in it, even though
-// the merged config docker compose prints shows the value.
 func TestInlineSecretReadsTheEnvironmentAsWritten(t *testing.T) {
 	s := compose.Service{Name: "db",
 		Environment:    compose.Environment{"POSTGRES_PASSWORD": "s3cretvalue123456"},
@@ -367,7 +351,6 @@ func TestSecurityOptNormalizationRootImageHealthcheckAndRuntimeRules(t *testing.
 		t.Error("apparmor=unconfined must be flagged")
 	}
 
-	// Standalone container gets seccomp, apparmor, and userns rules.
 	c := compose.Container{
 		Name: "solo",
 		Service: compose.Service{
@@ -388,7 +371,6 @@ func TestSecurityOptNormalizationRootImageHealthcheckAndRuntimeRules(t *testing.
 		}
 	}
 
-	// Healthcheck disable: true and test: ["NONE"] mean no healthcheck.
 	for _, yml := range []string{
 		"services:\n  a:\n    image: alpine\n    healthcheck:\n      disable: true\n",
 		"services:\n  a:\n    image: alpine\n    healthcheck:\n      test: [\"NONE\"]\n",
@@ -402,7 +384,6 @@ func TestSecurityOptNormalizationRootImageHealthcheckAndRuntimeRules(t *testing.
 		}
 	}
 
-	// Deterministic env key ordering in ruleInlineSecret.
 	secretSvc := compose.Service{
 		Name: "app",
 		RawEnvironment: compose.Environment{

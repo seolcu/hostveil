@@ -1,11 +1,6 @@
-// Package accounts implements a native host account-hygiene checker. Its
-// question is who can become root and what stands in their way, and it asks it
-// three times: a second account carrying root's UID, a login account with no
-// password at all, and (through sudo itself)
-// an account that can run anything as root without being asked for one.
-//
-// The first two come out of /etc/passwd and /etc/shadow. The third does not:
-// see sudoListArgv.
+// Package accounts checks who can become root on the host and how local
+// passwords are set up. It reads /etc/passwd and /etc/shadow, and asks sudo for
+// the effective sudo rules (see sudoListArgv).
 package accounts
 
 import (
@@ -29,8 +24,7 @@ type Checker struct {
 	// PasswdPath and ShadowPath are overridable for tests.
 	PasswdPath string
 	ShadowPath string
-	// LoginDefsPath and banner paths are overridable for tests. Empty paths
-	// disable the corresponding baseline check for focused fixtures.
+	// An empty path disables the check that reads it.
 	LoginDefsPath string
 	IssuePath     string
 	IssueNetPath  string
@@ -45,17 +39,11 @@ func New() *Checker {
 // Source identifies the accounts domain.
 func (*Checker) Source() model.Source { return model.SourceAccounts }
 
-// Available requires a Linux host with a readable /etc/passwd. /etc/shadow
-// may still be unreadable without root; Check handles that by running the
-// passwd-only checks and reporting the domain Degraded, so the unchecked half
-// is visible and never scored as clean.
+// Available requires a Linux host with a readable /etc/passwd. An unreadable
+// /etc/shadow is left to Check, which reports the domain Degraded.
 //
-// The OS gate is not belt-and-braces around the file check, because the file
-// is there on macOS. It is a stub (the account database is Open Directory)
-// so the UID-0 scan passes against something that does not describe the host,
-// and the missing /etc/shadow produces the Degraded reason "re-run with sudo",
-// which cannot help: the file is not unreadable, it does not exist. Advice
-// that cannot work is worse than a skip. See platform.AuditableOS.
+// The OS gate is needed because macOS has an /etc/passwd that does not describe
+// its accounts.
 func (c *Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 	if ok, why := platform.AuditableOS(); !ok {
 		return false, why + ", where " + c.PasswdPath + " does not describe the accounts"
@@ -75,14 +63,10 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		return nil, err
 	}
 
-	// Three questions, and each can go unanswered on its own: the UID-0 scan
-	// needs only /etc/passwd, the empty-password scan needs /etc/shadow, and
-	// the sudo scan needs sudo installed and Hostveil running as root. A
-	// ledger, because a non-root scan misses two
-	// of the three and reporting only the first would under-state what went
-	// unexamined: see check.Coverage.
+	// Each question can go unanswered on its own: the UID-0 scan needs
+	// /etc/passwd, the password scan /etc/shadow, and the sudo scan sudo and root.
 	var cov check.Coverage
-	cov.Covered(1) // /etc/passwd was read, or there would be no findings at all
+	cov.Covered(1) // /etc/passwd
 
 	loginShell := map[string]bool{} // username -> has an interactive login shell
 	var logins []string
@@ -94,18 +78,11 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			continue
 		}
 		name, shell := fields[0], fields[6]
-		// Asked through platform because the Docker daemon domain asks the
-		// same question of docker-group members, and the two answers used to
-		// differ: this one matched whole paths against a fixed list, so a
-		// nologin at any other path (Arch's /usr/bin/nologin, NixOS's under
-		// /run/current-system) read as an ordinary login shell.
 		loginShell[name] = !platform.IsNonLoginShell(shell)
 		if loginShell[name] {
 			logins = append(logins, name)
 		}
-		// Compare the UID numerically: the kernel parses "00"/"000" as 0, so
-		// a string compare against "0" would let a leading-zero UID-0
-		// backdoor slip past the very check that exists to catch it.
+		// The kernel parses "00" as 0, so compare the UID numerically.
 		if uid, err := strconv.Atoi(strings.TrimSpace(fields[2])); err == nil {
 			uids[uid] = append(uids[uid], name)
 			if uid == 0 && name != "root" {
@@ -114,14 +91,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		}
 	}
 
-	// Read here, because
-	// the UID-0 question needs it too: an account locked and expired can no
-	// longer authenticate by any route (password or key, since
-	// sshd and PAM both refuse an expired account) so it is a UID-0 entry,
-	// not a second root anyone can use. That is the state the uid0 fix leaves
-	// behind, and a finding that survived it would say the fix did nothing.
-	// Unreadable shadow changes nothing here: every UID-0 account is reported,
-	// as before, and the coverage ledger below records the gap.
+	// A locked and expired account cannot authenticate by password or key, so
+	// it is excluded from the UID-0 finding. The uid0 fix leaves this state.
 	shadow, shadowErr := os.ReadFile(c.ShadowPath) // fixed system path
 	if shadowErr == nil {
 		rogueRoot = slices.DeleteFunc(rogueRoot, disabledAccounts(shadow, time.Now()))
@@ -209,15 +180,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			model.WithHowToFix("Add an organization-approved access warning to "+banner.path+"."), model.WithEvidence("config", banner.path)))
 	}
 
-	// The empty-password check needs /etc/shadow, which is root-only. Losing
-	// it costs half the domain, so the result is Degraded: never clean.
-	//
-	// Returning nil here is the mistake this package exists to catch, made by
-	// the checker itself: "could not read /etc/shadow" and "no account has an
-	// empty password" score identically and mean opposite things. A non-root
-	// scan reported full marks for account hygiene having never looked at a
-	// single password, which is the same lie that once produced a perfect CVE
-	// score on an unscanned host.
+	// Without /etc/shadow the password check did not run, so the domain is
+	// Degraded.
 	if shadowErr != nil {
 		cov.Missed(1, "cannot read "+c.ShadowPath+
 			": did not check for accounts with an empty password; re-run with sudo")
@@ -256,16 +220,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		}
 	}
 
-	// Who can become root, and what stands in their way. An empty password is
-	// the classic version of that question and sudo is the one people
-	// hit: a NOPASSWD rule turns "holds this account's SSH key" into "is root",
-	// with nothing in between.
-	//
-	// A host with no sudo at all is covered. That is the
-	// direction dockerd's config merge got wrong: an absent file is a complete
-	// answer about that file, and no sudo binary means no sudo rule can be
-	// granting anyone anything. Calling it a gap would mark every sudo-less
-	// host Degraded for a question that has an answer.
+	// A host without sudo is covered: no sudo rule can grant anything there.
 	sudoers, err := passwordlessSudoers(ctx, env.Runner, logins)
 	switch {
 	case errors.Is(err, errNoSudo):
@@ -336,11 +291,10 @@ func hasCoreLimit(files ...[]byte) bool {
 	return disabled
 }
 
-// disabledAccounts reports, for a shadow file, whether an account can no
-// longer authenticate at all: its password is locked (a leading '!') and its
-// expiry date (field 8, days since the epoch) has passed. Either alone is not
-// enough: a locked password still admits an SSH key, and an expired account
-// with a password is one `chage` away from working.
+// disabledAccounts reports, for a shadow file, whether an account can no longer
+// authenticate: its password is locked (a leading '!') and its expiry date
+// (field 8, days since the epoch) has passed. A locked password alone still
+// admits an SSH key.
 func disabledAccounts(shadow []byte, now time.Time) func(string) bool {
 	today := now.Unix() / 86400
 	disabled := map[string]bool{}

@@ -1,45 +1,17 @@
-// Package proxy audits the reverse proxy in front of everything else.
+// Package proxy audits the reverse proxy: nginx and Caddy installed as packages,
+// and Traefik and Caddy run as Compose services.
 //
-// It is the component this program's audience is most likely to have and least
-// likely to have configured: somebody running Jellyfin and Nextcloud at home
-// puts nginx, Caddy or Traefik on 443 and points the world at it. Every other
-// domain here looks at something behind that.
-//
-// Two surfaces, because there are two ways people run one and covering only
-// the fashionable one would leave the common one unexamined: the same
-// argument the ports domain makes about a natively installed database that a
-// Compose audit cannot see:
-//
-//   - nginx and Caddy as packages, read from /etc/nginx and /etc/caddy,
-//     following include and import directives.
-//   - Traefik and Caddy as containers, read from the Compose files the
-//     container domain already discovers. Traefik's most dangerous setting is
-//     almost always on the service's command line, because that is how every tutorial writes it; a Caddy container's
-//     Caddyfile is read through its bind mount. What is read from Caddy, and
-//     why, is in caddy.go.
-//
-// # What is not audited
-//
-// **A proxy serving plain HTTP.** The obvious rule (listening on 80 with no
-// TLS anywhere) accuses two configurations that are completely correct: a
-// vhost whose only job is `return 301 https://$host$request_uri`, and a proxy
-// behind something else that already terminates TLS (a tunnel, a load
-// balancer, Cloudflare). Neither is distinguishable from the config, and a
-// rule that flags most people's working setup erodes the whole domain. This is
-// the same test net.ipv4.ip_forward fails in the sysctl package.
-//
-// **Missing security headers.** HSTS, CSP and the rest are worth having and
-// they are not what gets a self-hoster breached; a domain that spends its
-// severity budget on them teaches people to ignore it.
-//
-// **Anything about certificates.** Expiry and issuer are facts about the
-// network, and a scanner reading a config cannot see them.
+// Three things are left out. Plain HTTP on port 80 is correct for a redirect
+// vhost and behind a TLS-terminating tunnel, and the config cannot tell those
+// apart from a mistake. Missing security headers are too minor to report.
+// Certificate expiry and issuer are not in the configuration.
 package proxy
 
 import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,18 +24,14 @@ import (
 
 // Checker reports weaknesses in a host's reverse proxy.
 type Checker struct {
-	// NginxRoot is the nginx configuration directory; overridable for tests.
+	// NginxRoot is the nginx configuration directory; empty means /etc/nginx.
 	NginxRoot string
-	// CaddyRoot is the packaged Caddy's configuration directory. Empty skips
-	// the packaged-Caddy half, which is what keeps a test that sets only
-	// NginxRoot from reading the /etc/caddy of whatever host runs it.
+	// CaddyRoot is the packaged Caddy's configuration directory. Empty skips it, so
+	// a test that sets only NginxRoot does not read the host's /etc/caddy.
 	CaddyRoot string
-	// Discover finds Compose projects. nil means the real one: injected so a
-	// test can exercise the Traefik half without a Docker daemon.
+	// Discover finds Compose projects; nil means compose.Discover.
 	Discover func(ctx context.Context, r platform.CommandRunner) ([]compose.Project, []string, error)
-	// Fail2banConfDir is fail2ban's configuration directory (holding
-	// jail.local and jail.d/); overridable for tests, same pattern as
-	// NginxRoot.
+	// Fail2banConfDir holds jail.local and jail.d/; empty means /etc/fail2ban.
 	Fail2banConfDir string
 }
 
@@ -73,13 +41,8 @@ func New() *Checker { return &Checker{NginxRoot: "/etc/nginx", CaddyRoot: "/etc/
 // Source identifies the reverse-proxy domain.
 func (*Checker) Source() model.Source { return model.SourceProxy }
 
-// Available requires something that could be a reverse proxy.
-//
-// A host with no nginx or Caddy configuration and no reachable Docker daemon has
-// no proxy for this domain to have an opinion about, and the axis is
-// renormalized away. That is the opposite of
-// the firewall domain, where absence *is* the finding: no host is insecure for
-// not running a reverse proxy.
+// Available requires something that could be a reverse proxy. A host without one
+// is not insecure for it, so the domain is skipped.
 func (c *Checker) Available(ctx context.Context, env platform.Env) (bool, string) {
 	if ok, why := platform.AuditableOS(); !ok {
 		return false, why
@@ -105,12 +68,12 @@ func (c *Checker) root() string {
 	return "/etc/nginx"
 }
 
-// Check reads both surfaces and reports what each could not cover.
+// Check audits the packaged and containerised proxies and reports what it could
+// not read.
 func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding, error) {
 	var cov check.Coverage
 	var findings []model.Finding
-	// Directory listing is one finding however many proxies turn it on, so
-	// each surface reports the files and the finding is built once below.
+	// Directory listing is one finding however many proxies turn it on.
 	var nginxListing, caddyListing []string
 
 	if isDir(c.root()) {
@@ -156,10 +119,8 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			}
 		}
 	} else if why != "" {
-		// Only a gap when there is a daemon to fail to reach. "Docker not
-		// installed" on a host running nginx from a package is a complete
-		// answer: the same direction dockerd's config
-		// merge got wrong.
+		// A host without Docker has no containerised proxy, which is a complete
+		// answer.
 		if !strings.Contains(why, "not installed") {
 			cov.Missed(0, why+": a containerised proxy was not audited")
 		}
@@ -180,10 +141,8 @@ func (c *Checker) discover(ctx context.Context, r platform.CommandRunner) ([]com
 	return compose.Discover(ctx, r)
 }
 
-// auditCompose looks for a containerised proxy serving its own control plane
-// without authentication, and for a containerised Caddy listing directories.
-// It returns the findings, the Caddyfiles that turn listing on, and what it
-// could not read.
+// auditCompose audits the containerised proxies. It returns the findings, the
+// Caddyfiles that turn listing on, and what it could not read.
 func auditCompose(projects []compose.Project) (out []model.Finding, listing, gaps []string) {
 	for _, p := range projects {
 		for _, name := range p.ServiceNames() {
@@ -206,22 +165,16 @@ func auditCompose(projects []compose.Project) (out []model.Finding, listing, gap
 	return out, listing, gaps
 }
 
-// isTraefik decides from the image reference. The name is not enough (a
-// service may be called anything) and the image is what determines
-// which program reads the flags below.
+// isTraefik decides from the image, because a service may have any name.
 func isTraefik(s compose.Service) bool {
 	return imageBase(s.Image) == "traefik"
 }
 
 // traefikInsecureAPI reports whether this service turns on the unauthenticated
 // API, and where it says so.
-//
-// Three spellings, because Traefik accepts all three and the tutorials are
-// split between them. The command line first: `--api.insecure=true` is what
-// nearly every copied compose file carries.
 func traefikInsecureAPI(s compose.Service) (string, bool) {
 	for _, entry := range s.Command {
-		for _, tok := range splitCommandTokens(entry) {
+		for _, tok := range strings.Fields(entry) {
 			a := strings.ToLower(strings.Trim(strings.TrimSpace(tok), `"'`))
 			if a == "--api.insecure" {
 				return "command: " + strings.TrimSpace(tok), true
@@ -237,17 +190,6 @@ func traefikInsecureAPI(s compose.Service) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func splitCommandTokens(entry string) []string {
-	trimmed := strings.TrimSpace(entry)
-	if trimmed == "" {
-		return nil
-	}
-	if !strings.ContainsAny(trimmed, " \t\n\r") {
-		return []string{trimmed}
-	}
-	return strings.Fields(trimmed)
 }
 
 func isTrue(v string) bool {
@@ -293,13 +235,13 @@ func traefikFinding(p compose.Project, name string, svc compose.Service, where s
 		model.SeverityHigh, model.SourceProxy, kind, opts...)
 }
 
-// auditNginx reads the nginx configuration and returns findings, the files
-// that turn directory listing on, and the files it could not read.
+// auditNginx returns the findings, the files that turn directory listing on, and
+// the files it could not read.
 func auditNginx(root string) ([]model.Finding, []string, []string) {
 	files, unread := nginxFiles(root)
 
-	weak := map[string][]string{}    // file -> the offending protocol names
-	listing := map[string]struct{}{} // files with autoindex on
+	weak := map[string][]string{} // file -> the offending protocol names
+	var listing []string
 
 	for _, f := range files {
 		b, err := platform.ReadFileBounded(f, 4<<20)
@@ -311,8 +253,8 @@ func auditNginx(root string) ([]model.Finding, []string, []string) {
 			if protos := weakProtocols(st); len(protos) > 0 {
 				weak[f] = append(weak[f], protos...)
 			}
-			if autoindexOn(st) {
-				listing[f] = struct{}{}
+			if autoindexOn(st) && !slices.Contains(listing, f) {
+				listing = append(listing, f)
 			}
 		}
 	}
@@ -321,33 +263,16 @@ func auditNginx(root string) ([]model.Finding, []string, []string) {
 	if len(weak) > 0 {
 		out = append(out, weakTLSFinding(weak))
 	}
-	names := make([]string, 0, len(listing))
-	for f := range listing {
-		names = append(names, f)
-	}
-	sort.Strings(names)
 	sort.Strings(unread)
-	return out, names, unread
+	return out, listing, unread
 }
 
-// deprecatedTLS is the set nothing should still be offering. TLS 1.0 and 1.1
-// were deprecated by RFC 8996 in 2021 and every current browser refuses them,
-// so a server still offering them is not serving anybody: it is only widening
-// what an attacker can negotiate down to. SSLv2 and SSLv3 are older still.
+// deprecatedTLS lists the versions deprecated by RFC 8996 and older.
 var deprecatedTLS = []string{"sslv2", "sslv3", "tlsv1", "tlsv1.1"}
 
-// statements splits an nginx configuration into directives.
-//
-// Line-oriented reading is the obvious approach and it is wrong in the
-// direction that matters. nginx's grammar is terminated by `;` and blocks are
-// delimited by braces, so `location /files { autoindex on; }` is three
-// statements on one line, and a reader that took a line at a time would miss
-// the setting entirely. A false negative is the failure this whole package is
-// least allowed: it reports a proxy as clean.
-//
-// Comments are stripped first, per line, because `#` runs to the end of a line
-// regardless of the braces around it, and a distribution's nginx.conf is
-// mostly its own examples left in place behind one.
+// statements splits an nginx configuration into directives. They end at `;` or a
+// brace and several can share a line (`location /files { autoindex on; }`), so
+// reading by line would miss settings.
 func statements(body string) [][]string {
 	var sb strings.Builder
 	for _, line := range strings.Split(body, "\n") {
@@ -368,8 +293,7 @@ func statements(body string) [][]string {
 	return out
 }
 
-// weakProtocols returns the deprecated protocols an ssl_protocols directive
-// enables.
+// weakProtocols returns the deprecated protocols an ssl_protocols line enables.
 func weakProtocols(fields []string) []string {
 	if len(fields) < 2 || fields[0] != "ssl_protocols" {
 		return nil
@@ -378,8 +302,7 @@ func weakProtocols(fields []string) []string {
 	for _, f := range fields[1:] {
 		got := strings.ToLower(f)
 		for _, bad := range deprecatedTLS {
-			// Exact match: "tlsv1" must not match "tlsv1.2", which is why
-			// this list is compared for equality.
+			// Compared whole, because "tlsv1" is a prefix of "tlsv1.2".
 			if got == bad {
 				found = append(found, f)
 			}
@@ -388,7 +311,6 @@ func weakProtocols(fields []string) []string {
 	return found
 }
 
-// autoindexOn reports whether a directive turns directory listing on.
 func autoindexOn(fields []string) bool {
 	return len(fields) == 2 && fields[0] == "autoindex" && strings.EqualFold(fields[1], "on")
 }
@@ -455,36 +377,13 @@ func directoryListingFinding(nginx, caddy []string) model.Finding {
 	)
 }
 
-// nginxFiles returns every configuration file reachable from root, following
-// include directives, plus the paths it could not read.
-//
-// Includes are followed, because nginx's own layout puts
-// almost nothing in nginx.conf: Debian ships conf.d/*.conf and sites-enabled/*,
-// and a rule that read only the top-level file would audit an empty shell on
-// the distribution most of this program's users run. That is the same mistake
-// internal/check/ssh was fixed for with sshd_config's Include.
-func nginxFiles(root string) ([]string, []string) {
-	var out, unread []string
-	seen := map[string]bool{}
-
-	var walk func(path string, depth int)
-	walk = func(path string, depth int) {
-		// A bound: nginx itself refuses to nest
-		// includes forever, and a config that reaches this depth is not one
-		// Hostveil should be following anyway.
-		if depth > 10 || seen[path] {
-			return
-		}
-		seen[path] = true
-
-		b, err := platform.ReadFileBounded(path, 4<<20)
-		if err != nil {
-			unread = append(unread, path)
-			return
-		}
-		out = append(out, path)
-
-		for _, fields := range statements(string(b)) {
+// nginxFiles returns every configuration file reachable from root through include
+// directives, plus the paths it could not read. Debian keeps almost everything in
+// included files.
+func nginxFiles(root string) (files, unread []string) {
+	return includedFiles(filepath.Join(root, "nginx.conf"), func(_, body string) []string {
+		var patterns []string
+		for _, fields := range statements(body) {
 			if len(fields) != 2 || fields[0] != "include" {
 				continue
 			}
@@ -492,6 +391,29 @@ func nginxFiles(root string) ([]string, []string) {
 			if !filepath.IsAbs(pattern) {
 				pattern = filepath.Join(root, pattern)
 			}
+			patterns = append(patterns, pattern)
+		}
+		return patterns
+	})
+}
+
+// includedFiles returns every file reachable from entry, plus the paths it could
+// not read. includes returns the glob patterns one file's body includes.
+func includedFiles(entry string, includes func(file, body string) []string) (files, unread []string) {
+	seen := map[string]bool{}
+	var walk func(p string, depth int)
+	walk = func(p string, depth int) {
+		if depth > 10 || seen[p] {
+			return
+		}
+		seen[p] = true
+		b, err := platform.ReadFileBounded(p, 4<<20)
+		if err != nil {
+			unread = append(unread, p)
+			return
+		}
+		files = append(files, p)
+		for _, pattern := range includes(p, string(b)) {
 			matches, gerr := filepath.Glob(pattern)
 			if gerr != nil {
 				continue
@@ -516,21 +438,15 @@ func nginxFiles(root string) ([]string, []string) {
 			}
 		}
 	}
-
-	walk(filepath.Join(root, "nginx.conf"), 0)
-	// The top-level file being unreadable is the ordinary non-root case and
-	// says nothing on its own; it is reported through Coverage by the caller.
-	if len(out) == 0 {
-		return nil, unread
-	}
-	sort.Strings(out)
-	return out, unread
+	walk(entry, 0)
+	sort.Strings(files)
+	sort.Strings(unread)
+	return files, unread
 }
 
-// singleFileFix is the remediation for an nginx finding spread over files.
-// A fix edits one file and then reloads, so a directive in one file is
-// Review and the same directive in several is Manual: editing one of them
-// would leave the others in force while the re-check named only those.
+// singleFileFix is the remediation for an nginx directive set in files. A fix
+// edits one file, so a directive in several is Manual: editing one would leave
+// the others in force.
 func singleFileFix(files []string, directive string) (model.RemediationKind, string) {
 	if len(files) == 1 {
 		return model.RemediationReview, ""

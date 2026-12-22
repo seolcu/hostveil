@@ -18,32 +18,16 @@ import (
 // defaultDaemonConfig is where the Docker daemon reads its options.
 const defaultDaemonConfig = "/etc/docker/daemon.json"
 
-// checkDockerBypass reports container ports that are reachable from the
-// network even though ufw is active.
+// checkDockerBypass reports container ports that are reachable from the network
+// while a host firewall is active.
 //
-// Docker publishes a port by writing DNAT into nat/PREROUTING and an accept
-// rule into the filter table's DOCKER chain. Both are traversed before ufw's
-// rules in the INPUT chain, so `ufw deny 6379` has no effect on a container
-// started with `-p 6379:6379`. The port is open to the internet while every
-// tool the operator would think to check reports the firewall as active.
+// Docker publishes a port through nat/PREROUTING and the filter table's DOCKER
+// chain, both traversed before the INPUT rules of ufw and firewalld, so `ufw deny
+// 6379` does not close a container's `-p 6379:6379`.
 //
-// This is the single most common real exposure on a self-hosted Docker host,
-// and until this check existed Hostveil actively rewarded it: an active ufw
-// scored the firewall axis full marks, and the ports checker suppresses its
-// generic exposure finding because a firewall is up. A host with
-// Postgres open to the world scored better than one with no firewall and
-// nothing running.
-//
-// It reports nothing unless every condition holds, because a top-severity finding
-// that fires on a correctly configured host is worse than none:
-//
-//   - ufw is the active firewall. firewalld and plain nftables interact with
-//     Docker differently and the ufw-docker remediation does not apply.
-//   - at least one container publishes a port to a non-loopback address.
-//   - the DOCKER-USER chain is empty, i.e. the operator has not already
-//     installed the ufw-docker rules that close this.
-//   - Docker is managing iptables at all. With "iptables": false in
-//     daemon.json it adds no rules and ufw governs normally.
+// It reports nothing when no port is published to a non-loopback address, when
+// DOCKER-USER already carries filter rules, or when "iptables": false in
+// daemon.json keeps Docker from writing rules.
 func checkDockerBypass(ctx context.Context, r platform.CommandRunner, daemonConfig, fwName string) ([]model.Finding, error) {
 	if ok, _ := platform.DockerReachable(ctx, r); !ok {
 		return nil, nil
@@ -57,9 +41,8 @@ func checkDockerBypass(ctx context.Context, r platform.CommandRunner, daemonConf
 		return nil, err
 	}
 
-	// Whether the operator already closed this is the one thing we cannot
-	// guess. Claiming the bypass without reading DOCKER-USER would accuse
-	// every host that has already installed DOCKER-USER rules.
+	// Without DOCKER-USER it is unknown whether the operator closed this, and
+	// claiming the bypass could accuse a correctly configured host.
 	mitigated, err := dockerUserChainFiltered(ctx, r)
 	if err != nil {
 		return nil, &check.PartialError{
@@ -86,9 +69,8 @@ func checkDockerBypass(ctx context.Context, r platform.CommandRunner, daemonConf
 	}, nil
 }
 
-// dockerIptablesDisabled reports whether daemon.json turns off Docker's
-// iptables management. An unreadable or absent file means the default, which
-// is that Docker does manage iptables.
+// dockerIptablesDisabled reports whether daemon.json turns off Docker's iptables
+// management. An unreadable or absent file means the default, which is on.
 func dockerIptablesDisabled(path string) bool {
 	data, err := os.ReadFile(path) //nolint:gosec // operator-controlled daemon config, read-only
 	if err != nil {
@@ -110,9 +92,7 @@ type publishedPort struct {
 	endPort   int
 }
 
-// publishedPorts lists container ports mapped to a non-loopback host address,
-// including specific non-loopback IPs and port ranges. A `docker ps` failure
-// returns a PartialError so an unreadable container list never reads as clean.
+// publishedPorts lists container ports mapped to a non-loopback host address.
 func publishedPorts(ctx context.Context, r platform.CommandRunner) ([]publishedPort, error) {
 	out, err := r.Run(ctx, "docker", "ps", "--format", "{{.Names}}\t{{.Ports}}")
 	if err != nil {
@@ -153,8 +133,7 @@ func publishedPorts(ctx context.Context, r platform.CommandRunner) ([]publishedP
 					continue
 				}
 			}
-			// A container publishing on both IPv4 and IPv6 lists the same
-			// host port twice; it is one exposure.
+			// A container on both IPv4 and IPv6 lists the same port twice.
 			p := publishedPort{container: name, port: lo, endPort: hi}
 			if !seen[p] {
 				seen[p] = true
@@ -174,9 +153,8 @@ func isLoopbackAddr(addr string) bool {
 }
 
 // dockerUserChainFiltered reports whether DOCKER-USER carries any rule beyond
-// the default, which is the chain declaration plus an unconditional RETURN.
-// That chain is the documented place to enforce host policy on container
-// traffic, so anything in it means the operator has addressed this.
+// Docker's default. It is the documented chain for host policy on container
+// traffic.
 func dockerUserChainFiltered(ctx context.Context, r platform.CommandRunner) (bool, error) {
 	if !platform.Has(r, "iptables") {
 		return false, fmt.Errorf("iptables not installed")
@@ -190,7 +168,7 @@ func dockerUserChainFiltered(ctx context.Context, r platform.CommandRunner) (boo
 		case line == "", strings.HasPrefix(line, "-N "):
 			continue // chain declaration
 		case line == "-A DOCKER-USER -j RETURN":
-			continue // Docker's own default; filters nothing
+			continue // Docker's default, which filters nothing
 		default:
 			return true, nil
 		}
@@ -198,8 +176,8 @@ func dockerUserChainFiltered(ctx context.Context, r platform.CommandRunner) (boo
 	return false, nil
 }
 
-// describePorts renders the exposure list deterministically, so the finding
-// and its evidence do not churn between scans and produce a spurious delta.
+// describePorts renders the ports in a stable order, so the finding does not
+// change between scans.
 func describePorts(ports []publishedPort) string {
 	sort.Slice(ports, func(i, j int) bool {
 		if ports[i].port != ports[j].port {

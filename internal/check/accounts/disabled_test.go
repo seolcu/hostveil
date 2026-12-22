@@ -6,10 +6,8 @@ import (
 	"time"
 )
 
-// A UID-0 account that is locked and expired can no longer authenticate by
-// any route, which is the state the uid0 fix leaves behind. Each half alone
-// is not that state: a locked password still admits an SSH key, and an
-// expired account with a live password is one chage away from working.
+// Each half alone still leaves a way in: a locked password admits an SSH key,
+// and an expired account keeps its password.
 func TestADisabledUID0AccountIsNoLongerReported(t *testing.T) {
 	pw := writeFile(t, "passwd", cleanPasswd+"backdoor:x:0:0::/root:/bin/bash\n")
 	for _, tc := range []struct {
@@ -32,8 +30,6 @@ func TestADisabledUID0AccountIsNoLongerReported(t *testing.T) {
 	}
 }
 
-// Without /etc/shadow nothing can be known about lock state, so every UID-0
-// account is reported, exactly as before shadow was consulted.
 func TestUID0IsStillReportedWhenShadowIsUnreadable(t *testing.T) {
 	pw := writeFile(t, "passwd", cleanPasswd+"backdoor:x:0:0::/root:/bin/bash\n")
 	fs, _ := (&Checker{PasswdPath: pw, ShadowPath: "/nonexistent/shadow"}).Check(context.Background(), noSudo())

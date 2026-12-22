@@ -12,15 +12,11 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// showArgv is the command the checker runs, spelled once. A fixture that
-// scripted a stale copy would not fail: it would fall through to the fake's
-// error, which reads as systemd refusing to answer.
 var showArgv = []string{"systemctl", "show", "*.service", "--property=" + strings.Join(showProperties, ",")}
 
-// unitRecord renders one record the way `systemctl show` really prints it:
-// Key=Value one per line, in an order of systemd's choosing.
+// unitRecord renders one record in the format of `systemctl show`.
 func unitRecord(props map[string]string) string {
-	// Not the request order; the parser must key by name.
+	// This differs from the request order; the parser must key by name.
 	order := []string{"FragmentPath", "DropInPaths", "User", "PrivateTmp", "ProtectHome", "Id", "ProtectSystem", "LoadState", "NoNewPrivileges"}
 	var b strings.Builder
 	for _, k := range order {
@@ -31,8 +27,7 @@ func unitRecord(props map[string]string) string {
 	return b.String()
 }
 
-// operatorUnit is a hand-installed service with every protection off, which
-// is what a unit written from a project's README looks like.
+// operatorUnit is a hand-installed service with every protection off.
 func operatorUnit(id string, over map[string]string) string {
 	props := map[string]string{
 		"Id":              id,
@@ -89,14 +84,6 @@ func find(fs []model.Finding, id, service string) (model.Finding, bool) {
 func TestUnhardenedOperatorUnitIsFlagged(t *testing.T) {
 	fs := scan(t, operatorUnit("gitea.service", nil))
 
-	// Three of the four are Manual and one is not, and the split is
-	// intended. protect-system, protect-home and
-	// private-tmp each break something the unit does not show (a service
-	// that hands another files through /tmp, one whose data lives in a home
-	// directory, one that writes under /usr) so Hostveil cannot tell a safe
-	// unit from an unsafe one. NoNewPrivileges has no such blind spot, and
-	// the drop-in that turns it on is a file this checker already computes
-	// the path and contents of, so internal/fix writes it.
 	for want, kind := range map[string]model.RemediationKind{
 		"systemd.no-new-privileges": model.RemediationReview,
 		"systemd.protect-system":    model.RemediationReview,
@@ -107,8 +94,6 @@ func TestUnhardenedOperatorUnitIsFlagged(t *testing.T) {
 		if !ok {
 			t.Fatalf("expected %s, got %v", want, ids(fs))
 		}
-		// The unit is what the operator has to open, so it has to be in the
-		// evidence and in the instruction.
 		if f.Evidence["unit"] != "/etc/systemd/system/gitea.service" {
 			t.Errorf("%s: evidence names %q", want, f.Evidence["unit"])
 		}
@@ -118,13 +103,9 @@ func TestUnhardenedOperatorUnitIsFlagged(t *testing.T) {
 		if !strings.Contains(f.HowToFix, "systemctl restart gitea.service") {
 			t.Errorf("%s: how-to-fix must say the change needs a restart:\n%s", want, f.HowToFix)
 		}
-		// The decision is recorded in fix.Default's register either way;
-		// see TestEveryFindingIsEitherFixableOrDeclinedOnPurpose.
 		if f.Remediation != kind {
 			t.Errorf("%s: remediation = %v, want %v", want, f.Remediation, kind)
 		}
-		// The fix layer cannot import this package, so the path it writes
-		// travels with the finding.
 		if got := f.Metadata["dropin"]; got != "/etc/systemd/system/gitea.service.d/50-hostveil.conf" {
 			t.Errorf("%s: metadata[dropin] = %q", want, got)
 		}
@@ -144,9 +125,6 @@ func TestHardenedUnitIsClean(t *testing.T) {
 	}
 }
 
-// The line this domain draws. A distribution hardens its own units on its
-// own schedule, and reporting on them would bury the operator's services
-// under dozens of findings about software they did not choose to run.
 func TestDistributionUnitsAreNotAudited(t *testing.T) {
 	show := unitRecord(map[string]string{
 		"Id": "sshd.service", "LoadState": "loaded",
@@ -170,8 +148,6 @@ func TestUsrLocalUnitsAreAudited(t *testing.T) {
 	}
 }
 
-// A unit systemd could not load has no effective configuration to judge and
-// no fragment to point the operator at.
 func TestUnloadedUnitsAreSkipped(t *testing.T) {
 	show := unitRecord(map[string]string{
 		"Id": "gone.service", "LoadState": "not-found",
@@ -182,14 +158,13 @@ func TestUnloadedUnitsAreSkipped(t *testing.T) {
 	}
 }
 
-// An older systemd that does not implement a property prints nothing for it.
-// Nothing is not evidence that the protection is off, and reporting one from
-// a silence would be inventing a finding out of a blind spot.
+// An older systemd prints nothing for a property it does not implement, which is no
+// evidence that the protection is off.
 func TestUnknownPropertyIsNotAFinding(t *testing.T) {
 	show := unitRecord(map[string]string{
 		"Id": "app.service", "LoadState": "loaded",
 		"FragmentPath": "/etc/systemd/system/app.service",
-		// NoNewPrivileges reported; the other three absent entirely.
+		// The other three are absent.
 		"NoNewPrivileges": "no",
 	})
 	fs := scan(t, show)
@@ -198,10 +173,8 @@ func TestUnknownPropertyIsNotAFinding(t *testing.T) {
 	}
 }
 
-// Which severity applies depends on the account, and the two rules point in
-// opposite directions: a root service can already do anything, so
-// the setuid path NoNewPrivileges closes buys little there, while the
-// filesystem protections are worth most exactly there.
+// NoNewPrivileges matters more for a non-root service, and the filesystem
+// protections matter more for a root one.
 func TestSeverityFollowsTheAccount(t *testing.T) {
 	asRoot := scan(t, operatorUnit("root.service", nil))
 	asUser := scan(t, operatorUnit("user.service", map[string]string{"User": "gitea"}))
@@ -228,8 +201,6 @@ func TestSeverityFollowsTheAccount(t *testing.T) {
 	}
 }
 
-// Several units in one batched call, separated by blank lines, is the whole
-// reason the checker makes one call.
 func TestSeveralUnitsInOneCall(t *testing.T) {
 	show := operatorUnit("a.service", map[string]string{"NoNewPrivileges": "yes", "ProtectSystem": "full", "ProtectHome": "yes", "PrivateTmp": "yes"}) +
 		"\n" + operatorUnit("b.service", map[string]string{"ProtectSystem": "full", "ProtectHome": "yes", "PrivateTmp": "yes"}) +
@@ -244,7 +215,6 @@ func TestSeveralUnitsInOneCall(t *testing.T) {
 	}
 }
 
-// A value may contain "=", and only the first one separates.
 func TestParseKeepsEqualsInsideAValue(t *testing.T) {
 	us := parseUnits("Id=x.service\nUser=a=b\n")
 	if len(us) != 1 || us[0].User != "a=b" {
@@ -252,17 +222,11 @@ func TestParseKeepsEqualsInsideAValue(t *testing.T) {
 	}
 }
 
-// # Availability
-//
-// Every one of these is the same invariant: the domain must never let "I
-// couldn't look" pass for "nothing there". A skip is scored N/A; a silent
-// success on a host that answered nothing would be a perfect axis.
+// A host systemd cannot answer for must be skipped, never scored as clean.
 func TestAvailability(t *testing.T) {
 	ctx := context.Background()
 	c := New()
 
-	// The binary exists on hosts that boot something else, where it exits
-	// non-zero with "System has not been booted with systemd".
 	up := checktest.New().Script("Version=257\n", "systemctl", "show", "--property=Version")
 	if ok, reason := c.Available(ctx, platform.Env{ServiceManager: platform.SMSystemd, Runner: up}); !ok {
 		t.Errorf("a systemd host should be available: %q", reason)
@@ -283,7 +247,6 @@ func TestAvailability(t *testing.T) {
 	}
 }
 
-// A failure to enumerate is an error: the axis is then excluded.
 func TestEnumerationFailureIsAnError(t *testing.T) {
 	_, err := New().Check(context.Background(), platform.Env{
 		ServiceManager: platform.SMSystemd, Runner: checktest.New(),
@@ -293,14 +256,8 @@ func TestEnumerationFailureIsAnError(t *testing.T) {
 	}
 }
 
-// The enumerated protections are not booleans, and this is what the check
-// against `!on(v)` would have got wrong: ProtectSystem prints
-// no/yes/full/strict and ProtectHome prints no/yes/read-only/tmpfs, so
-// "strict" and "read-only" are protection *on* and must not be flagged.
-//
-// The value set comes from a real host: 77 units answered no/yes/full/strict
-// for ProtectSystem and nothing else, which is also why neither rule has a
-// second arm for "off", a spelling systemd never emits.
+// ProtectSystem prints no/yes/full/strict and ProtectHome no/yes/read-only/tmpfs, so
+// "strict" and "read-only" are protection on.
 func TestEnumeratedProtectionsAreNotBooleans(t *testing.T) {
 	for _, tc := range []struct {
 		protectSystem, protectHome string
@@ -314,7 +271,6 @@ func TestEnumeratedProtectionsAreNotBooleans(t *testing.T) {
 		{"no", "no", 2},
 	} {
 		show := operatorUnit("app.service", map[string]string{
-			// Isolate the two rules under test.
 			"NoNewPrivileges": "yes", "PrivateTmp": "yes",
 			"ProtectSystem": tc.protectSystem, "ProtectHome": tc.protectHome,
 		})
@@ -325,13 +281,8 @@ func TestEnumeratedProtectionsAreNotBooleans(t *testing.T) {
 	}
 }
 
-// realShowOutput is `systemctl show '*.service' --property=...` copied
-// verbatim off a running Fedora 44 host, including its own property order,
-// which is not the order the checker asks for. That is the whole reason
-// parseUnits keys records by name: a parser reading positionally would put
-// PrivateTmp's value into NoNewPrivileges' field and be wrong about every
-// unit on every host, while still passing any fixture written in request
-// order.
+// realShowOutput is `systemctl show '*.service' --property=...` copied from a
+// Fedora 44 host. Its property order differs from the requested one.
 const realShowOutput = `Id=chronyd.service
 LoadState=loaded
 FragmentPath=/usr/lib/systemd/system/chronyd.service
@@ -360,16 +311,13 @@ func TestParsesRealSystemctlOutput(t *testing.T) {
 		us[0].ProtectSystem != "strict" || us[0].PrivateTmp != "yes" {
 		t.Errorf("first record read wrong: %+v", us[0])
 	}
-	// The one with no User= is the common case, and root() has to say so.
 	if !us[1].root() || us[1].User != "" {
 		t.Errorf("an unset User= is root: %+v", us[1])
 	}
 	if us[0].root() {
 		t.Errorf("a unit with User=chrony is not root: %+v", us[0])
 	}
-	// Both are packaged units, so a stock host reports nothing; the correct
-	// answer for a machine whose operator installed no services of their own,
-	// not a checker that failed to look.
+	// Both are packaged units, which are not audited.
 	c := New()
 	for _, u := range us {
 		if c.operatorInstalled(u) {
@@ -378,13 +326,8 @@ func TestParsesRealSystemctlOutput(t *testing.T) {
 	}
 }
 
-// A unit whose loaded drop-ins outrank anything Hostveil would write.
-//
-// The finding is still real (systemd reports the protection off) and what
-// changes is the remediation: there is no file to create, so the metadata the
-// fix reads is empty and the instruction names the drop-in that decides
-// instead. Writing a losing file would report success, take a checkpoint, and
-// be overridden at the next daemon-reload with nothing anywhere to explain it.
+// The finding stays, but there is no file to create: the metadata the fix reads is
+// empty and the instruction names the drop-in that decides.
 func TestAUnitWhoseDropInsOutrankUsOffersNoFileToWrite(t *testing.T) {
 	fs := scan(t, operatorUnit("gitea.service", map[string]string{
 		"DropInPaths": "/etc/systemd/system/gitea.service.d/zz-operator.conf",
@@ -402,8 +345,6 @@ func TestAUnitWhoseDropInsOutrankUsOffersNoFileToWrite(t *testing.T) {
 	}
 }
 
-// And the ordinary host, where nothing outranks it: 50- stays the name, which
-// is what the docs and the finding's own instructions say.
 func TestAVendorDropInThatSortsBeforeUsChangesNothing(t *testing.T) {
 	fs := scan(t, operatorUnit("gitea.service", map[string]string{
 		"DropInPaths": "/usr/lib/systemd/system/service.d/10-timeout-abort.conf",
@@ -417,8 +358,6 @@ func TestAVendorDropInThatSortsBeforeUsChangesNothing(t *testing.T) {
 	}
 }
 
-// A unit file nothing has loaded is still an operator unit: it is asked for
-// by name, and audited like the loaded ones.
 func TestAUnitSystemdHasNotLoadedIsAudited(t *testing.T) {
 	dir := t.TempDir()
 	for _, name := range []string{"backup.service", "loaded.service", "tpl@.service", "notes.txt"} {

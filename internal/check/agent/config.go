@@ -15,12 +15,8 @@ import (
 	"github.com/seolcu/hostveil/internal/secretkey"
 )
 
-// decodeConfig parses a runtime config into a generic tree.
-//
-// The JSON5 half lives in internal/json5 because the fix that edits these
-// files needs the same parser. Two copies of a tolerant parser is two
-// answers to "is this key set", and the checker and the fix disagreeing
-// about that is how a fix reports success on a file it never understood.
+// decodeConfig parses a runtime config into a generic tree. The JSON5 parser is
+// shared with the fix that edits these files, so both read a key the same way.
 func decodeConfig(b []byte, format ConfigFormat) (map[string]any, error) {
 	if format == FormatYAML {
 		var m map[string]any
@@ -32,12 +28,8 @@ func decodeConfig(b []byte, format ConfigFormat) (map[string]any, error) {
 	return json5.Decode(b)
 }
 
-// yamlSecretKeys is loadEnvFile's secret test for a secrets file written as
-// YAML: Goose's keyring fallback, `OPENAI_API_KEY: sk-…` one per line. The
-// env parser cuts on '=', so it would read that file as holding nothing, and
-// a world-readable file of API keys would pass as an empty one. Top-level
-// scalar values only: that is the file's whole shape, and a nested value is
-// not a credential this test knows how to recognise.
+// yamlSecretKeys is loadEnvFile's secret test for a YAML secrets file, Goose's
+// `OPENAI_API_KEY: sk-...` keyring fallback. Only top-level strings are looked at.
 func yamlSecretKeys(path string) ([]string, error) {
 	b, err := platform.ReadFileNoFollow(path, maxAgentFileBytes)
 	if err != nil {
@@ -58,33 +50,16 @@ func yamlSecretKeys(path string) ([]string, error) {
 	return keys, nil
 }
 
-// remediation decides how much human judgment a danger finding needs, and
-// records the values that would settle it.
+// remediation derives the remediation kind and the values to write from the
+// rules that tripped. A rule with no safe value is Manual, one with two safe
+// values is Review, and otherwise the finding is Auto.
 //
-// The checker answers "how much judgment", never "does a fix exist", that is
-// the registry's half, and Engine.classify resolves the two by caution. What
-// this decides is read straight off the rules that tripped:
+// The values travel as evidence because internal/fix does not import this
+// package. Each is a JSON literal, so false and "deny" stay distinguishable.
 //
-//   - a key with no safe value in the table keeps the finding Manual. Nothing
-//     here knows what turns OpenClaw's sandbox on, and writing a guessed enum
-//     into somebody's config is worse than leaving the finding to them;
-//   - a key with two safe values makes it Review, because deny and ask are a
-//     choice about how the operator wants to work;
-//   - otherwise Auto: one mechanical value, in a file edit, that cannot cut
-//     anyone off from the host.
-//
-// The values travel as evidence,
-// because internal/fix cannot import this package and a second copy of this
-// table is a second answer to what "safe" means. Each is a JSON literal, so
-// `false` and `"deny"` stay distinguishable through the string.
-//
-// A runtime whose config is not JSON5 gets no values at all. Hermes has no
-// danger rules today; if it gains some, its bind and auth can come from the
-// config, an env file, a systemd unit or a docker flag, and editing the file
-// could silently change nothing. Goose has one, and the same objection holds:
-// GOOSE_MODE in the environment overrides config.yaml, and the dangerous case
-// is usually a key that is not there, which a replace-only editor cannot
-// write. That decline is recorded in fix.Default.
+// A runtime whose config is not JSON5 gets no values: an environment variable,
+// systemd unit or docker flag can override its file, and the key is often absent,
+// which a replace-only editor cannot write. See fix.Default.
 func remediation(rt Runtime, rules []DangerRule) (model.RemediationKind, string, string) {
 	if rt.Format != FormatJSON5 {
 		return model.RemediationManual, "", ""
@@ -122,9 +97,7 @@ func remediation(rt Runtime, rules []DangerRule) (model.RemediationKind, string,
 func assignment(key string, v any) string {
 	b, err := json.Marshal(v)
 	if err != nil {
-		// Every value in the table is a string or a bool, so this is
-		// unreachable; rendering it visibly is better than a pair the fix
-		// would silently misread.
+		// Unreachable: every value in the table is a string or a bool.
 		return key + "=?"
 	}
 	return key + "=" + string(b)
@@ -151,8 +124,7 @@ func lookup(m map[string]any, dotted string) (any, bool) {
 	return cur, true
 }
 
-// scalar renders a config value as the string the DangerRule table compares
-// against, so one table covers string enums and booleans alike.
+// scalar renders a config value as the string DangerRule.Bad is compared with.
 func scalar(v any) string {
 	switch t := v.(type) {
 	case nil:
@@ -179,30 +151,22 @@ func lookupString(m map[string]any, dotted string) string {
 	return scalar(v)
 }
 
-// envFile is what a runtime's KEY=value file tells us. Values holds only the
-// keys the caller declared safe to read; Present records every key by name.
-//
-// The split is what matters. A credential must be able to influence a
-// finding: "your API key file is world-readable" needs to know a key is in
-// there, without the value ever reaching a Finding, because evidence is
-// rendered by every UI and persisted to disk. Presence is enough to make the
-// claim; the value would only ever be a liability.
+// envFile is what a runtime's KEY=value file contains. Values holds only the
+// keys the caller declared safe to read, because a credential must never reach a
+// Finding.
 type envFile struct {
-	Values  map[string]string
-	Present map[string]bool
+	Values map[string]string
 	// SecretKeys are the credential-named keys carrying a literal value,
 	// sorted. Names only, never values.
 	SecretKeys []string
 }
 
-// maxAgentFileBytes bounds every read under a user's home. The largest real
-// config is a few hundred kilobytes of commented JSON5; a megabyte of headroom
-// keeps any legitimate file readable while a symlink at /dev/zero stays a
-// bounded error instead of an allocation that never ends.
+// maxAgentFileBytes bounds every read under a user's home. Real configs are a few
+// hundred kilobytes at most.
 const maxAgentFileBytes = 1 << 20
 
-// loadEnvFile parses a KEY=value file. safeKeys names the variables whose
-// values the caller needs; every other variable is reported by presence only.
+// loadEnvFile parses a KEY=value file. safeKeys names the variables whose values
+// the caller needs.
 func loadEnvFile(path string, safeKeys []string) (envFile, error) {
 	b, err := platform.ReadFileNoFollow(path, maxAgentFileBytes)
 	if err != nil {
@@ -213,7 +177,7 @@ func loadEnvFile(path string, safeKeys []string) (envFile, error) {
 		safe[k] = true
 	}
 
-	ef := envFile{Values: map[string]string{}, Present: map[string]bool{}}
+	ef := envFile{Values: map[string]string{}}
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -230,7 +194,6 @@ func loadEnvFile(path string, safeKeys []string) (envFile, error) {
 		}
 		v = strings.Trim(strings.TrimSpace(v), `"'`)
 
-		ef.Present[k] = true
 		if safe[k] {
 			ef.Values[k] = v
 		}

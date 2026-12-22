@@ -1,25 +1,9 @@
-// Package proxmox audits a Proxmox VE host.
+// Package proxmox audits a Proxmox VE host: who can reach the management
+// interface, whether root@pam has a second factor, whether the enabled package
+// repository delivers updates, and how isolated its LXC guests are.
 //
-// A hypervisor is the machine every guest on it trusts, and the homelab one is
-// usually reachable from the whole LAN on port 8006 with a root password and
-// nothing else. This domain reads the three things a single-host audit can see
-// and nothing inside a guest could: who can reach the management interface,
-// whether root@pam logs into it with a second factor, and whether the host is
-// receiving the updates its repository configuration claims.
-//
-// # What is not here
-//
-// **The datacenter firewall.** It is off by default and that matters, but a
-// host with no filtering is already the firewall domain's finding. What that
-// domain lacked was the other half (a PVE firewall that *is* on filters
-// through its own chains under an INPUT policy of ACCEPT, which read as no
-// firewall at all) and the fix for that lives there, in the probe, rather
-// than as a second finding here about the same missing filter.
-//
-// **SSH root login.** PVE clusters use root SSH between nodes, so the ssh
-// domain's rule is already the right one and its fix is already Review.
-//
-// **Guests.** A VM's config says what it is allowed to do, and auditing that is a different tool.
+// Missing packet filtering is the firewall domain's finding, and SSH root login
+// is the ssh domain's.
 package proxmox
 
 import (
@@ -38,8 +22,8 @@ import (
 
 // Checker reports weaknesses in a Proxmox VE host's own configuration.
 type Checker struct {
-	// Root prefixes every path read; "" and "/" both mean the real host.
-	// Overridable so a test can lay a fake /etc out in a temp dir.
+	// Root prefixes every path read, so a test can use a fake /etc. "" and "/" both
+	// mean the real host.
 	Root string
 }
 
@@ -57,11 +41,7 @@ func (c *Checker) path(p string) string {
 }
 
 // Available requires /etc/pve, the cluster filesystem every PVE node mounts.
-//
-// A host without it is not a hypervisor this domain has an opinion about, and
-// the axis is renormalized away. It is not
-// gated on platform.AuditableOS: nothing on macOS mounts /etc/pve, so the
-// ordinary answer is already the right one there.
+// Nothing on macOS mounts it, so platform.AuditableOS is not consulted.
 func (c *Checker) Available(context.Context, platform.Env) (bool, string) {
 	if fi, err := os.Stat(c.path("/etc/pve")); err == nil && fi.IsDir() {
 		return true, ""
@@ -69,7 +49,7 @@ func (c *Checker) Available(context.Context, platform.Env) (bool, string) {
 	return false, "not a Proxmox VE host; no /etc/pve"
 }
 
-// Check reads the three surfaces and reports what each could not cover.
+// Check audits each surface and reports the ones it could not read.
 func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding, error) {
 	var cov check.Coverage
 	var out []model.Finding
@@ -106,17 +86,12 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	return out, cov.Err()
 }
 
-// --- the management interface ------------------------------------------------
-
 const pveproxyDefaults = "/etc/default/pveproxy"
 
-// auditWebUI decides whether pveproxy answers anyone who can route to it.
-//
-// Upstream's defaults are the finding: listen on the wildcard address, and a
-// POLICY of allow when no ACL matches. Either of two settings narrows it:
-// LISTEN_IP, or an allow-list that something enforces. ALLOW_FROM on
-// its own enforces nothing, because what it does is win over a DENY_FROM, and
-// with the default policy an address that matches neither is let in anyway.
+// auditWebUI decides whether pveproxy answers anyone who can route to it. By
+// default it listens on the wildcard address and allows an address no ACL
+// matches. ALLOW_FROM alone restricts nothing: it only overrides DENY_FROM, and
+// under the default POLICY an address matching neither is let in.
 func (c *Checker) auditWebUI() ([]model.Finding, string) {
 	path := c.path(pveproxyDefaults)
 	vars := map[string]string{}
@@ -125,7 +100,7 @@ func (c *Checker) auditWebUI() ([]model.Finding, string) {
 	case err == nil:
 		vars = shellVars(string(b))
 	case os.IsNotExist(err):
-		// Absent is the package default, which is a complete answer.
+		// Absent is the package default.
 	default:
 		return nil, "could not read " + pveproxyDefaults + "; the web interface's access list was not audited"
 	}
@@ -166,8 +141,7 @@ func (c *Checker) auditWebUI() ([]model.Finding, string) {
 		model.SeverityMedium, model.SourceProxmox, model.RemediationManual, opts...)}, ""
 }
 
-// isWildcardIP reports whether an explicit LISTEN_IP still binds every
-// address on the host.
+// isWildcardIP reports whether an explicit LISTEN_IP still binds every address.
 func isWildcardIP(ip string) bool {
 	switch ip {
 	case "0.0.0.0", "::", "::0", "*":
@@ -177,8 +151,7 @@ func isWildcardIP(ip string) bool {
 	}
 }
 
-// coversEverything reports whether a pveproxy address list names all
-// addresses: `all`, or the zero-length prefixes it is an alias for.
+// coversEverything reports whether a pveproxy address list names all addresses.
 func coversEverything(list string) bool {
 	for _, f := range strings.FieldsFunc(list, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
 		switch strings.ToLower(f) {
@@ -189,10 +162,8 @@ func coversEverything(list string) bool {
 	return false
 }
 
-// shellVars reads KEY=value assignments from a file sourced by a shell script,
-// which is what /etc/default/pveproxy is. Comments and blank lines are skipped
-// and one layer of quoting is removed; anything more elaborate than an
-// assignment is not the shape of this file.
+// shellVars reads KEY=value assignments from a file a shell script sources,
+// removing one layer of quoting.
 func shellVars(body string) map[string]string {
 	out := map[string]string{}
 	for _, line := range strings.Split(body, "\n") {
@@ -216,22 +187,17 @@ func shellVars(body string) map[string]string {
 	return out
 }
 
-// --- root's second factor -----------------------------------------------------
-
 const tfaConfig = "/etc/pve/priv/tfa.cfg"
 
-// tfaEntry is the part of one registered factor this audit reads. TfaInfo in
-// proxmox-tfa omits `enable` when it is true, so absent means on.
+// tfaEntry is one registered factor. proxmox-tfa omits `enable` when it is true.
 type tfaEntry struct {
 	Enable *bool `json:"enable"`
 }
 
 func (e tfaEntry) on() bool { return e.Enable == nil || *e.Enable }
 
-// tfaUser holds the factor lists proxmox-tfa's TfaUserData serializes. The
-// recovery codes are left out: they are a way back in when the
-// factor is lost, and a root with only those still logs in with
-// a password alone.
+// tfaUser holds the factor lists of proxmox-tfa's TfaUserData. Recovery codes are
+// left out: root with only those still logs in with a password alone.
 type tfaUser struct {
 	TOTP     []tfaEntry `json:"totp"`
 	U2F      []tfaEntry `json:"u2f"`
@@ -251,11 +217,8 @@ func (u tfaUser) factors() int {
 	return n
 }
 
-// auditRootTFA reports root@pam logging in with a password alone.
-//
-// The file lives under /etc/pve/priv, which only root can read, so a non-root
-// scan records a gap here: "could not look" and "no
-// second factor" would otherwise score the same.
+// auditRootTFA reports root@pam logging in with a password alone. Only root can
+// read /etc/pve/priv, so an unreadable file is a coverage gap.
 func (c *Checker) auditRootTFA() ([]model.Finding, string) {
 	b, err := platform.ReadFileBounded(c.path(tfaConfig), 4<<20)
 	var users map[string]tfaUser
@@ -269,7 +232,7 @@ func (c *Checker) auditRootTFA() ([]model.Finding, string) {
 		}
 		users = cfg.Users
 	case os.IsNotExist(err):
-		// Written on the first enrolment, so no file means no account has one.
+		// Written on the first enrolment, so no file means no account has a factor.
 	default:
 		return nil, "could not read " + tfaConfig + "; root's second factor was not audited; re-run with sudo"
 	}
@@ -291,19 +254,12 @@ func (c *Checker) auditRootTFA() ([]model.Finding, string) {
 	)}, ""
 }
 
-// --- updates arriving ------------------------------------------------
-
 const enterpriseHost = "enterprise.proxmox.com"
 
-// auditRepos reports an enterprise repository enabled on a host with no active
-// subscription.
-//
-// That is the out-of-box state of every PVE install, and it fails silently in
-// the worst direction: `apt update` gets a 401 from the enterprise mirror,
-// prints an error most people learn to ignore, and the host stops receiving
-// Proxmox's own security updates while Debian's keep arriving and make it look
-// patched. The updates domain cannot see this: it counts pending updates from
-// the lists apt did manage to fetch.
+// auditRepos reports an enterprise repository enabled without an active
+// subscription, the state a PVE install starts in. The mirror answers 401 and
+// Proxmox's own security updates stop, while Debian's keep arriving. The updates
+// domain cannot see this, because it counts from the lists apt did fetch.
 func (c *Checker) auditRepos(ctx context.Context, r platform.CommandRunner) ([]model.Finding, string) {
 	enabled, unread := c.enterpriseSources()
 	if len(unread) > 0 {
@@ -332,9 +288,7 @@ func (c *Checker) auditRepos(ctx context.Context, r platform.CommandRunner) ([]m
 	if status == "active" {
 		return nil, ""
 	}
-	// One file is one edit: the enterprise source rewritten to the
-	// no-subscription one, which is signed by the same key. Two (PVE's and
-	// Ceph's) are two edits, and a fix makes one.
+	// The fix rewrites one file. PVE's and Ceph's sources are two.
 	kind, why := model.RemediationReview, ""
 	if len(enabled) != 1 {
 		kind, why = model.RemediationManual, "The enterprise repository is enabled in "+strconv.Itoa(len(enabled))+
@@ -356,9 +310,8 @@ func (c *Checker) auditRepos(ctx context.Context, r platform.CommandRunner) ([]m
 	)}, ""
 }
 
-// enterpriseSources returns the apt source files that enable a Proxmox
-// enterprise repository: PVE's own or Ceph's, in either the one-line format
-// PVE 8 ships or the deb822 format PVE 9 does.
+// enterpriseSources returns the apt source files that enable PVE's or Ceph's
+// enterprise repository, in the one-line format (PVE 8) or deb822 (PVE 9).
 func (c *Checker) enterpriseSources() (enabled, unread []string) {
 	files := []string{c.path("/etc/apt/sources.list")}
 	for _, pat := range []string{"*.list", "*.sources"} {
@@ -397,8 +350,8 @@ func oneLineEnables(body string) bool {
 	return false
 }
 
-// deb822Enables reads the stanza format: stanzas separated by blank or
-// whitespace-only lines, each one off only when it says `Enabled: no`.
+// deb822Enables reads stanzas separated by blank or whitespace-only lines. Each
+// one is on unless it says `Enabled: no`.
 func deb822Enables(body string) bool {
 	for _, stanza := range splitDeb822Stanzas(body) {
 		uris, off := false, false
@@ -407,8 +360,8 @@ func deb822Enables(body string) bool {
 			if strings.HasPrefix(strings.TrimSpace(line), "#") {
 				continue
 			}
-			// A field may continue on indented lines, and a URI on one of
-			// them has a colon of its own, so it must not be read as a key.
+			// A field may continue on indented lines, and a URI there has a colon of its
+			// own, so it must not be read as a key.
 			if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") {
 				if field == "uris" && strings.Contains(line, enterpriseHost) {
 					uris = true

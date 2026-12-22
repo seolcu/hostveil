@@ -14,11 +14,9 @@ func TestAuditLXCPrivilegedAndWeakIsolation(t *testing.T) {
 	if err := os.MkdirAll(lxcDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// 100.conf: privileged with nesting and unconfined AppArmor.
 	if err := os.WriteFile(filepath.Join(lxcDir, "100.conf"), []byte("hostname: media\nfeatures: nesting=1\nlxc.apparmor.profile: unconfined\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// 101.conf: unprivileged and clean.
 	if err := os.WriteFile(filepath.Join(lxcDir, "101.conf"), []byte("hostname: dns\nunprivileged: 1\nfeatures: nesting=1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}

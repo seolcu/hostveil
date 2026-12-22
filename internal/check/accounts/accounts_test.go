@@ -14,21 +14,11 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// noSudo is a host with no sudo installed, which is the arrangement every test
-// below that is not about sudo wants: the question has an answer, so the domain
-// stays fully covered and these tests keep asserting what they were written to
-// assert.
+// noSudo is a host with no sudo installed, so the sudo question is covered.
 func noSudo() platform.Env { return checktest.New().Without("sudo").Env() }
 
-// withSudo scripts `sudo -l -U <user>` for each named user through the very
-// argv the checker builds, so a change to the flags breaks the fixture instead
-// of falling through to the fake's unscripted-command error, which every
-// checker reads as a tool that would not answer, the same value a broken host
-// produces. A fixture that spelled the argv out again would go on passing while
-// covering the opposite case.
-//
-// The root entry is the control run passwordlessSudoers makes before trusting
-// any failure; a host that omits it is one where Hostveil is not root.
+// withSudo scripts `sudo -l -U <user>` for each named user. A host that omits
+// root is one where Hostveil is not root.
 func withSudo(replies map[string]string) platform.Env {
 	r := checktest.New()
 	for user, out := range replies {
@@ -38,8 +28,7 @@ func withSudo(replies map[string]string) platform.Env {
 	return r.Env()
 }
 
-// rootMayRunAnything is what `sudo -l -U root` prints on any ordinary host, and
-// is what tells passwordlessSudoers that -U worked at all.
+// rootMayRunAnything is what `sudo -l -U root` prints on an ordinary host.
 const rootMayRunAnything = "User root may run the following commands on host:\n    (ALL : ALL) ALL\n"
 
 func writeFile(t *testing.T, name, content string) string {
@@ -102,8 +91,7 @@ func TestRogueUID0(t *testing.T) {
 }
 
 func TestRogueUID0LeadingZero(t *testing.T) {
-	// The kernel parses "00" as UID 0, so a leading-zero backdoor must still
-	// be caught: a naive string compare against "0" would miss it.
+	// The kernel parses "00" as UID 0.
 	pw := writeFile(t, "passwd", cleanPasswd+"backdoor:x:00:0::/root:/bin/bash\n")
 	sh := writeFile(t, "shadow", "root:$6$abc:19000:0:99999:7:::\n")
 	c := &Checker{PasswdPath: pw, ShadowPath: sh}
@@ -118,7 +106,6 @@ func TestRogueUID0LeadingZero(t *testing.T) {
 
 func TestEmptyPasswordLoginAccount(t *testing.T) {
 	pw := writeFile(t, "passwd", cleanPasswd)
-	// alice has an empty password field and a login shell -> flagged.
 	sh := writeFile(t, "shadow", "root:$6$abc:19000:0:99999:7:::\nalice::19000:0:99999:7:::\n")
 	c := &Checker{PasswdPath: pw, ShadowPath: sh}
 	fs, err := c.Check(context.Background(), noSudo())
@@ -131,7 +118,6 @@ func TestEmptyPasswordLoginAccount(t *testing.T) {
 }
 
 func TestEmptyPasswordOnNonLoginAccountIgnored(t *testing.T) {
-	// daemon has an empty password but a nologin shell -> not a login risk.
 	pw := writeFile(t, "passwd", cleanPasswd)
 	sh := writeFile(t, "shadow", "root:$6$abc:19000:0:99999:7:::\ndaemon::19000:0:99999:7:::\n")
 	c := &Checker{PasswdPath: pw, ShadowPath: sh}
@@ -144,11 +130,7 @@ func TestEmptyPasswordOnNonLoginAccountIgnored(t *testing.T) {
 	}
 }
 
-// An unreadable /etc/shadow costs the empty-password half of this domain.
-// The findings from the readable half are still real and must survive, but
-// the result must say so: reporting clean would score identically to "every
-// account has a password" while meaning "the scan did not look", and the axis would
-// hand a non-root scan full marks for account hygiene it never checked.
+// An unread /etc/shadow must not score the same as one with no empty passwords.
 func TestShadowUnreadableIsPartialNotClean(t *testing.T) {
 	pw := writeFile(t, "passwd", cleanPasswd+"backdoor:x:0:0::/root:/bin/bash\n")
 	c := &Checker{PasswdPath: pw, ShadowPath: filepath.Join(t.TempDir(), "missing-shadow")}
@@ -173,15 +155,6 @@ func TestUnavailableWithoutPasswd(t *testing.T) {
 	}
 }
 
-// A service account with an empty password field but no way to log in is
-// not "a login account with an empty password", and reporting it as one is
-// a false Critical that also drags the account-hygiene axis down.
-//
-// This used to depend on where the distribution keeps nologin. The shell
-// was matched against a fixed list of six full paths, so Debian and Fedora
-// were recognised and Arch (/usr/bin/nologin) and NixOS (under
-// /run/current-system/sw/bin) were not, on those hosts every such account
-// was read as an ordinary login.
 func TestEmptyPasswordIgnoresNonLoginShellsAtAnyPath(t *testing.T) {
 	for _, shell := range []string{
 		"/usr/sbin/nologin",                  // Debian, Ubuntu
@@ -208,8 +181,6 @@ func TestEmptyPasswordIgnoresNonLoginShellsAtAnyPath(t *testing.T) {
 	}
 }
 
-// The other direction, which matters just as much: widening what counts as
-// a non-login shell must not stop the finding firing on a real login.
 func TestEmptyPasswordStillFiresOnARealLoginShell(t *testing.T) {
 	for _, shell := range []string{"/bin/bash", "/bin/sh", "/usr/bin/zsh", "/bin/falsehood"} {
 		t.Run(shell, func(t *testing.T) {

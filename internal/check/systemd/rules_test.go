@@ -5,18 +5,8 @@ import (
 	"testing"
 )
 
-// TestTheDropInNameSortsAfterEveryLoadedOne.
-//
-// systemd.unit(5): "Multiple drop-in files with different names are applied in
-// lexicographic order, regardless of which of the directories they reside in."
-// The /etc-over-/usr rule applies only to files with the *same* name, so a
-// vendor's /usr/lib/.../90-vendor.conf beats /etc/.../50-hostveil.conf, and a
-// fix that wrote the second would be overridden at the next daemon-reload
-// having reported success and taken a checkpoint.
-//
-// This is the same hazard persistSysctl resolves for sysctl.d, and until now
-// it was also the stated reason dockerd.socket-world-writable is declined
-// while this domain wrote a drop-in with no resolution at all.
+// Drop-ins apply in file name order whichever directory they are in, so a vendor's
+// 90-vendor.conf under /usr/lib would override 50-hostveil.conf under /etc.
 func TestTheDropInNameSortsAfterEveryLoadedOne(t *testing.T) {
 	const unit = "app.service"
 	dir := "/etc/systemd/system/" + unit + ".d/"
@@ -44,8 +34,6 @@ func TestTheDropInNameSortsAfterEveryLoadedOne(t *testing.T) {
 	}
 }
 
-// And the instruction changes with it: a finding Hostveil cannot fix by
-// writing a file must not tell the reader to write one.
 func TestTheInstructionNamesTheFileThatOutranksIt(t *testing.T) {
 	u := unit{ID: "app.service", DropInPaths: "/etc/systemd/system/app.service.d/zz-final.conf"}
 	got := howToFix(u, rules[0])

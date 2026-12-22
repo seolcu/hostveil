@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 
 	"github.com/seolcu/hostveil/internal/model"
 	"github.com/seolcu/hostveil/internal/platform"
@@ -135,8 +134,8 @@ func (c *Checker) auditCredentialPerms() []model.Finding {
 
 	var out []model.Finding
 	for _, p := range paths {
-		// Lstat refuses symlinks so a user-controlled link cannot trick root
-		// into tightening an unrelated system file.
+		// Lstat and the regular-file test keep a user-controlled link from
+		// making root tighten an unrelated system file.
 		fi, err := os.Lstat(p)
 		if err != nil || !fi.Mode().IsRegular() {
 			continue
@@ -160,9 +159,4 @@ func (c *Checker) auditCredentialPerms() []model.Finding {
 		))
 	}
 	return out
-}
-
-// IsUnderHome reports whether path is beneath /home/.
-func IsUnderHome(path string) bool {
-	return strings.HasPrefix(filepath.Clean(path), "/home/")
 }

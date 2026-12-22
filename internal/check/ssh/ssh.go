@@ -1,7 +1,5 @@
-// Package ssh implements a native SSH-hardening checker. It parses
-// sshd_config directly (no external tool) and flags the settings most
-// likely to expose a self-hosted server: root password login, empty
-// passwords, password authentication, and weak brute-force limits.
+// Package ssh audits the OpenSSH server configuration by parsing sshd_config
+// and its Include files.
 package ssh
 
 import (
@@ -23,8 +21,7 @@ import (
 type Checker struct {
 	// ConfigPath is the sshd_config to read; overridable for tests.
 	ConfigPath string
-	// ShadowPath is read for root's password field only (see
-	// rootPasswordLocked); overridable for tests. Empty skips it.
+	// ShadowPath is read only for root's password field; empty skips it.
 	ShadowPath string
 }
 
@@ -36,10 +33,8 @@ func New() *Checker {
 // Source identifies the SSH domain.
 func (*Checker) Source() model.Source { return model.SourceSSH }
 
-// Available requires sshd_config to exist and be readable. A missing file
-// means no SSH server to audit; a permission error means the tool was run
-// without the privileges needed to read it: both are clean skips with an
-// actionable reason, never a scan error.
+// Available requires a readable sshd_config. A missing file means no SSH server
+// to audit.
 func (c *Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 	f, err := os.Open(c.ConfigPath) // fixed system path
 	if err != nil {
@@ -56,10 +51,9 @@ func (c *Checker) Available(_ context.Context, _ platform.Env) (bool, string) {
 	return true, ""
 }
 
-// Check parses sshd_config and applies the hardening rules. Include files
-// that exist but cannot be read make the audit partial: the
-// findings we did derive are real, but a directive in the unread file could
-// override any of them, so the domain is reported Degraded.
+// Check parses sshd_config and applies the hardening rules. An unread include or
+// a Match block could override any finding, so either one makes the domain
+// Degraded.
 func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, error) {
 	cfg, gaps, err := parseConfigFile(c.ConfigPath)
 	if err != nil {
@@ -74,11 +68,6 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 		}
 	}
 
-	// A ledger, because this domain now has
-	// two ways to fall short and a config can hit both at once: an include
-	// that could not be read, and a Match block the parse stopped at. Deciding
-	// at the point a gap is found is how a checker keeps one and discards the
-	// other, which is the mistake check.Coverage exists to make unavailable.
 	var cov check.Coverage
 	cov.Covered(cfg.filesRead)
 	if len(gaps.unread) > 0 {
@@ -86,9 +75,7 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 			strings.Join(gaps.unread, ", ")+"; settings there may override what was scanned")
 	}
 	if gaps.matchIn != "" {
-		// Zero units: a Match block has no denominator. The directives inside
-		// it are the ones that were not counted, so there is no
-		// number to add without inventing one.
+		// Zero units: the directives inside the block were not counted.
 		cov.Missed(0, "stopped at a Match block in "+gaps.matchIn+
 			": directives inside conditional blocks were not evaluated, and one there may "+
 			"re-enable what was scanned as disabled")
@@ -96,9 +83,9 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 	return findings, cov.Err()
 }
 
-// rootPasswordLocked reports whether root's password field in shadow is
-// locked ("!" or "*" first), which is how Debian, Ubuntu and every cloud image
-// ship it. An unreadable file or a missing root entry answers false.
+// rootPasswordLocked reports whether root's shadow password field is locked
+// (starts with "!" or "*"), as Debian, Ubuntu and cloud images ship it. An
+// unreadable file or a missing root entry answers false.
 func rootPasswordLocked(shadowPath string) bool {
 	if shadowPath == "" {
 		return false
@@ -117,14 +104,9 @@ func rootPasswordLocked(shadowPath string) bool {
 	return false
 }
 
-// markRootLocked makes ssh.rootlogin Auto when root has no usable password.
-//
-// The fix (PermitRootLogin prohibit-password) refuses password logins as root
-// and keeps key logins. Review was there because that can lock out somebody
-// who logs in as root with a password. With root's password locked, nobody
-// can: sshd already rejects every password for root, so the change cannot
-// cut off any access that works today. That meets fix.Default's standard for
-// Auto, and the evidence says which case this is.
+// markRootLocked makes ssh.rootlogin Auto when root has no usable password. The
+// fix refuses password logins as root and keeps key logins, so with the password
+// locked it cannot cut off any access that works today.
 func markRootLocked(f *model.Finding) {
 	f.Remediation = model.RemediationAuto
 	if f.Evidence == nil {
@@ -133,16 +115,16 @@ func markRootLocked(f *model.Finding) {
 	f.Evidence["root password"] = "locked"
 }
 
-// coverageGaps is what the parse could not account for: files it could not
-// read, and the file it stopped at.
+// coverageGaps is what the parse did not cover: files it could not read, and the
+// file whose Match block it stopped at.
 type coverageGaps struct {
 	unread  []string
 	matchIn string
 }
 
 // sshdConfig is the effective configuration: the first value seen for each
-// keyword, plus the file that value came from. The origin matters as much
-// as the value: a fix has to edit the file that wins, or it writes a directive that stays overridden.
+// keyword and the file it came from. A fix has to edit that file, or its change
+// stays overridden.
 type sshdConfig struct {
 	values    map[string]string
 	origin    map[string]string
@@ -154,18 +136,11 @@ type sshdConfig struct {
 // maxIncludeDepth mirrors OpenSSH's own nesting limit.
 const maxIncludeDepth = 16
 
-// parseConfigFile parses sshd_config, following Include directives, into
-// effective directive values. sshd uses the first value obtained for each
-// keyword and expands an Include in place, so a file included at the top
-// (which is how Debian and Ubuntu ship it, and how cloud images inject
-// their own defaults) wins over the lines below it. Reading only the
-// top-level file therefore both misses directives and reports ones that
-// are overridden.
-//
-// Match blocks introduce conditional overrides we cannot evaluate
-// statically, so parsing stops at the first Match, in whichever file it
-// appears. The returned slice names include files that matched a glob but
-// could not be read.
+// parseConfigFile parses sshd_config into effective directive values. sshd keeps
+// the first value obtained for each keyword and expands an Include in place, so
+// an include at the top of the file (as on Debian, Ubuntu and cloud images) wins
+// over the lines below it. Parsing stops at the first Match block, whose
+// overrides are conditional.
 func parseConfigFile(path string) (sshdConfig, coverageGaps, error) {
 	p := &includeParser{
 		baseDir: filepath.Dir(path),
@@ -191,43 +166,21 @@ type includeParser struct {
 	cfg     sshdConfig
 	visited map[string]bool
 	unread  []string
-	stopped bool // hit a Match block; everything after it is conditional
-	// matchIn is the file the first Match block was found in, and it is the
-	// whole reason stopped is not enough on its own.
-	//
-	// Stopping there is right: sshd applies a Match block only to connections
-	// it matches, so a directive under one does not describe the host the way
-	// a global directive does. What is wrong is stopping silently. Check
-	// already reports an include it could not READ as partial coverage,
-	// reasoning that "a directive in the unread file could override any of
-	// them", and that is exactly the situation here, from the same parser,
-	// about directives this one chose not to read.
-	//
-	// `Match Address 0.0.0.0/0` followed by `PasswordAuthentication yes` puts
-	// passwords back for every connection on the host, and the domain reported
-	// clean and not degraded. That is "I could not look" passing for "nothing
-	// there", which is the one thing a checker here must never do.
+	stopped bool // hit a Match block
+	// matchIn is the file the first Match block was found in. It is reported as
+	// a coverage gap: `Match Address 0.0.0.0/0` can re-enable passwords for every
+	// connection.
 	matchIn string
 }
 
-// parse reads one config file's directives into the effective config.
-//
-// A scanner error (in practice bufio.ErrTooLong, a line over 64 KiB) stops
-// the read partway with no error returned anywhere, so every directive after
-// that point read as unset and the compiled-in default silently won the
-// audit. PermitRootLogin is the one that matters: unset audits as the
-// default, so a truncated parse could report a hardened host as exposed, or
-// an exposed one as fine, depending on which side of the long line the
-// directive sat. It is recorded as a file we could not fully read, which is
-// what it is, and rides the same PartialError the unreadable-include case
-// already uses.
+// parse reads one config file's directives into the effective config. The
+// scanner stops at a line over 64 KiB, and every directive after it would read as
+// unset, so such a file is recorded as unread.
 func (p *includeParser) parse(data []byte, path string, depth int) {
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	defer func() {
 		if sc.Err() != nil {
-			// The caller counted this file as read before handing it over;
-			// take that back, so Covered/Total describes what was
-			// covered and never credits a file we only half-parsed.
+			// The caller already counted this file as read.
 			p.cfg.filesRead--
 			p.unread = append(p.unread, path)
 		}
@@ -270,9 +223,8 @@ func (p *includeParser) set(key, val, path string) {
 	p.cfg.order[key] = p.cfg.seq
 }
 
-// include expands one Include directive in place. A directive may carry
-// several patterns; each is expanded in turn, and glob matches are read in
-// sorted order, which is the order sshd uses.
+// include expands one Include directive in place. sshd reads glob matches in
+// sorted order.
 func (p *includeParser) include(val string, depth int) {
 	if depth >= maxIncludeDepth {
 		return
@@ -283,7 +235,7 @@ func (p *includeParser) include(val string, depth int) {
 		}
 		matches, err := filepath.Glob(pattern)
 		if err != nil {
-			continue // malformed pattern; sshd would reject the config completely
+			continue // malformed pattern; sshd rejects the whole config
 		}
 		if len(matches) == 0 && strings.ContainsAny(pattern, "*?[") {
 			if _, rerr := os.ReadDir(filepath.Dir(pattern)); rerr != nil && !os.IsNotExist(rerr) {
@@ -398,11 +350,8 @@ func effective(cfg sshdConfig, key, def string) string {
 	return def
 }
 
-// configFor names the file a fix must edit to change key. When the
-// directive is set, that is the file it is set in: editing anywhere else
-// leaves the winning value in place. When it is absent and the finding
-// rests on sshd's compiled-in default, the top-level file is the right
-// place to add it.
+// configFor names the file a fix must edit to change key: the one that sets it,
+// or the top-level file when nothing does.
 func configFor(cfg sshdConfig, mainPath, key string) model.FindingOption {
 	if origin, ok := cfg.origin[strings.ToLower(key)]; ok {
 		return model.WithEvidence("config", origin)
@@ -453,10 +402,8 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 			configFor(cfg, path, "X11Forwarding")))
 	}
 
-	// sshd's own default is 120 seconds, so this fires on an untouched
-	// config, like ssh.passwordauth. The fix is Auto because
-	// shortening the window cannot lock anyone out: it only bounds how long
-	// an unauthenticated connection may sit there. 0 means no limit at all.
+	// sshd's default is 120 seconds, so this fires on an untouched config. 0
+	// means no limit.
 	grace := effective(cfg, "LoginGraceTime", "120")
 	if secs, ok := parseSSHDuration(grace); ok && (secs == 0 || secs > 60) {
 		out = append(out, model.NewFinding("ssh.logingracetime", "SSH keeps unauthenticated connections open too long",
@@ -498,9 +445,7 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 			configFor(cfg, path, "PermitTunnel")))
 	}
 
-	// Keep these aligned with sshd's effective defaults and with the controls
-	// Lynis evaluates from `sshd -T`. Defaults are supplied explicitly here so
-	// the checker reports behavior even where nobody spelled the directive out.
+	// Defaults are sshd's own, so a directive nobody wrote is still judged.
 	type hardeningRule struct {
 		id, key, want, def, title, desc string
 		severity                        model.Severity
@@ -532,11 +477,9 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 			model.WithEvidence("value", value), configFor(cfg, path, r.key)))
 	}
 
-	// The contradiction case only: PasswordAuthentication no is meant to end
-	// password guessing, but keyboard-interactive runs the same PAM password
-	// prompt through a different door. KbdInteractiveAuthentication defaults
-	// to yes, and ChallengeResponseAuthentication is its pre-8.7 alias; sshd
-	// applies first-seen precedence across both names.
+	// Only when PasswordAuthentication is off: keyboard-interactive then still
+	// runs the PAM password prompt. ChallengeResponseAuthentication is the
+	// pre-8.7 alias, and sshd applies first-seen precedence across both names.
 	kbdKey, kbd := effectiveAlias(cfg, "KbdInteractiveAuthentication", "ChallengeResponseAuthentication", "yes")
 	if kbd == "yes" && effective(cfg, "PasswordAuthentication", "yes") == "no" {
 		out = append(out, model.NewFinding("ssh.kbdinteractive", "SSH still accepts interactive password prompts",
@@ -569,10 +512,9 @@ func effectiveAlias(cfg sshdConfig, primary, alias, def string) (key, val string
 	}
 }
 
-// parseSSHDuration parses sshd's time format: a bare number is seconds, and
-// qualified values chain quantity[unit] pairs ("90", "2m", "1h30m"). It
-// returns false for anything else, and a false parse produces no finding:
-// sshd -t is the authority on validity.
+// parseSSHDuration parses sshd's time format: a bare number of seconds, or
+// chained quantity[unit] pairs ("90", "2m", "1h30m"). ok is false for anything
+// else.
 func parseSSHDuration(s string) (seconds int, ok bool) {
 	s = strings.TrimSpace(strings.ToLower(s))
 	if s == "" {

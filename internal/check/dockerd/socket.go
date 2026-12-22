@@ -13,8 +13,7 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// socket is the local unix socket's identity: how open it is, and which
-// group holds it.
+// socket is the local unix socket's mode and owning group.
 type socket struct {
 	path  string
 	perm  fs.FileMode
@@ -25,19 +24,12 @@ type socket struct {
 // member is one account that holds the socket's group.
 type member struct {
 	name string
-	// system marks an account that does not log in interactively: a service
-	// identity. It is what separates an administrator who
-	// chose this from an unmonitored credential.
+	// system marks a service account, which does not log in interactively.
 	system bool
 }
 
-// readSocket stats the daemon's unix socket.
-//
-// A missing socket is not a failure. A daemon answered `docker version` or
-// this checker would not be running at all, so if there is nothing at this
-// path the client is reaching it another way: DOCKER_HOST pointing at a
-// remote daemon, or a socket somewhere non-standard. There is no local
-// socket to judge, which is a different thing from failing to judge one.
+// readSocket stats the daemon's unix socket. A missing socket is absent and not a
+// failure: the daemon answered, so the client reaches it over DOCKER_HOST.
 func (c *Checker) readSocket() (s socket, known, absent bool, reason string) {
 	fi, err := os.Stat(c.SocketPath)
 	switch {
@@ -52,9 +44,8 @@ func (c *Checker) readSocket() (s socket, known, absent bool, reason string) {
 	s = socket{path: c.SocketPath, perm: fi.Mode().Perm()}
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
-		// No unix ownership information available. The mode is still a real
-		// answer, so the rule that needs it stands; the group rule reports
-		// separately that it could not be resolved.
+		// No unix ownership information. The mode is still known, and the group
+		// rule reports its own gap.
 		return s, true, false, ""
 	}
 	s.gid = st.Gid
@@ -62,13 +53,9 @@ func (c *Checker) readSocket() (s socket, known, absent bool, reason string) {
 	return s, true, false, ""
 }
 
-// groupName resolves a gid to its name via /etc/group, falling back to the
-// numeric id.
-//
-// The socket's group is resolved by gid, because the name is not fixed: daemon.json's "group" key and the
-// socket unit's SocketGroup both set it, so `"group": "wheel"` is legal and
-// means every member of wheel is root on this host. Asking for "docker" by
-// name would report a clean host in exactly the case worth catching.
+// groupName resolves a gid to its name, falling back to the number. The group is
+// looked up by gid because daemon.json's "group" key and the socket unit's
+// SocketGroup can name any group.
 func (c *Checker) groupName(gid uint32) string {
 	f, err := os.Open(c.GroupPath)
 	if err != nil {
@@ -87,14 +74,9 @@ func (c *Checker) groupName(gid uint32) string {
 	return want
 }
 
-// readMembers lists the accounts that hold the socket's group, excluding
-// root, which already has this authority by every other route, so naming it
-// here would be noise in a finding that is about everyone else.
-//
-// Membership comes from two places and both count: the group's own member
-// list in /etc/group, and any account in /etc/passwd whose *primary* group is
-// this gid. An account added with `useradd -g docker` appears only in the
-// second, and a checker that read only the first would miss it entirely.
+// readMembers lists the accounts in the socket's group, except root. Both the
+// member list in /etc/group and the primary groups in /etc/passwd count: `useradd
+// -g docker` leaves an entry only in the second.
 func (c *Checker) readMembers(gid uint32) ([]member, bool, string) {
 	secondary, err := c.secondaryMembers(gid)
 	if err != nil {
@@ -122,19 +104,15 @@ func (c *Checker) readMembers(gid uint32) ([]member, bool, string) {
 		if a, ok := accounts[name]; ok {
 			m.system = a.system()
 		} else {
-			// Named in /etc/group but absent from /etc/passwd: the account was
-			// removed and the membership outlived it. Not a login, so it is
-			// treated as the service-account case.
+			// In /etc/group but not in /etc/passwd: the account was removed.
 			m.system = true
 		}
 		out = append(out, m)
 	}
-	// Sorted so evidence is stable across scans; map iteration is not.
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 	return out, true, ""
 }
 
-// secondaryMembers reads the group's explicit member list from /etc/group.
 func (c *Checker) secondaryMembers(gid uint32) ([]string, error) {
 	f, err := os.Open(c.GroupPath)
 	if err != nil {
@@ -159,8 +137,7 @@ func (c *Checker) secondaryMembers(gid uint32) ([]string, error) {
 	return names, sc.Err()
 }
 
-// account is one /etc/passwd entry, reduced to what decides whether its
-// holder is a person.
+// account is one /etc/passwd entry.
 type account struct {
 	name  string
 	uid   uint32
@@ -168,16 +145,8 @@ type account struct {
 	shell string
 }
 
-// system reports whether this account is a service identity. Both signals are needed: a distribution reserves uids below
-// 1000 for services, and an account created above that range with a nologin
-// shell (the shape most CI runners and agents take) is just as much a
-// credential no one logs into or monitors.
-// The shell half is platform.IsNonLoginShell, shared with the account
-// domain, which asks the same question to decide whether an empty password
-// is a login risk. This copy tested the path's suffix and so handled a
-// nologin anywhere; the other matched whole paths against a fixed list and
-// did not. Sharing settles it at the more portable of the two, and picks up
-// /bin/true, which ends a session as firmly as /bin/false.
+// system reports whether this is a service account: a uid below 1000, or a
+// non-login shell, which CI runners and agents often have above that range.
 func (a account) system() bool {
 	return a.uid < 1000 || platform.IsNonLoginShell(a.shell)
 }

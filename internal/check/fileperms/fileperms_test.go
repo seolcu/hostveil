@@ -25,11 +25,8 @@ func writeMode(t *testing.T, name string, mode os.FileMode) string {
 	return path
 }
 
-// run drives the mode rules and nothing else. OwnerUID is the account
-// running the suite, so the fixtures in this file (temp files owned by
-// whoever that is) are correctly owned and the ownership check stays
-// silent. Without it these tests pass under root and fail under CI's
-// unprivileged user, which is exactly how this was caught.
+// run checks modes only: OwnerUID is the account running the suite, so its temp
+// files count as correctly owned.
 func run(t *testing.T, rules []Rule) []model.Finding {
 	t.Helper()
 	fs, err := (&Checker{Rules: rules, OwnerUID: os.Geteuid()}).Check(context.Background(), platform.Env{})
@@ -40,7 +37,6 @@ func run(t *testing.T, rules []Rule) []model.Finding {
 }
 
 func TestOverPermissiveFileFlagged(t *testing.T) {
-	// 0o644 shadow exceeds the 0o640 max (world-readable) -> flagged.
 	path := writeMode(t, "shadow", 0o644)
 	fs := run(t, []Rule{{Path: path, MaxMode: 0o640, Sev: model.SeverityHigh, ID: "fileperms.shadow", Title: "shadow", Desc: "d"}})
 	if len(fs) != 1 || fs[0].ID != "fileperms.shadow" {
@@ -63,7 +59,6 @@ func TestCorrectModeNotFlagged(t *testing.T) {
 }
 
 func TestStricterModeNotFlagged(t *testing.T) {
-	// 0o600 is stricter than the 0o640 max -> fine.
 	path := writeMode(t, "shadow", 0o600)
 	fs := run(t, []Rule{{Path: path, MaxMode: 0o640, Sev: model.SeverityHigh, ID: "fileperms.shadow", Title: "shadow", Desc: "d"}})
 	if len(fs) != 0 {
@@ -98,9 +93,7 @@ func TestGlobHostKeysAggregated(t *testing.T) {
 	}
 }
 
-// `systemctl mask` replaces a unit with a symlink to /dev/null, which is 0666
-// on every host. Following the link judged the device, and reported each
-// masked service as a world-writable root unit.
+// `systemctl mask` replaces a unit with a symlink to /dev/null, which is 0666.
 func TestAMaskedUnitIsNotAWritableUnit(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.Symlink(os.DevNull, filepath.Join(dir, "rpcbind.service")); err != nil {
@@ -112,8 +105,6 @@ func TestAMaskedUnitIsNotAWritableUnit(t *testing.T) {
 	}
 }
 
-// A unit symlinked to a real file is still judged by that file: the rule is
-// about contents systemd will run, and those are the target's.
 func TestALinkedUnitIsJudgedByItsTarget(t *testing.T) {
 	target := writeMode(t, "ssh.service", 0o666)
 	dir := t.TempDir()
@@ -127,7 +118,6 @@ func TestALinkedUnitIsJudgedByItsTarget(t *testing.T) {
 }
 
 func TestDefaultRulesConstructible(t *testing.T) {
-	// New() must produce well-formed rules the engine will accept.
 	for _, r := range New().Rules {
 		if r.ID == "" || r.Title == "" {
 			t.Errorf("default rule missing id/title: %+v", r)
@@ -135,12 +125,10 @@ func TestDefaultRulesConstructible(t *testing.T) {
 	}
 }
 
-// The checker's declared kind is half of how remediation is settled: the
-// registry is the other half, and classify takes the stricter. Declaring
-// Manual here would keep these Manual no matter what the registry offers.
+// classify takes the stricter of the checker's kind and the registry's, so
+// declaring Manual here would hide the fix.
 func TestFilePermsDeclaresAutoAndCarriesPaths(t *testing.T) {
-	// writeMode mints its own TempDir per call, so a glob rule needs the
-	// files placed side by side here.
+	// writeMode uses a new directory per call, and the glob needs both files in one.
 	dir := t.TempDir()
 	a := filepath.Join(dir, "one")
 	b := filepath.Join(dir, "two")
@@ -162,8 +150,6 @@ func TestFilePermsDeclaresAutoAndCarriesPaths(t *testing.T) {
 	if f.Remediation != model.RemediationAuto {
 		t.Errorf("remediation = %v, want Auto", f.Remediation)
 	}
-	// The machine-readable twin of "files": bare paths, joined by the shared
-	// evidence separator, so a fix does not have to parse "/x (0644)" prose.
 	paths := f.Evidence["paths"]
 	if !strings.Contains(paths, a) || !strings.Contains(paths, b) {
 		t.Errorf("paths evidence = %q, want both files", paths)
@@ -176,11 +162,7 @@ func TestFilePermsDeclaresAutoAndCarriesPaths(t *testing.T) {
 	}
 }
 
-// A directory the scan cannot enter is not a directory with no host keys in
-// it. filepath.Glob reports an unreadable directory as zero matches and a nil
-// error, so the two arrived identically, and the one that means "I was not
-// allowed to look" cleared a High-severity rule about SSH private keys being
-// readable by the wrong people.
+// filepath.Glob returns zero matches and a nil error for an unreadable directory.
 func TestAnUnreadableGlobDirectoryDegradesTheDomain(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads every directory, so the permission gap cannot be staged")
@@ -198,7 +180,6 @@ func TestAnUnreadableGlobDirectoryDegradesTheDomain(t *testing.T) {
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 
 	pattern := filepath.Join(dir, "ssh_host_*_key")
-	// The premise: Glob is silent about why it found nothing.
 	if m, err := filepath.Glob(pattern); len(m) != 0 || err != nil {
 		t.Fatalf("premise broken; Glob returned %v, %v", m, err)
 	}
@@ -217,8 +198,6 @@ func TestAnUnreadableGlobDirectoryDegradesTheDomain(t *testing.T) {
 	}
 }
 
-// The same distinction one level down: a file that exists but cannot be
-// statted is a rule that did not run.
 func TestAnUnstattableFileDegradesTheDomain(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root stats every file, so the permission gap cannot be staged")
@@ -236,7 +215,6 @@ func TestAnUnstattableFileDegradesTheDomain(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 
-	// The premise: the error is a denial.
 	if _, err := os.Stat(path); err == nil || os.IsNotExist(err) {
 		t.Fatalf("premise broken; stat returned %v", err)
 	}
@@ -255,9 +233,6 @@ func TestAnUnstattableFileDegradesTheDomain(t *testing.T) {
 	}
 }
 
-// A file that is simply not on this host (no SSH server, no /etc/shadow) is
-// nothing to judge, and must stay a clean result. Without this the fix above
-// would mark every minimal host Degraded.
 func TestAbsentFilesAreStillClean(t *testing.T) {
 	missing := filepath.Join(t.TempDir(), "not-here")
 	_, err := (&Checker{Rules: []Rule{
@@ -270,10 +245,8 @@ func TestAbsentFilesAreStillClean(t *testing.T) {
 	}
 }
 
-// Debian and Ubuntu ship /etc/crontab as 0644. That lets local accounts read
-// root's schedule, which is Low, and nothing more; only a crontab others can
-// write is High. Before the rule was split, the stock file was High on every
-// Debian-family host and made `scan` exit 1 on its own.
+// Debian and Ubuntu ship /etc/crontab as 0644, which only allows reading root's
+// schedule.
 func TestTheDistributionDefaultCrontabIsLowNotHigh(t *testing.T) {
 	var rules []Rule
 	for _, r := range DefaultRules() {

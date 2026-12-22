@@ -14,7 +14,6 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// writeKeys lays out a fake /proc/sys under a temp dir.
 func writeKeys(t *testing.T, keys map[string]string) string {
 	t.Helper()
 	root := t.TempDir()
@@ -30,17 +29,9 @@ func writeKeys(t *testing.T, keys map[string]string) string {
 	return root
 }
 
-// checkerFor points the checker at a fake /proc/sys and at a configuration
-// search path that does not exist. Leaving ConfDirs at the default would read
-// the developer's own /etc/sysctl.d, so whether a finding names an origin
-// would depend on the machine running the test.
-//
-// It also pins the container gate to "this is a host". Left at the default it
-// reads /.dockerenv and /proc/1 on whatever is running the test, so every
-// assertion below about a Review remediation would invert the day these tests
-// ran inside a container, which is a normal thing for a CI job to do, and
-// would read as the sysctl domain having broken when the test asked the
-// wrong question.
+// checkerFor points the checker at a fake /proc/sys, an empty configuration search
+// path and a host outside any container, so the machine running the test does not
+// affect the result.
 func checkerFor(root string) *Checker {
 	c := New()
 	c.Root = root
@@ -50,13 +41,12 @@ func checkerFor(root string) *Checker {
 	return c
 }
 
-// onAHost and inAContainer are the two answers the gate can give.
 func onAHost() (bool, string) { return false, "" }
 
 func inAContainer() (bool, string) { return true, "this is a container (/.dockerenv)" }
 
-// withConf gives the checker a sysctl.d directory holding dropIns (name →
-// body) and, when legacy is non-empty, an /etc/sysctl.conf holding it.
+// withConf gives the checker a sysctl.d directory holding dropIns and, when legacy
+// is non-empty, an /etc/sysctl.conf holding it.
 func withConf(t *testing.T, c *Checker, dropIns map[string]string, legacy string) *Checker {
 	t.Helper()
 	dir := t.TempDir()
@@ -67,8 +57,7 @@ func withConf(t *testing.T, c *Checker, dropIns map[string]string, legacy string
 	}
 	c.ConfDirs = []string{dir}
 	if legacy != "" {
-		// Not inside dir: the real one lives beside sysctl.d,
-		// not in it, and its name would otherwise be sorted in as a drop-in.
+		// Outside dir, where it would be sorted in as a drop-in.
 		c.ConfFile = filepath.Join(t.TempDir(), "sysctl.conf")
 		if err := os.WriteFile(c.ConfFile, []byte(legacy), 0o644); err != nil {
 			t.Fatal(err)
@@ -85,7 +74,6 @@ func idsOf(fs []model.Finding) map[string]model.Finding {
 	return m
 }
 
-// weakHost is every audited parameter at its weak value.
 var weakHost = map[string]string{
 	"kernel.kptr_restrict":               "0",
 	"kernel.dmesg_restrict":              "0",
@@ -124,9 +112,7 @@ func TestWeakValuesAreFlagged(t *testing.T) {
 		if f.Remediation != wantKind {
 			t.Errorf("%s: remediation = %v, want %v", f.ID, f.Remediation, wantKind)
 		}
-		// Every finding must carry the machine-readable recommendation the
-		// fix is built from. Without it the fix errors out at build time
-		// and the UI shows a fix button that leads nowhere.
+		// The fix is built from this evidence.
 		if f.Evidence["set"] == "" {
 			t.Errorf("%s: no 'set' evidence, so no fix can be built from it", f.ID)
 		}
@@ -165,8 +151,6 @@ func TestHardenedHostIsClean(t *testing.T) {
 	}
 }
 
-// A knob this kernel does not have (Yama not built, IPv4 disabled) is not a
-// finding and not an error: there is nothing to harden.
 func TestAbsentKeysAreSilentlyFine(t *testing.T) {
 	fs, err := checkerFor(writeKeys(t, map[string]string{
 		"kernel.kptr_restrict": "1",
@@ -179,8 +163,6 @@ func TestAbsentKeysAreSilentlyFine(t *testing.T) {
 	}
 }
 
-// A key that exists but cannot be read is ground not covered, and the
-// domain must say so: "could not look" never passes for "nothing there".
 func TestUnreadableKeyIsPartial(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("permission bits do not bind root")
@@ -206,12 +188,8 @@ func TestUnreadableKeyIsPartial(t *testing.T) {
 	}
 }
 
-// The reachable failure this whole file exists for. Ubuntu ships
-// /etc/sysctl.d/99-sysctl.conf as a symlink to /etc/sysctl.conf, so a value
-// set there is read *after* every drop-in, including the 60-hostveil-*.conf
-// the fix writes. Without an origin the finding tells the operator to add a
-// drop-in that will be overridden at the next boot, and nothing anywhere says
-// why the value came back.
+// Ubuntu symlinks /etc/sysctl.d/99-sysctl.conf to /etc/sysctl.conf, so a value set
+// there overrides the drop-in the fix writes.
 func TestLegacyConfFileIsNamedAsTheOrigin(t *testing.T) {
 	c := withConf(t, checkerFor(writeKeys(t, weakHost)), map[string]string{
 		"10-distro.conf": "kernel.dmesg_restrict = 1\n",
@@ -234,8 +212,6 @@ func TestLegacyConfFileIsNamedAsTheOrigin(t *testing.T) {
 	}
 }
 
-// Between two drop-ins the later file name wins, which is systemd-sysctl's
-// own rule and the reason it logs "Overwriting earlier assignment".
 func TestTheLastDropInWins(t *testing.T) {
 	c := withConf(t, checkerFor(writeKeys(t, weakHost)), map[string]string{
 		"10-distro.conf": "kernel.dmesg_restrict = 1\n",
@@ -252,9 +228,7 @@ func TestTheLastDropInWins(t *testing.T) {
 	}
 }
 
-// A file that sets a value other than the one running is not why the
-// parameter is weak: something set it at runtime. Naming it would send the
-// operator to edit a line that already says the right thing.
+// Something set the parameter at runtime, and the file already has the right value.
 func TestAFileSettingADifferentValueIsNotTheOrigin(t *testing.T) {
 	c := withConf(t, checkerFor(writeKeys(t, weakHost)), map[string]string{
 		"90-local.conf": "kernel.dmesg_restrict = 1\n",
@@ -273,8 +247,6 @@ func TestAFileSettingADifferentValueIsNotTheOrigin(t *testing.T) {
 	}
 }
 
-// No configuration file mentions the key: the value is the kernel's own
-// default, a drop-in is the correct remediation, and there is nothing to name.
 func TestNoOriginWhenNoFileSetsTheKey(t *testing.T) {
 	c := withConf(t, checkerFor(writeKeys(t, weakHost)), map[string]string{
 		"90-local.conf": "# nothing relevant\nvm.swappiness = 10\n",
@@ -299,20 +271,14 @@ func TestParseAssignment(t *testing.T) {
 		{"kernel.dmesg_restrict = 1", "kernel.dmesg_restrict", 1, true},
 		{"kernel.dmesg_restrict=0", "kernel.dmesg_restrict", 0, true},
 		{"  kernel.dmesg_restrict  =  1  ", "kernel.dmesg_restrict", 1, true},
-		// systemd's "apply, but do not complain if it fails" marker is part
-		// of the syntax.
 		{"-kernel.dmesg_restrict = 1", "kernel.dmesg_restrict", 1, true},
-		// sysctl.d permits slashes for the same parameter as dots, and a rule
-		// keyed on dots would otherwise miss it.
 		{"kernel/dmesg_restrict = 1", "kernel.dmesg_restrict", 1, true},
 		{"# kernel.dmesg_restrict = 1", "", 0, false},
 		{"; kernel.dmesg_restrict = 1", "", 0, false},
 		{"", "", 0, false},
 		{"kernel.dmesg_restrict", "", 0, false},
-		// A glob selects many parameters; rewriting one line of it would
-		// change the others too.
+		// A glob selects many parameters, so rewriting it would change the others.
 		{"net.ipv4.conf.*.accept_redirects = 1", "", 0, false},
-		// Not an integer, so no audited rule could ever match it.
 		{"kernel.core_pattern = |/usr/share/apport", "", 0, false},
 	} {
 		key, val, ok := parseAssignment(tc.line)
@@ -323,7 +289,6 @@ func TestParseAssignment(t *testing.T) {
 	}
 }
 
-// An earlier directory masks a same-named file in a later one: that is how a distribution drop-in is disabled from /etc.
 func TestEarlierDirectoryMasksTheSameFileName(t *testing.T) {
 	etc, lib := t.TempDir(), t.TempDir()
 	for dir, body := range map[string]string{
@@ -351,7 +316,6 @@ func TestAvailability(t *testing.T) {
 	}
 }
 
-// A non-integer value is unreadable ground.
 func TestGarbageValueIsPartialNotGuessed(t *testing.T) {
 	root := writeKeys(t, map[string]string{"kernel.kptr_restrict": "banana"})
 	fs, err := checkerFor(root).Check(context.Background(), platform.Env{})
@@ -364,18 +328,8 @@ func TestGarbageValueIsPartialNotGuessed(t *testing.T) {
 	}
 }
 
-// Inside a container the reading is right and the fix is not.
-//
-// /proc/sys shows the host kernel's value for every knob that is not
-// namespaced, so the weakness is real and worth reporting. But the registered
-// fix writes /etc/sysctl.d in here, and no amount of `sysctl --system` in a
-// container reaches the host kernel, so the file would appear, the fix would
-// report success, a checkpoint would be recorded, and the value would never
-// move. internal/fix/sysctl.go calls that the worst available outcome and
-// declines it for a drop-in that would lose to /usr or /run; this is the same
-// refusal for a stronger version of the same reason.
-//
-// The finding survives. Only the offer of a fix goes.
+// The value is the host kernel's and no file written in the container can change
+// it, so the finding stays and only the fix is withdrawn.
 func TestInAContainerTheFindingStaysAndTheFixDoesNot(t *testing.T) {
 	root := writeKeys(t, map[string]string{"kernel.yama.ptrace_scope": "0"})
 	c := checkerFor(root)
@@ -413,8 +367,6 @@ func TestInAContainerTheFindingStaysAndTheFixDoesNot(t *testing.T) {
 	}
 }
 
-// And on a host nothing changes, which is why the gate is a
-// gate.
 func TestOnAHostTheFixIsStillOffered(t *testing.T) {
 	root := writeKeys(t, map[string]string{"kernel.yama.ptrace_scope": "0"})
 	fs, err := checkerFor(root).Check(context.Background(), platform.Env{})
@@ -434,9 +386,8 @@ func TestOnAHostTheFixIsStillOffered(t *testing.T) {
 	}
 }
 
-// /proc/modules decides the module findings' kind: a protocol nothing has
-// loaded is Auto, a loaded one and usb-storage stay Review, and an unreadable
-// list leaves them all Review with no "loaded" evidence.
+// A protocol nothing has loaded is Auto. A loaded one and usb-storage stay Review,
+// and an unreadable list leaves them all Review with no "loaded" evidence.
 func TestModuleFindingsFollowProcModules(t *testing.T) {
 	dir := t.TempDir()
 	mods := filepath.Join(dir, "modules")
@@ -478,8 +429,6 @@ func TestModuleFindingsFollowProcModules(t *testing.T) {
 	}
 }
 
-// A module blocked in any file of the directory is blocked, under either
-// spelling of its name.
 func TestAModuleBlockedInAnotherFileIsNotReported(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "blacklist.conf"), []byte("install usb_storage /bin/true\ninstall dccp /bin/false # CIS\n"), 0o600); err != nil {
@@ -522,7 +471,7 @@ func TestModuleFindingsDemotedInContainerAndEarlierOriginWording(t *testing.T) {
 		t.Fatal("expected sysctl.module-* findings")
 	}
 
-	// An origin sorting before 60-hostveil-* must not claim it is read after /etc/sysctl.d.
+	// An origin sorting before 60-hostveil-* must not be described as read last.
 	confDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(confDir, "10-early.conf"), []byte("kernel.yama.ptrace_scope = 0\n"), 0o600); err != nil {
 		t.Fatal(err)

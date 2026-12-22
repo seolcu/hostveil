@@ -7,10 +7,8 @@ import (
 	"testing"
 )
 
-// panicOnImage is a platform.CommandRunner whose Run panics for one named
-// image and behaves like an ordinary failing run otherwise (never "no
-// findings", that would make the panicking path indistinguishable from a
-// clean scan of the other target).
+// panicOnImage panics for one image and fails for every other, so the other
+// target cannot pass for a clean scan.
 type panicOnImage struct{ image string }
 
 func (r panicOnImage) Run(_ context.Context, _ string, args ...string) ([]byte, error) {
@@ -26,12 +24,7 @@ func (r panicOnImage) LookPath(string) (string, error) { return "/usr/bin/trivy"
 
 var errTrivyStub = errors.New("stub trivy failure")
 
-// scanAll runs each target's scan in its own goroutine once there is more
-// than one, and check.runOne's recover (the one every other domain relies
-// on) does not reach a goroutine scanAll spawns itself. Before scanAll grew
-// its own recover, a bug in one image's scan (or its JSON parsing) took the
-// whole process down instead of degrading to a per-image failure the way
-// Trivy erroring on that image already does.
+// scanAll runs its scans in goroutines that check.runOne's recover does not reach.
 func TestAPanicScanningOneImageDoesNotTakeTheProcessWithIt(t *testing.T) {
 	targets := []target{
 		{image: "bad:latest", standalone: true},
@@ -52,8 +45,6 @@ func TestAPanicScanningOneImageDoesNotTakeTheProcessWithIt(t *testing.T) {
 	}
 }
 
-// The recovered error names the image, the same way an ordinary Trivy
-// failure does, so a Reason string does not read as "nothing was examined."
 func TestAPanicScanningOneImageIsReportedByName(t *testing.T) {
 	targets := []target{{image: "bad:latest", standalone: true}}
 	r := panicOnImage{image: "bad:latest"}

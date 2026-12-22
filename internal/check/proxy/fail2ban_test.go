@@ -5,13 +5,13 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/check"
 	"github.com/seolcu/hostveil/internal/check/checktest"
 )
 
-// fail2banLoadStateArgv is the exact command fail2banInstalled runs.
 var fail2banLoadStateArgv = []string{"systemctl", "show", "fail2ban.service", "--property=LoadState"}
 
 func scriptFail2ban(r *checktest.Runner, loaded bool) *checktest.Runner {
@@ -75,8 +75,7 @@ func TestScanJailFindingSilentWhenJailAlreadyEnabled(t *testing.T) {
 func TestScanJailCoverageDegradesWhenFail2banStateUnknown(t *testing.T) {
 	root := nginxRoot(t, map[string]string{"nginx.conf": "user www-data;\n"})
 	c := &Checker{NginxRoot: root}
-	// systemctl left unscripted: the fake host cannot answer, which must not
-	// be read as "fail2ban is not installed".
+	// systemctl is unscripted, so it gives no answer.
 	env := checktest.New().Without("docker").Env()
 
 	_, err := c.Check(context.Background(), env)
@@ -84,7 +83,7 @@ func TestScanJailCoverageDegradesWhenFail2banStateUnknown(t *testing.T) {
 	if !errors.As(err, &partial) {
 		t.Fatalf("an unanswered systemctl probe must degrade the domain, got %v", err)
 	}
-	if !contains(partial.Reason, "fail2ban") {
+	if !strings.Contains(partial.Reason, "fail2ban") {
 		t.Errorf("the reason must name what could not be determined, got %q", partial.Reason)
 	}
 }
@@ -111,7 +110,7 @@ func TestScanJailCoverageDegradesWhenJailDirUnreadable(t *testing.T) {
 	if !errors.As(err, &partial) {
 		t.Fatalf("an unreadable jail.d file must degrade the domain, got %v", err)
 	}
-	if !contains(partial.Reason, "hostveil-nginx-scan.conf") {
+	if !strings.Contains(partial.Reason, "hostveil-nginx-scan.conf") {
 		t.Errorf("the reason must name what went unread, got %q", partial.Reason)
 	}
 }
@@ -152,8 +151,7 @@ func TestScanJailEvidenceOmittedForTheDefaultErrorLog(t *testing.T) {
 	if f == nil {
 		t.Fatalf("expected proxy.no-scan-jail, got %v", fs)
 	}
-	// Evidence is still recorded; only the fix decides not to act on a
-	// value equal to the compiled-in default.
+	// The evidence is recorded; the fix ignores a value equal to the default.
 	if f.Evidence["error-log"] != "/var/log/nginx/error.log" {
 		t.Errorf("error-log evidence = %q", f.Evidence["error-log"])
 	}
@@ -192,7 +190,6 @@ func TestCrowdSecWithAndWithoutBouncer(t *testing.T) {
 	})
 	c := &Checker{NginxRoot: root, Fail2banConfDir: filepath.Join(t.TempDir(), "no-fail2ban-config")}
 
-	// CrowdSec with active firewall bouncer: clean.
 	envOK := checktest.New().Without("docker").
 		Script("LoadState=loaded\n", "systemctl", "show", "crowdsec.service", "--property=LoadState").
 		Script("LoadState=loaded\n", "systemctl", "show", "crowdsec-firewall-bouncer.service", "--property=LoadState").
@@ -205,7 +202,6 @@ func TestCrowdSecWithAndWithoutBouncer(t *testing.T) {
 		t.Fatalf("CrowdSec with bouncer should not emit scan-protection findings, got %v", fs)
 	}
 
-	// CrowdSec without any bouncer: flag proxy.crowdsec-no-bouncer.
 	envNoBouncer := checktest.New().Without("docker").
 		Script("LoadState=loaded\n", "systemctl", "show", "crowdsec.service", "--property=LoadState").
 		Env()

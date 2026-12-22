@@ -1,8 +1,5 @@
-// Package ports implements a native host listening-port checker. It reads
-// the host's TCP listening sockets with `ss` and flags services bound to a
-// non-loopback address: the natively-installed exposed database, admin
-// panel, or app that the Compose-only exposure checks never see, because it
-// isn't a container at all.
+// Package ports flags host services that listen on a non-loopback address, which
+// the Compose checks do not see, and Cloudflare Tunnel routes to sensitive ports.
 package ports
 
 import (
@@ -43,8 +40,7 @@ func New() *Checker {
 // Source identifies the ports domain.
 func (*Checker) Source() model.Source { return model.SourcePorts }
 
-// Available requires the `ss` tool (iproute2); without it the domain is
-// skipped cleanly.
+// Available requires the `ss` tool (iproute2).
 func (*Checker) Available(_ context.Context, env platform.Env) (bool, string) {
 	if !platform.Has(env.Runner, "ss") {
 		return false, "ss (iproute2) is not installed"
@@ -52,9 +48,7 @@ func (*Checker) Available(_ context.Context, env platform.Env) (bool, string) {
 	return true, ""
 }
 
-// datastorePorts maps well-known datastore ports to a human name. Mirrors
-// the datastore intuition the Compose checker encodes for images: a
-// database reachable from the network is a top-tier exposure.
+// datastorePorts maps well-known datastore ports to a product name.
 var datastorePorts = map[int]string{
 	3306:  "MySQL/MariaDB",
 	5432:  "PostgreSQL",
@@ -71,11 +65,8 @@ var datastorePorts = map[int]string{
 	26257: "CockroachDB",
 }
 
-// adminPorts maps well-known admin/management-UI ports to a human name.
-// Only single-purpose admin UIs whose default port is unambiguous belong
-// here: Cockpit's 9090 is absent because Prometheus claims the same port,
-// and a finding titled with the wrong product half the time teaches the
-// user to ignore the whole domain.
+// adminPorts maps admin-UI ports to a product name. Only ports with one likely
+// owner are listed: 9090 is absent because Cockpit and Prometheus both use it.
 var adminPorts = map[int]string{
 	9000:  "Portainer",
 	9443:  "Portainer (HTTPS)",
@@ -93,20 +84,17 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		return nil, err
 	}
 
-	// Read once: whether the running firewall already refuses a port
-	// decides whether a datastore listening on it is reachable at all, and
-	// whether Hostveil can close it with a rule. ufw or firewalld: reading
-	// only ufw reported ports a Fedora host's firewalld refused as reachable.
+	// The running firewall decides whether a port is reachable and whether a rule
+	// can close it.
 	shield := firewall.ReadShield(ctx, env.Runner)
 
-	// Read VPN overlay interface addresses (Tailscale, WireGuard, NetBird,
-	// ZeroTier). A socket bound explicitly to a VPN address is reachable only
-	// over the overlay and is treated like loopback for public exposure.
+	// A socket bound to a VPN address (Tailscale, WireGuard, NetBird, ZeroTier) is
+	// reachable only over the overlay.
 	vpnAddrs := platform.VPNAddresses(ctx, env.Runner)
 
 	var findings []model.Finding
 	generic := map[int]platform.Listener{} // exposed, non-sensitive; deduped by port
-	seenDS := map[int]bool{}               // avoid duplicate findings for v4+v6 of same port
+	seenDS := map[int]bool{}               // the same port on v4 and v6 is one finding
 
 	for _, l := range listeners {
 		if l.Loopback() || isVPNBound(l.Addr, vpnAddrs) {
@@ -138,7 +126,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 				"A management UI listening on a non-loopback address lets anyone who can reach this host attempt to log in and control your services. Bind it to localhost and reach it over an SSH tunnel or VPN.",
 				model.SeverityHigh))
 		default:
-			if l.Port == 22 { // SSH is expected to be reachable; not a finding here
+			if l.Port == 22 { // SSH is expected to be reachable
 				continue
 			}
 			if _, dup := generic[l.Port]; !dup {
@@ -147,25 +135,17 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		}
 	}
 
-	// Generic non-loopback listeners are only worth flagging when there is
-	// no host firewall acting as a backstop: otherwise every expected web
-	// server would be noise. When there is no firewall, surface them once,
-	// aggregated, at low severity.
-	//
-	// If the firewall state cannot be read at all (its probes need root),
-	// neither answer is safe: flagging would manufacture noise on a
-	// firewalled host, and staying silent would hide real exposure. Say so
-	// instead, and report the rest of the domain as partial.
-	var partial *check.PartialError
+	// Behind a firewall these listeners would be noise. When the firewall's state
+	// cannot be read, neither flagging nor staying silent is safe, so the domain
+	// is partial.
+	var cov check.Coverage
 	fwStatus, _ := firewall.Probe(ctx, env.Runner)
 	if len(generic) > 0 {
 		switch fwStatus {
 		case firewall.StatusInactive:
 			findings = append(findings, genericFinding(generic))
 		case firewall.StatusUnknown:
-			partial = &check.PartialError{
-				Reason: "cannot read firewall state; re-run with sudo to judge whether open ports are shielded",
-			}
+			cov.Missed(0, "cannot read firewall state; re-run with sudo to judge whether open ports are shielded")
 		}
 	}
 	if c.RedisConfigPath != "" {
@@ -178,10 +158,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 			findings = append(findings, cloudflaredFindings(data, cfgPath)...)
 		}
 	}
-	if partial != nil {
-		return findings, partial
-	}
-	return findings, nil
+	return findings, cov.Err()
 }
 
 func isVPNBound(addr string, vpnAddrs map[string]string) bool {
@@ -264,7 +241,7 @@ func servicePort(raw string) (int, bool) {
 func redisFindings(data []byte, path string) []model.Finding {
 	bindSeen := false
 	bindLoopback := false
-	// Redis enables protected-mode by default unless explicitly set to no.
+	// Redis's own default.
 	protectedMode := "yes"
 	configDisabled := false
 
@@ -311,10 +288,8 @@ func redisFindings(data []byte, path string) []model.Finding {
 		add("ports.redis-bind", "Redis is configured to listen beyond loopback", "Redis should normally be reached by local applications or a private proxy. Every other network attached to the host should not reach it.", "Bind Redis to 127.0.0.1 in "+path+" after confirming no remote client connects directly.", model.RemediationReview)
 	}
 	if protectedMode == "no" {
-		// Unlike its siblings, this carries no caveat: protected-mode yes is
-		// Redis's own upstream default, and the fix only takes effect on the
-		// next Redis restart (TakesEffectOn), so nothing live changes when it
-		// is applied.
+		// Auto because yes is Redis's default and the change waits for the next
+		// restart (TakesEffectOn).
 		add("ports.redis-protected-mode", "Redis protected mode is disabled", "Protected mode refuses unsafe remote access when authentication and binding are incomplete.", "Set protected-mode yes in "+path+".", model.RemediationAuto)
 	}
 	if !configDisabled {
@@ -368,17 +343,13 @@ func isRedisLoopback(addr string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// dockerProxy is the process Docker publishes a port through. Its traffic is
-// accepted by Docker's own rules before ufw or firewalld sees it, so a rule
-// in either neither shields it nor closes it, on a real Fedora 44 a
-// published port answered from outside with firewalld running.
+// dockerProxy is the process Docker publishes a port through. Docker's rules accept
+// its traffic before ufw or firewalld sees it, so a rule there does not close it.
 const dockerProxy = "docker-proxy"
 
 func exposedFinding(l platform.Listener, shield firewall.Shield, id, title, desc string, sev model.Severity) model.Finding {
 	opts := []model.FindingOption{
-		// Attribute the finding to this specific listener so two different
-		// exposed datastores (e.g. Redis and Postgres) get distinct Keys and
-		// are each counted.
+		// Names the listener so two exposed datastores get distinct Keys.
 		model.WithService(listenerSubject(l)),
 		model.WithDescription(desc),
 		model.WithHowToFix(fmt.Sprintf("Bind %s to 127.0.0.1 instead of %s, or restrict access with a host firewall / VPN. If it must be remote, put it behind an authenticated reverse proxy.", portLabel(l), l.Addr)),
@@ -388,9 +359,8 @@ func exposedFinding(l platform.Listener, shield firewall.Shield, id, title, desc
 	if l.Proc != "" {
 		opts = append(opts, model.WithEvidence("process", l.Proc))
 	}
-	// The remediation that fits every product on the list is a firewall
-	// rule: binding to loopback is a different file and syntax for each.
-	// It needs ufw or firewalld running, and it does nothing for a port
+	// A firewall rule fits every product, while binding to loopback is different
+	// for each. It needs ufw or firewalld running and does nothing for a port
 	// Docker publishes.
 	kind := model.RemediationReview
 	switch {
@@ -409,9 +379,7 @@ func exposedFinding(l platform.Listener, shield firewall.Shield, id, title, desc
 	return model.NewFinding(id, title, sev, model.SourcePorts, kind, opts...)
 }
 
-// listenerSubject identifies a listener for the finding's Service field:
-// the process name qualified by port when known (unique across same-named
-// processes on different ports), else just the port.
+// listenerSubject identifies a listener for the finding's Service field.
 func listenerSubject(l platform.Listener) string {
 	if l.Proc != "" {
 		return fmt.Sprintf("%s:%d", l.Proc, l.Port)

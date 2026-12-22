@@ -9,25 +9,17 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// FirewalldView is what firewalld does with inbound TCP to a port on the
-// default zone, read the order firewalld applies it: rich rules with a
-// negative priority, then the zone's ports and services, then rich rules at
-// priority zero or above, then the zone's target.
+// FirewalldView is what firewalld does with inbound TCP to a port on the default
+// zone, in the order firewalld applies it: rich rules with a negative priority,
+// the zone's ports and services, the other rich rules, then the zone's target.
 //
-// It exists because the ports checker read only ufw, so on a Fedora host
-// whose firewalld refused a datastore's port it still reported the port
-// reachable from the network, and told the operator to enable ufw.
-//
-// It answers "blocked" only when it understood everything that could open
-// the port. A source-bound zone, another active zone, a forward or a source
-// port, a rich rule it cannot read: any of those and the answer is "not
-// known to be blocked", which keeps the finding. Being wrong in that
-// direction costs a finding; the other direction hides an exposure.
+// Anything it cannot interpret that might open a port makes the view unclear, and
+// an unclear view blocks nothing, because a wrong "blocked" would hide an
+// exposure.
 type FirewalldView struct {
-	// Active is whether firewalld is running and answered.
 	Active bool
-	// Zone is the default zone, the one a rule must go into to apply to
-	// traffic arriving on the host's own interfaces.
+	// Zone is the default zone, where a rule must go to apply to the host's own
+	// interfaces.
 	Zone string
 
 	targetAccept bool
@@ -40,20 +32,19 @@ type portRange struct{ lo, hi int }
 
 func (p portRange) has(port int) bool { return port >= p.lo && port <= p.hi }
 
-// richRule is a rich rule this reads: a port, a protocol, an action, a
-// priority and optionally a family. Anything else is unclear.
+// richRule is a rich rule for one port or port range.
 type richRule struct {
 	priority int
 	ports    portRange
 	accept   bool
 }
 
-// dockerZone is the zone Docker binds its bridges to. Its target accepts,
-// but what arrives there is from containers on this host.
+// dockerZone is the zone Docker binds its bridges to. Its traffic comes from
+// containers on this host.
 const dockerZone = "docker"
 
-// ReadFirewalld reads the default zone. A firewalld that is not running, or
-// will not answer, is a view that blocks nothing.
+// ReadFirewalld reads the default zone. A firewalld that is not running or does
+// not answer gives a view that blocks nothing.
 func ReadFirewalld(ctx context.Context, r platform.CommandRunner) FirewalldView {
 	var v FirewalldView
 	if !platform.Has(r, "firewall-cmd") {
@@ -89,8 +80,8 @@ func ReadFirewalld(ctx context.Context, r platform.CommandRunner) FirewalldView 
 	return v
 }
 
-// Blocks reports whether inbound TCP to port is refused on the default zone,
-// for both address families.
+// Blocks reports whether inbound TCP to port is refused for both address
+// families.
 func (v FirewalldView) Blocks(port int) bool {
 	if !v.Active || v.unclear {
 		return false
@@ -115,8 +106,8 @@ func (v FirewalldView) Blocks(port int) bool {
 	return !v.targetAccept
 }
 
-// parseListAll reads `firewall-cmd --zone=Z --list-all` and returns the
-// services it names, whose ports are looked up separately.
+// parseListAll reads `firewall-cmd --zone=Z --list-all` and returns the services
+// it names.
 func (v *FirewalldView) parseListAll(out string) []string {
 	var services []string
 	inRich := false
@@ -143,7 +134,7 @@ func (v *FirewalldView) parseListAll(out string) []string {
 		case "ports":
 			v.addPorts(val)
 		case "protocols", "sources", "source-ports", "forward-ports":
-			// Each of these can admit traffic to a port without naming it.
+			// Each of these can admit traffic without naming a port.
 			if val != "" {
 				v.unclear = true
 			}
@@ -154,8 +145,7 @@ func (v *FirewalldView) parseListAll(out string) []string {
 	return services
 }
 
-// parseService reads the ports of `firewall-cmd --info-service=S`. A service
-// that includes others, or opens by protocol or source port, is unclear.
+// parseService reads the ports of `firewall-cmd --info-service=S`.
 func (v *FirewalldView) parseService(out string) {
 	for _, line := range strings.Split(out, "\n") {
 		key, val, ok := strings.Cut(strings.TrimSpace(line), ":")
@@ -174,7 +164,7 @@ func (v *FirewalldView) parseService(out string) {
 	}
 }
 
-// addPorts reads "22/tcp 8080-8090/tcp 53/udp", keeping TCP.
+// addPorts reads "22/tcp 8080-8090/tcp 53/udp" and keeps TCP.
 func (v *FirewalldView) addPorts(val string) {
 	for _, f := range strings.Fields(val) {
 		spec, proto, _ := strings.Cut(f, "/")
@@ -205,16 +195,14 @@ func parsePortRange(spec string) (portRange, bool) {
 	return portRange{a, b}, true
 }
 
-// parseRichRule reads the one shape of rich rule that decides a port by
-// itself, as firewalld lists it:
+// parseRichRule reads a rich rule that decides a port by itself:
 //
 //	rule priority="-100" port port="6379" protocol="tcp" reject
 //	rule family="ipv4" port port="8080-8090" protocol="tcp" accept
 //
-// A family limits a rule to one of the two, and this answers for both, so a
-// rule with one is read only when it accepts; the direction that can never
-// make a port look more closed than it is. Anything with a source, a
-// destination, a service, logging or a limit is not this shape.
+// Any other element makes it unreadable. A rule with a family covers only one of
+// the two, so it is read only when it accepts, which can never make a port look
+// closed.
 func parseRichRule(rule string) (richRule, bool) {
 	var r richRule
 	fields := strings.Fields(rule)
@@ -265,8 +253,7 @@ func parseRichRule(rule string) (richRule, bool) {
 }
 
 // otherActiveZones reports whether any zone other than def and Docker's has
-// interfaces or sources bound to it. Traffic arriving there is decided by
-// that zone, which this did not read.
+// interfaces or sources bound to it. That zone decides its own traffic.
 func otherActiveZones(out, def string) bool {
 	zone := ""
 	for _, line := range strings.Split(out, "\n") {
@@ -285,19 +272,17 @@ func otherActiveZones(out, def string) bool {
 }
 
 // Shield is the running host firewall as the ports checker asks it about one
-// exposed port: whether it already refuses the port, and which front end a
-// rule closing it would go into.
+// exposed port.
 type Shield struct {
-	// Name is "ufw" or "firewalld" when one of them is running and readable,
-	// and empty when neither is; the case where there is no rule to write.
+	// Name is "ufw" or "firewalld", or empty when neither is running and
+	// readable.
 	Name string
-	// Zone is firewalld's default zone, where a rule must go.
 	Zone string
 	ufw  UFWView
 	fwd  FirewalldView
 }
 
-// ReadShield asks ufw first and firewalld second, the order Probe does.
+// ReadShield asks ufw first and firewalld second, as Probe does.
 func ReadShield(ctx context.Context, r platform.CommandRunner) Shield {
 	if u := ReadUFW(ctx, r); u.Active {
 		return Shield{Name: "ufw", ufw: u}

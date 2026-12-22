@@ -14,8 +14,8 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// A hardened node: management network only, root with a TOTP factor, and the
-// no-subscription repository in place of the enterprise one.
+// hardened is a node with a management network only, root with a TOTP factor, and
+// no enterprise repository.
 var hardened = map[string]string{
 	"etc/default/pveproxy":                          "ALLOW_FROM=\"10.0.0.0/8\"\nDENY_FROM=\"all\"\nPOLICY=\"allow\"\n",
 	"etc/pve/priv/tfa.cfg":                          `{"users":{"root@pam":{"totp":[{"id":"t1","description":"phone","created":1,"entry":"otpauth://x"}]}}}`,
@@ -23,7 +23,7 @@ var hardened = map[string]string{
 	"etc/apt/sources.list.d/proxmox.sources":        "Types: deb\nURIs: http://download.proxmox.com/debian/pve\nSuites: trixie\nComponents: pve-no-subscription\n",
 }
 
-// node lays out a fake PVE root: the hardened files, with overrides. An
+// node lays out a fake PVE root from the hardened files with overrides. An
 // override of "" deletes the file.
 func node(t *testing.T, overrides map[string]string) string {
 	t.Helper()
@@ -90,8 +90,6 @@ func TestOnlyAPVEHostIsAvailable(t *testing.T) {
 	}
 }
 
-// --- web interface ---
-
 func TestWebUIDefaultsAreOpen(t *testing.T) {
 	for name, body := range map[string]string{
 		"file absent":                "",
@@ -127,8 +125,6 @@ func TestWebUIRestrictedIsClean(t *testing.T) {
 	}
 }
 
-// --- root's second factor ---
-
 func TestRootWithoutASecondFactor(t *testing.T) {
 	for name, body := range map[string]string{
 		"file absent":           "",
@@ -158,8 +154,7 @@ func TestRootWithASecondFactorIsClean(t *testing.T) {
 	}
 }
 
-// /etc/pve/priv is root's. A non-root scan cannot read it, and that is a
-// blind spot, never "root has no second factor".
+// Only root can read /etc/pve/priv, so a non-root scan has a blind spot here.
 func TestUnreadableTFAConfigIsAGap(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root reads a 0000 file")
@@ -177,8 +172,6 @@ func TestUnreadableTFAConfigIsAGap(t *testing.T) {
 		t.Error("reported a finding about a file it could not read")
 	}
 }
-
-// --- enterprise repository ---
 
 func TestEnterpriseRepoWithoutSubscription(t *testing.T) {
 	for name, files := range map[string]map[string]string{
@@ -217,8 +210,6 @@ func TestEnterpriseRepoCleanCases(t *testing.T) {
 	}
 }
 
-// With the enterprise repository enabled, the subscription is the whole
-// question, and not being able to ask it is a gap.
 func TestSubscriptionUnknownIsAGap(t *testing.T) {
 	root := node(t, map[string]string{"etc/apt/sources.list.d/pve-enterprise.list": "deb https://enterprise.proxmox.com/debian/pve bookworm pve-enterprise\n"})
 	for name, env := range map[string]platform.Env{
@@ -239,8 +230,7 @@ func TestSubscriptionUnknownIsAGap(t *testing.T) {
 	}
 }
 
-// Without an enterprise repository the subscription is not asked about at
-// all, so a host without pvesubscription is not degraded for it.
+// Without an enterprise repository, a missing pvesubscription is no gap.
 func TestNoEnterpriseRepoNeedsNoSubscriptionCheck(t *testing.T) {
 	scan(t, node(t, nil), checktest.New().Without("pvesubscription").Env())
 }
