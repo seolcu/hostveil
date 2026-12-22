@@ -3,8 +3,10 @@ package proxmox
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/seolcu/hostveil/internal/check/checktest"
 	"github.com/seolcu/hostveil/internal/model"
 )
 
@@ -38,5 +40,20 @@ func TestAuditLXCPrivilegedAndWeakIsolation(t *testing.T) {
 	}
 	if len(fs) != 2 {
 		t.Errorf("unprivileged clean guest 101 must produce no findings; got %d: %v", len(fs), fs)
+	}
+}
+
+func TestAnUnreadableContainerConfigIsAGap(t *testing.T) {
+	root := t.TempDir()
+	checktest.Unreadable(t, filepath.Join(root, "etc", "pve", "lxc", "102.conf"))
+	if err := os.WriteFile(filepath.Join(root, "etc", "pve", "lxc", "100.conf"), []byte("hostname: media\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fs, gap := (&Checker{Root: root}).auditLXC()
+	if !strings.Contains(gap, "102.conf") {
+		t.Errorf("gap = %q, want it to name 102.conf", gap)
+	}
+	if len(fs) != 1 {
+		t.Errorf("the readable container has one finding, got %v", fs)
 	}
 }
