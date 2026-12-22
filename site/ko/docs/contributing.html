@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>기여하기; Hostveil 문서</title>
-    <meta name="description" content="소스에서 Hostveil을 빌드하고, CI가 실행하는 점검을 직접 실행하고, 저장소 구조와 아키텍처 규칙을 배우고, 새 점검 항목을 추가하고, 데모 VM을 사용하는 법.">
+    <title>기여하기 | Hostveil 문서</title>
+    <meta name="description" content="Hostveil을 소스에서 빌드하고 테스트하는 방법, 저장소 구조, 새 점검 항목을 추가하는 방법입니다.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-    <meta property="og:title" content="기여하기; Hostveil 문서">
-    <meta property="og:description" content="소스에서 빌드하기, 점검 실행, 저장소 구조, 점검 항목 추가, 데모 VM.">
+    <meta property="og:title" content="기여하기 | Hostveil 문서">
+    <meta property="og:description" content="소스 빌드, 테스트, 새 점검 항목 추가.">
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://hostveil.seolcu.com/ko/docs/contributing">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -76,7 +76,7 @@
             <ul>
               <li><a href="checks">점검 항목</a></li>
               <li><a href="scoring">점수 산정</a></li>
-              <li><a href="measurements">실측 결과</a></li>
+              <li><a href="measurements">측정 결과</a></li>
               <li><a href="fixing">수정 및 롤백</a></li>
               <li><a href="interfaces">인터페이스</a></li>
               <li><a href="ai">AI 설명</a></li>
@@ -100,53 +100,56 @@
           <article class="docs-prose">
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">문서</a> / 기여하기</p>
             <h1>기여하기</h1>
-            <p class="lead">Hostveil은 Go로 작성되었으며, 의존성 트리가 작고 아키텍처 규칙이 엄격합니다. 이 페이지는 빠른 안내이며, 정식 개발자 가이드는 <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>docs/DEVELOPMENT.md</code></a>, 데모 VM은 <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>에 정리되어 있습니다.</p>
+            <p class="lead">소스에서 빌드하고 테스트하는 방법과 새 점검을 추가할 때 필요한 일을 정리했습니다. 전체 개발 안내는 <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>docs/DEVELOPMENT.md</code></a>에 있습니다.</p>
 
-            <h2>시작하기</h2>
+            <h2>빌드와 테스트</h2>
             <div class="code-block"><pre><code>git clone https://github.com/seolcu/hostveil.git
 cd hostveil
-go build ./cmd/hostveil     # produces ./hostveil
+go build ./cmd/hostveil     # ./hostveil 생성
 go test ./...</code></pre></div>
-            <p>PR을 열기 전에 <code>scripts/gate.sh</code>를 실행합니다. CI가 수행하는 전체 게이트(포맷, 빌드, vet, lint, tidy, <code>-race</code> 테스트, 크로스 컴파일)를 단계별로 실행하며, 작업 중에는 <code>-fast</code>로 race와 크로스 컴파일을 건너뛸 수 있습니다. 고정된 Go 버전과 개발 환경은 <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>에 있습니다.</p>
-            <div class="callout">
-              <span class="callout-label">리눅스 도구, 이식 가능한 테스트</span>
-              <p>Hostveil은 <strong>어떤 OS에서도 빌드되고 테스트가 통과</strong>하지만, 바이너리를 의미 있게 실행하려면 관련 도구가 설치된 리눅스가 필요합니다. 본인의 머신에서 돌리지 말고 데모 VM을 사용합니다.</p>
+            <p>PR을 열기 전에 <code>scripts/gate.sh</code>를 실행합니다. CI와 같은 순서로 포맷, 빌드, vet, lint, tidy, <code>-race</code> 테스트, 크로스 컴파일을 검사합니다. 작업 중에는 <code>-fast</code>를 붙여 race 테스트와 크로스 컴파일을 건너뛸 수 있습니다.</p>
+            <div class="callout warn">
+              <span class="callout-label">실행 환경</span>
+              <p>빌드와 테스트는 어떤 OS에서든 되지만, 바이너리는 자신의 컴퓨터에서 실행하지 말고 아래의 데모 VM에서 실행합니다.</p>
             </div>
 
-            <h2>구조</h2>
-            <p>엔진은 <code>internal/core</code>에 있고, CLI·TUI·웹 UI는 그 위의 얇은 계층입니다. import-lint <strong>테스트</strong>가 <code>ui/*</code>가 <code>fix</code>, <code>history</code>, <code>check</code>, <code>compose</code>를 절대 import하지 않도록 강제하며, 이것이 세 인터페이스를 동일하게 동작하게 만듭니다. 전체 저장소 구조와 아키텍처 설명은 <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>에 있습니다.</p>
+            <h2>코드 구조</h2>
+            <p>스캔, 점수 계산, 수정, 롤백은 모두 <code>internal/core</code>의 엔진이 처리합니다. CLI, TUI, 웹 대시보드는 그 결과를 보여 주기만 하며, <code>fix</code>, <code>history</code>, <code>check</code>, <code>compose</code> 패키지를 import하면 테스트가 실패합니다.</p>
 
-            <h2 id="extending">확장하기</h2>
-            <p>플러그인 시스템도, 룰 파일도, 설정 파일도 없습니다. 의도한 결정입니다. 점수가 의미를 가지려면 축 가중치의 합이 100이어야 하고, 모든 발견 항목은 누군가 따져 본 조치를 달고 있어야 하며, 배포의 전부는 서명된 정적 바이너리 하나입니다. 판단을 거쳐 수정을 붙이지 않은 항목들의 명부도 테스트가 파싱하는 <em>주석 속 산문</em>입니다. 룰 형식은 이 세 가지를 서명 없는 파일 뒤로 밀어 넣게 됩니다.</p>
-            <p>그래서 Hostveil을 확장한다는 것은 Go를 쓰고 다시 빌드한다는 뜻이고, 추가하고 싶을 만한 세 가지는 규모가 자릿수만큼 다릅니다.</p>
+            <h2 id="extending">점검과 수정 추가</h2>
+            <p>플러그인이나 룰 파일은 없습니다. 점검과 수정은 Go로 작성하고 다시 빌드해야 합니다.</p>
             <div class="docs-table-wrap">
               <table>
-                <thead><tr><th>무엇을 더하는가</th><th>무엇이 필요한가</th></tr></thead>
+                <thead><tr><th>추가할 것</th><th>필요한 일</th></tr></thead>
                 <tbody>
-                  <tr><td><strong>기존 도메인의 규칙 하나</strong></td><td>발견 항목을 돌려주는 함수 하나, 그 도메인 규칙 표의 행 하나, <code>internal/check/checktest</code>로 만든 테스트, 그리고 <em>양</em> 언어 점검 항목 표의 행 하나. 작습니다.</td></tr>
-                  <tr><td><strong>기존 발견 항목의 수정</strong></td><td>빌더 하나, 등록 하나, 그리고 판단 하나: 등록하지 않는다면 <code>fix.Default()</code> 주석의 명부에 이유와 함께 이름을 올리고, 사용자가 보게 될 한 문장짜리 거부 사유를 달아야 합니다. 테스트가 이 셋을 함께 묶어 둡니다. 작습니다.</td></tr>
-                  <tr><td><strong>탐지 도메인 전체</strong></td><td>큰 변경입니다. 아래를 참고합니다.</td></tr>
+                  <tr><td>기존 영역의 규칙</td><td>발견 항목을 돌려주는 함수, 그 영역의 규칙 표에 넣을 행, <code>internal/check/checktest</code>를 쓴 테스트, 영어와 한국어 <a href="checks">점검 항목</a> 표의 행</td></tr>
+                  <tr><td>기존 발견 항목의 수정</td><td>수정을 만드는 함수와 레지스트리 등록. 수정을 등록하지 않기로 했다면 <code>fix.Default()</code> 주석에 이유를 적고, 사용자에게 보여 줄 한 문장도 작성합니다.</td></tr>
+                  <tr><td>새 영역</td><td>아래 목록 전체</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>새 도메인은 <code>Checker</code>를 구현하는 패키지 하나이고, 그다음에는:</p>
+            <p>새 영역은 <code>Checker</code>를 구현하는 패키지로 만듭니다. 그 밖에 필요한 일은 다음과 같습니다.</p>
             <ul>
-              <li><code>sourceDefs</code>의 행 하나. 도메인의 이름·라벨·축, 그리고 <strong>가중치</strong>를 담습니다.</li>
-              <li><strong>재조정</strong>. 가중치의 합은 정확히 100이고 테스트가 이를 강제하므로, 새 도메인은 늘 기존 도메인에서 점수를 떼어 와 마련해야 하고 그 이동 하나하나에 근거가 필요합니다.</li>
-              <li><code>cmd/hostveil/app.go</code>에 등록. 도메인 표가 선언한 순서대로입니다.</li>
-              <li>양 언어 점검 항목 표의 행들. 발견 항목마다 심각도와 수정 종류, 그리고 가중치 열까지.</li>
-              <li><a href="scoring">점수 산정</a> 페이지 표의 가중치. 양 언어 모두.</li>
-              <li>수정을 등록하지 않는 모든 발견 항목에 대한 거부 사유.</li>
-              <li>그리고 그 도메인이 리눅스가 아닌 호스트에서 건너뛰어야 할 때 틀린 답을 내놓을 종류라면, 이유와 함께 OS 게이트 목록에 등록.</li>
+              <li><code>sourceDefs</code>에 이름, 라벨, 축, 가중치를 담은 행을 추가합니다.</li>
+              <li>가중치 합이 100이 되도록 다른 영역의 가중치를 줄이고 그 근거를 적습니다.</li>
+              <li><code>cmd/hostveil/app.go</code>에 영역 표와 같은 순서로 등록합니다.</li>
+              <li>영어와 한국어 점검 항목 페이지에 발견 항목의 심각도, 수정 종류, 영역의 가중치를 추가합니다.</li>
+              <li>영어와 한국어 <a href="scoring">점수 산정</a> 페이지에도 가중치를 추가합니다.</li>
+              <li>수정을 등록하지 않은 발견 항목마다 이유를 적습니다.</li>
+              <li>macOS 같은 다른 OS에서 잘못된 결과를 낼 수 있는 점검이면 OS 제한 목록에 등록합니다.</li>
             </ul>
-            <p>각 단계를 마칠 때까지 테스트 열한 개쯤이 실패하며, 그중 대부분은 문서 가드입니다. 그게 의도된 경험입니다. 테스트가 곧 체크리스트이고, 문서가 실제로 존재하는 도구를 설명하는 이유가 바로 그것입니다.</p>
+            <p>빠뜨린 단계가 있으면 테스트가 실패하면서 무엇이 없는지 알려 줍니다.</p>
 
-            <h2>실제로 실행해 보기: 데모 VM</h2>
-            <p><code>demo/</code>는 코드로 정의된 취약한 Ubuntu 서버입니다. Hostveil은 VM <em>내부</em>에서 여러분의 작업 트리로부터 빌드되므로 항상 현재 코드를 반영합니다. <code>./run.sh up</code>으로 띄우고 <code>./run.sh scan</code>으로 스캔합니다. 플랫폼별 프로바이더 설정, 5분 데모 스크립트, 초기화 절차, 문제 해결은 모두 <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>에 있습니다.</p>
+            <h2>데모 VM</h2>
+            <p><code>demo/</code>에는 취약하게 설정한 Ubuntu VM이 있습니다. 현재 작업 중인 소스를 VM 안에서 빌드하므로 수정한 코드를 바로 시험할 수 있습니다.</p>
+            <div class="code-block"><pre><code>cd demo
+./run.sh up      # VM 시작
+./run.sh scan    # 스캔</code></pre></div>
+            <p>플랫폼별 준비와 초기화 방법은 <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>에 있습니다.</p>
 
             <div class="docs-pager">
-              <a class="button secondary" href="troubleshooting">← 문제 해결</a>
-              <a class="button primary" href="changelog">변경 이력 →</a>
+              <a class="button secondary" href="troubleshooting">이전: 문제 해결</a>
+              <a class="button primary" href="changelog">다음: 변경 이력</a>
             </div>
           </article>
         </main>

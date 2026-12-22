@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>인터페이스; Hostveil 문서</title>
-    <meta name="description" content="Hostveil의 세 가지 인터페이스(키보드 기반 TUI, localhost 웹 대시보드, 스크립트로 다루는 CLI)는 모두 하나의 공유 수정·롤백 엔진을 구동합니다.">
+    <title>인터페이스 | Hostveil 문서</title>
+    <meta name="description" content="터미널 UI, 웹 대시보드, CLI를 쓰는 방법과 키 목록, 테마, 언어 설정을 설명합니다.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-    <meta property="og:title" content="인터페이스; Hostveil 문서">
-    <meta property="og:description" content="TUI, localhost 웹 대시보드, 스크립트로 다루는 CLI. 모두 같은 엔진을 씁니다.">
+    <meta property="og:title" content="인터페이스 | Hostveil 문서">
+    <meta property="og:description" content="터미널 UI, 웹 대시보드, CLI를 쓰는 방법.">
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://hostveil.seolcu.com/ko/docs/interfaces">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -76,7 +76,7 @@
             <ul>
               <li><a href="checks">점검 항목</a></li>
               <li><a href="scoring">점수 산정</a></li>
-              <li><a href="measurements">실측 결과</a></li>
+              <li><a href="measurements">측정 결과</a></li>
               <li><a href="fixing">수정 및 롤백</a></li>
               <li><a href="interfaces" class="active" aria-current="page">인터페이스</a></li>
               <li><a href="ai">AI 설명</a></li>
@@ -100,102 +100,101 @@
           <article class="docs-prose">
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">문서</a> / 인터페이스</p>
             <h1>인터페이스</h1>
-            <p class="lead">Hostveil에는 세 가지 얼굴이 있습니다. 터미널 UI, localhost 웹 대시보드, 스크립트로 다루는 CLI이고, 셋 모두 하나의 공유 엔진 위의 얇은 계층입니다. 어느 하나에서 스캔하거나, 고치거나, 되돌리든 다른 곳에도 반영됩니다.</p>
+            <p class="lead">Hostveil은 터미널 UI(TUI), 웹 대시보드, 명령줄(CLI)로 쓸 수 있습니다. 셋이 이력을 함께 쓰므로 한 곳에서 적용한 수정을 다른 곳에서 되돌릴 수 있습니다.</p>
 
-            <h2>TUI: 기본값</h2>
-            <p>인수 없이 대화형 터미널에서 <code>hostveil</code>을 실행하면 키보드 기반 TUI가 열립니다. 명시적으로 실행할 수도 있습니다.</p>
-            <div class="code-block"><pre><code>hostveil        # or: hostveil tui</code></pre></div>
-            <p>점수와 발견 항목을 심각도·영역 <strong>필터</strong>, 일괄 수정을 위한 <strong>다중 선택</strong>, 쉬운 말 상세 설명, 그리고 적용 전 수정 미리보기와 함께 보여 줍니다. 스캔이 도는 동안에는 아직 작업 중인 영역의 이름을 보여 주므로, 이미지가 많은 호스트에서 CVE 스캔이 오래 걸려도 진행 중임을 알 수 있습니다.</p>
+            <h2>TUI</h2>
+            <p>터미널에서 인자 없이 실행하면 TUI가 열립니다. 출력을 파이프나 파일로 보내는 경우에는 <code>hostveil scan</code>을 씁니다.</p>
+            <div class="code-block"><pre><code>hostveil        # 또는 hostveil tui</code></pre></div>
             <figure>
               <img src="../../assets/tui.png" alt="Hostveil 터미널 UI. 심각도 필터와 다중 선택이 있는 발견 항목" width="1194" height="609" loading="lazy">
-              <figcaption><strong>TUI</strong><span>심각도·영역 필터, 다중 선택, 쉬운 말 상세 설명, 수정 미리보기를 갖춘 키보드 기반 발견 항목.</span></figcaption>
+              <figcaption><strong>TUI</strong><span>점수와 발견 항목 목록. 화면 아래에 쓸 수 있는 키가 나옵니다.</span></figcaption>
             </figure>
-            <div class="callout">
-              <span class="callout-label">터미널이 필요함</span>
-              <p>TUI는 대화형 터미널이 필요합니다. stdin/stdout이 파이프되거나 리다이렉트된 경우 대신 <code>hostveil scan</code>을 사용합니다. 일반 텍스트 보고서를 출력합니다.</p>
-            </div>
+            <p>스캔하는 동안에는 아직 점검 중인 영역의 이름이 표시됩니다. 이미지가 많으면 CVE 스캔이 오래 걸립니다.</p>
 
             <h3 id="keys">키 목록</h3>
-            <p>화면 맨 아래 두 줄에는 지금 보고 있는 화면의 키가 항상 표시됩니다. 전체 목록은 다음과 같습니다.</p>
             <div class="docs-table-wrap">
               <table>
-                <thead><tr><th>키</th><th>목록 화면에서</th></tr></thead>
+                <thead><tr><th>키</th><th>목록 화면에서의 동작</th></tr></thead>
                 <tbody>
                   <tr><td><code>↑</code> <code>↓</code></td><td>커서를 옮깁니다. <code>k</code>와 <code>j</code>도 됩니다.</td></tr>
-                  <tr><td><code>Enter</code></td><td>발견 항목의 상세를 엽니다. 설명, 고치는 방법, 대신 고쳐 줄 수 있는지 여부.</td></tr>
-                  <tr><td><code>f</code></td><td>커서 위 항목의 수정을 미리 봅니다. <code>y</code>로 적용, <code>n</code>으로 취소합니다. Review 수정은 번호가 붙은 대안을 제시하므로 해당 숫자를 누릅니다.</td></tr>
-                  <tr><td><code>Space</code></td><td>Auto 항목을 일괄 처리 대상으로 표시합니다. Auto 행만 표시할 수 있고, 이미 적용돼 재시작을 기다리는 행은 여기 해당하지 않습니다.</td></tr>
-                  <tr><td><code>a</code></td><td>표시한 항목을 적용합니다. 표시한 것이 없으면 Auto 항목 전체를 적용합니다.</td></tr>
-                  <tr><td><code>s</code></td><td>최소 심각도를 순환합니다: HIGH → MEDIUM → LOW → 해제.</td></tr>
-                  <tr><td><code>d</code></td><td>이번 스캔에서 실제로 발견된 영역들만 순환하며 필터링합니다.</td></tr>
+                  <tr><td><code>Enter</code></td><td>발견 항목의 설명과 고치는 방법을 봅니다.</td></tr>
+                  <tr><td><code>f</code></td><td>수정을 미리 봅니다. <code>y</code>로 적용하고 <code>n</code>으로 취소합니다. Review 수정에 대안이 여러 개 있으면 번호를 눌러 고릅니다.</td></tr>
+                  <tr><td><code>Space</code></td><td>한꺼번에 적용할 Auto 항목을 표시합니다. 이미 적용한 항목은 표시할 수 없습니다.</td></tr>
+                  <tr><td><code>a</code></td><td>표시한 항목을 적용합니다. 표시한 것이 없으면 모든 Auto 항목을 적용합니다.</td></tr>
+                  <tr><td><code>s</code></td><td>심각도 필터를 HIGH, MEDIUM, LOW, 해제 순으로 바꿉니다.</td></tr>
+                  <tr><td><code>d</code></td><td>발견 항목이 있는 영역별로 필터를 바꿉니다.</td></tr>
                   <tr><td><code>x</code></td><td>Hostveil이 고칠 수 있는 항목만 봅니다.</td></tr>
-                  <tr><td><code>c</code></td><td>모든 필터를 지웁니다. <code>Esc</code>는 일괄 처리 표시를 지웁니다.</td></tr>
-                  <tr><td><code>h</code></td><td>적용된 수정 이력입니다. 하나를 골라 <code>Enter</code>를 누르면 되돌렸을 때 복원될 내용을 보여 주고, 확인을 받습니다. 수정 이후 그 파일이 바뀌었다면 롤백이 거절되고, 그래도 덮어쓸지 묻습니다. <code>y</code>만 실행하며, 되돌릴 수 없습니다. 저장된 모든 스캔의 점수 스파크라인도 함께 표시되므로, 무엇을 바꿨는지 옆에 그게 도움이 됐는지가 나란히 놓입니다.</td></tr>
-                  <tr><td><code>e</code></td><td>목록 화면에서: 내보내기 선택기(JSON, SARIF, Markdown)를 열어 보고서를 파일로 저장합니다. 발견 항목의 상세 화면에서: 조언성 AI 설명을 덧붙입니다(기본은 로컬 Ollama, 외부 API 설정은 <a href="ai">AI 설명</a> 참고). 닿는 프로바이더가 없으면 한 줄 안내가 대신 나옵니다.</td></tr>
-                  <tr><td><code>v</code></td><td>수정 조언 화면을 엽니다. 등록된 수정이 있는 모든 항목의 효과와 주의 사항을 보여 주며, AI 프로바이더가 설정된 경우 항목별 판단도 함께 표시합니다.</td></tr>
-                  <tr><td><code>t</code></td><td>테마 선택기(아래 참고).</td></tr>
+                  <tr><td><code>c</code></td><td>모든 필터를 지웁니다. 적용할 항목 표시는 <code>Esc</code>로 지웁니다.</td></tr>
+                  <tr><td><code>h</code></td><td>적용한 수정의 이력과 저장된 스캔의 점수 그래프를 봅니다. 이력에서 <code>Enter</code>를 누르면 복원될 내용을 보여 주고 되돌릴지 묻습니다. 그 사이 파일이 바뀌었다면 덮어쓸지 한 번 더 묻습니다.</td></tr>
+                  <tr><td><code>e</code></td><td>보고서를 JSON, SARIF, Markdown 파일로 저장합니다. 항목 상세 화면에서는 <a href="ai">AI 설명</a>을 불러옵니다.</td></tr>
+                  <tr><td><code>v</code></td><td>고칠 수 있는 모든 항목의 효과와 주의할 점을 봅니다. AI를 설정했다면 항목별 판단도 나옵니다.</td></tr>
+                  <tr><td><code>t</code></td><td><a href="#themes">테마</a>를 고릅니다.</td></tr>
                   <tr><td><code>r</code></td><td>다시 스캔합니다.</td></tr>
-                  <tr><td><code>q</code></td><td>뒤로, 목록 화면에서는 종료. <code>Ctrl-C</code>는 언제나 종료합니다.</td></tr>
+                  <tr><td><code>q</code></td><td>이전 화면으로 돌아갑니다. 목록 화면에서는 종료합니다. <code>Ctrl-C</code>는 어디서나 종료합니다.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>호스트를 바꾸는 동작, 곧 수정 적용과 롤백은 모두 diff를 보여 주고 먼저 물어봅니다. 미리보기 없이 디스크에 쓰는 키는 없습니다.</p>
+            <p>수정을 적용하거나 되돌리기 전에는 항상 바뀔 내용을 보여 주고 확인을 받습니다.</p>
 
-            <h3 id="row">한 줄이 말하는 것</h3>
-            <p>각 행은 심각도, 수정 종류, 발견 항목 id, 제목, 그리고 대상 서비스를 담습니다. 눈으로 훑을 열은 수정 종류입니다. 초록색 <code>Auto</code>는 Hostveil이 알아서 적용할 수 있다는 뜻, 강조색 <code>Review</code>는 확인이나 선택을 물어본다는 뜻, 회색 <code>Manual</code>과 <code>N/A</code>는 누를 버튼이 없다는 뜻입니다.</p>
-            <p>다섯 번째 값은 무언가를 적용한 뒤에만 나타납니다. 강조색 <code>PEND</code>입니다. 수정은 기록됐지만 호스트가 아직 읽지 않았다는 뜻입니다. 다시 만들기를 기다리는 Compose 파일, 다시 읽기를 기다리는 systemd 드롭인이 그런 경우입니다. <a href="scoring#limits">점수가 여전히 감점하고 있기 때문에</a> 행은 목록에 남고, 더 적용할 것이 없으므로 표시 대상에서는 빠집니다. 무엇을 실행해야 반영되는지는 항목 아래 문장이 알려 줍니다.</p>
+            <h3 id="row">목록의 표시</h3>
+            <p>행마다 심각도, 수정 종류, 발견 항목 ID, 제목, 대상 서비스가 나옵니다. 수정 종류 열에 나오는 값은 다음과 같습니다.</p>
+            <div class="docs-table-wrap">
+              <table>
+                <thead><tr><th>표시</th><th>뜻</th></tr></thead>
+                <tbody>
+                  <tr><td><code>Auto</code></td><td>한꺼번에 적용해도 안전한 수정이 있습니다.</td></tr>
+                  <tr><td><code>Review</code></td><td>경고나 대안을 읽고 적용할 수정이 있습니다.</td></tr>
+                  <tr><td><code>Manual</code></td><td>안내를 보고 직접 고쳐야 합니다.</td></tr>
+                  <tr><td><code>N/A</code></td><td>아직 고칠 방법이 나오지 않았습니다(Unavailable).</td></tr>
+                  <tr><td><code>PEND</code></td><td>수정은 적용했지만 서비스가 아직 새 설정을 읽지 않았습니다. 상세 화면에 나오는 명령을 실행하면 반영됩니다. 그때까지 <a href="scoring#limits">점수에서도 계속 감점</a>합니다.</td></tr>
+                </tbody>
+              </table>
+            </div>
 
-            <h2>웹: localhost 대시보드</h2>
-            <p>브라우저로 검토하는 편이 나을 때 동일한 스캔을 HTTP로 제공합니다.</p>
+            <h2>웹 대시보드</h2>
             <div class="command-box">
               <button class="copy-btn" type="button" data-copy="hostveil serve">복사</button>
               <pre><code>hostveil serve</code></pre>
             </div>
-            <p>일회용 접근 토큰이 담긴 URL이 출력됩니다. 그 URL을 그대로 엽니다. loopback 바인딩은 대시보드를 네트워크에서 차단하지만 같은 머신의 다른 계정으로부터는 지켜주지 못하며, 이곳의 모든 경로는 root 권한으로 수정을 적용하거나 <code>/etc/shadow</code> 스캔 결과를 읽습니다. 토큰이 그 틈을 막습니다. 첫 페이지 로드에서 세션 쿠키로 교환되므로 이후 링크에는 다시 나타나지 않습니다.</p>
-            <p><code>127.0.0.1:8787</code>에 바인딩됩니다. 대시보드는 localhost로 향하지 않은 요청을 모두 거부하므로 <code>--addr</code>로는 네트워크에 노출할 수 없습니다. non-loopback 주소를 지정하면 바인딩은 되지만, 이 머신을 IP나 호스트 이름으로 찾아온 요청은 거부합니다. 포트를 포워딩해 접근하면 그대로 동작합니다. 다른 머신에서 접근하려면 포트를 포워딩합니다: <code>ssh -L 8787:127.0.0.1:8787 you@server</code>. (<code>hostveil web</code>은 <code>serve</code>의 별칭입니다.)</p>
+            <p>실행하면 일회용 접근 토큰이 담긴 URL이 나옵니다. 그 URL을 그대로 엽니다. 대시보드는 root로 실행되므로, 같은 서버의 다른 계정이 접근하지 못하도록 토큰을 요구합니다. 토큰은 처음 접속할 때 세션 쿠키로 바뀝니다.</p>
+            <p>대시보드는 <code>127.0.0.1:8787</code>에 열리고 localhost로 온 요청에만 응답합니다. 다른 컴퓨터에서 보려면 SSH로 포트를 포워딩합니다.</p>
+            <div class="code-block"><pre><code>ssh -L 8787:127.0.0.1:8787 you@server</code></pre></div>
             <figure>
               <img src="../../assets/web.png" alt="Hostveil 웹 대시보드. 점수, 점검 범위 안내, 필터 칩, 스캔 개요" width="1500" height="760" loading="lazy">
-              <figcaption><strong>웹 UI</strong><span>localhost 대시보드: 점수와 영역별 축, 지난 스캔 이후의 변화, 필터 칩, 그리고 스캔을 읽어 주는 개요.</span></figcaption>
+              <figcaption><strong>웹 대시보드</strong><span>왼쪽에 점수와 발견 항목, 오른쪽에 스캔 개요가 나옵니다.</span></figcaption>
             </figure>
-            <p>아무것도 고르기 전에도 오른쪽 패널이 스캔 결과를 읽어 줍니다. 점수를 말로 풀어 주고, 심각도별 분포, 사용자의 판단 없이 고칠 수 있는 항목 수, 그리고 가장 심각한 몇 건을 바로 가기 목록으로 보여 줍니다. 발견 항목을 선택하면 그 자리에 상세 내용과 <strong>Preview fix</strong> 버튼이 들어오고, <strong>History</strong>를 누르면 적용된 수정들이 각각 되돌릴 diff와 <strong>Roll back</strong> 버튼과 함께 표시됩니다.</p>
-            <p>목록 위의 칩은 심각도와 영역으로 필터링하며 개수를 실시간으로 보여 주고, 체크박스는 한 번에 일괄 수정할 항목을 고릅니다. 모두 CLI와 같은 엔진을 거치므로, 브라우저에서 한 작업이 터미널의 <code>hostveil history</code>에 그대로 나열됩니다.</p>
+            <p>처음에는 오른쪽 패널에 스캔 개요가 나옵니다. 발견 항목을 고르면 설명과 수정 버튼으로 바뀝니다. 목록 위에서 심각도와 영역으로 걸러 볼 수 있고, 체크박스로 여러 항목을 골라 한꺼번에 고칠 수 있습니다. <strong>이력</strong>에서는 적용한 수정을 확인하고 되돌립니다.</p>
 
             <h3 id="delta">지난 스캔 이후 달라진 것</h3>
-            <p>Hostveil은 스캔을 저장해 두기 때문에 다음 스캔이 무엇이 달라졌는지 말해 줄 수 있습니다. 변화가 있으면 두 UI 모두 발견 목록 위에 한 줄 요약을 보여 줍니다. <em>✓ 12 resolved</em>, <em>+ 2 new</em>, <em>~ 1 changed</em>. "방금 한 수정이 실제로 도움이 됐나?"에 가장 빠르게 답하는 방법입니다. 첫 스캔에서는 비교할 대상이 없으므로 아무것도 표시되지 않습니다.</p>
-            <p>그 바로 아래에는 온전히 점검하지 못한 영역의 이름이 나옵니다. 부분적인 스캔으로 만든 점수는 화면에 있는 동안 그 사실을 계속 알려 줍니다. <a href="checks#coverage">영역을 온전히 점검하지 못했을 때</a>를 참고합니다.</p>
+            <p>TUI와 대시보드는 지난 스캔과 비교해 해결된 항목, 새로 생긴 항목, 바뀐 항목의 수를 목록 위에 표시합니다. 첫 스캔이거나 달라진 것이 없으면 나오지 않습니다.</p>
+            <p>그 아래에는 일부만 점검했거나 점검하지 못한 영역과 이유가 나옵니다. 상태별 의미는 <a href="checks#coverage">영역별 점검 상태</a>에 있습니다.</p>
 
-            <h2>CLI: 스크립트 가능</h2>
-            <p><code>scan</code>, <code>fix</code>, <code>rollback</code>, <code>history</code> 하위 명령은 비대화형으로 동작합니다. <code>scan --json</code>은 기계가 읽을 수 있는 출력을 내보내며, <code>scan</code>은 수정되지 않은 발견 항목 중 HIGH가 하나라도 있으면 0이 아닌 값으로 종료합니다. 그래서 CI나 cron 작업에 그대로 들어갑니다.</p>
+            <h2>CLI</h2>
+            <p>스크립트, cron, CI에서 씁니다. <code>scan --json</code>은 결과를 JSON으로 출력하고, 고치지 않은 HIGH 항목이 있으면 종료 코드 1을 냅니다.</p>
             <div class="code-block"><pre><code>hostveil scan --json &gt; report.json
 hostveil fix --all --yes</code></pre></div>
-            <p>모든 명령과 플래그는 <a href="cli">CLI 레퍼런스</a>를 참고합니다.</p>
+            <p>모든 명령과 플래그는 <a href="cli">CLI 레퍼런스</a>에 있습니다.</p>
 
             <h2 id="language">언어</h2>
-            <p>대시보드는 영어와 한국어로 볼 수 있습니다. 처음에는 브라우저의 언어로 열리고, 상태 표시줄의 선택기로 바꾸면 그 브라우저에서 기억합니다. 번역한 발견 항목은 <strong>원문 (영어)</strong> 아래에 영어 원문을 둡니다. 원문에는 호스트의 이름, 경로, 개수가 그대로 들어 있습니다. TUI와 CLI는 영어로만 나옵니다.</p>
+            <p>대시보드는 영어와 한국어로 볼 수 있습니다. 처음에는 브라우저 언어를 따르고, 상태 표시줄에서 바꾸면 그 브라우저에 저장됩니다. 번역된 발견 항목에는 <strong>원문 (영어)</strong>가 함께 있으며, 서버의 실제 이름과 경로, 개수는 원문에서 볼 수 있습니다. TUI와 CLI는 영어로만 나옵니다.</p>
 
             <h2 id="themes">테마</h2>
-            <p>TUI와 대시보드는 여섯 가지 색상 테마를 제공합니다: <code>hostveil</code>(기본값), <code>onedark</code>, <code>gruvbox</code>, <code>nord</code>, <code>catppuccin</code>, <code>tokyonight</code>. 하나의 팔레트 정의를 공유하므로 같은 테마가 터미널과 브라우저에서 동일하게 보입니다.</p>
-            <p>TUI에서는 <code>t</code>를 눌러 선택기를 엽니다. 방향키로 각 테마를 그 자리에서 미리 보고, <code>Enter</code>로 적용하며, <code>Esc</code>로 원래 테마를 되돌립니다. 선택은 다음 실행에도 기억됩니다. 대시보드는 같은 목록을 상태 표시줄에 두고 브라우저별로 기억합니다.</p>
+            <p>TUI와 대시보드에서 색상 테마를 고를 수 있습니다: <code>hostveil</code>(기본값), <code>onedark</code>, <code>gruvbox</code>, <code>nord</code>, <code>catppuccin</code>, <code>tokyonight</code>.</p>
+            <p>TUI에서는 <code>t</code>를 누르고 방향키로 미리 본 뒤 <code>Enter</code>로 저장합니다. 대시보드에서는 상태 표시줄에서 고르며, 브라우저마다 따로 저장됩니다. 플래그나 환경 변수로 지정하면 저장된 테마보다 우선합니다.</p>
             <div class="code-block"><pre><code>hostveil tui --theme nord
 hostveil serve --theme gruvbox
 HOSTVEIL_THEME=tokyonight hostveil</code></pre></div>
-            <p><code>--theme</code>와 <code>HOSTVEIL_THEME</code>은 기억된 선택보다 우선합니다. 색이 뜻하는 바는 모든 테마에서 같습니다. 세 단계의 심각도, 점수 구간, 안전이 그것이고, 그래서 테마를 바꿔도 발견 항목을 읽는 방식은 달라지지 않습니다.</p>
 
             <h2 id="symbols">기호</h2>
-            <p>TUI와 <code>hostveil scan</code>은 상태 표시 기호, 곧 브랜드 마크와 체크와 경고와 영역이 온전히 점검되지 못하는 세 가지 경우를 기본적으로 일반 유니코드(<code>plain</code>)로 그리며, 이는 어떤 글꼴에서도 표시됩니다. 터미널에서 이미 <a href="https://www.nerdfonts.com/">Nerd Font</a>를 쓰고 있다면 <code>--glyphs nerd</code>로 패치된 아이콘으로 바꿀 수 있습니다.</p>
+            <p>TUI와 <code>hostveil scan</code>은 기본으로 어떤 글꼴에서든 보이는 유니코드 기호(<code>plain</code>)를 씁니다. 터미널에서 <a href="https://www.nerdfonts.com/">Nerd Font</a>를 쓰고 있다면 아이콘으로 바꿀 수 있습니다.</p>
             <div class="code-block"><pre><code>hostveil tui --glyphs nerd
 hostveil scan --glyphs nerd
 HOSTVEIL_GLYPHS=nerd hostveil</code></pre></div>
-            <p>사용자가 직접 켜야 합니다. 터미널에 어떤 글꼴을 쓰는지 물어볼 방법이 없고, 글꼴에 없는 글리프도 있는 글리프와 똑같이 한 칸에 그려지기 때문에, 잘못 짐작하면 아무도 알아채지 못한 채 두부 글자만 늘어섭니다. Nerd Font라면 Mono든 아니든 모두 동작합니다. 기호는 Font Awesome 블록에서 가져오는데, 모든 패치 글꼴이 이 블록을 담고 있고 어떤 변형에서도 한 칸 너비를 유지합니다. <code>--glyphs nerd</code>로 켜거나, <code>HOSTVEIL_GLYPHS=nerd</code>를 설정해 매번 켜지게 할 수 있습니다.</p>
-
-            <div class="callout">
-              <span class="callout-label">엔진 하나, 얼굴 셋</span>
-              <p>인터페이스들이 하나의 수정·롤백 엔진을 공유하기 때문에, 동작은 어디서나 동일합니다. 브라우저에서 적용한 수정은 <code>hostveil history</code>에 나타나고 터미널에서 되돌릴 수 있으며, 그 반대도 마찬가지입니다.</p>
-            </div>
+            <p>Nerd Font가 없는 터미널에서는 아이콘 자리에 빈 네모가 나옵니다. Hostveil이 터미널의 글꼴을 알아낼 수 없으므로 직접 켜야 합니다.</p>
 
             <div class="docs-pager">
-              <a class="button secondary" href="fixing">← 수정 및 롤백</a>
-              <a class="button primary" href="ai">AI 설명 →</a>
+              <a class="button secondary" href="fixing">이전: 수정 및 롤백</a>
+              <a class="button primary" href="ai">다음: AI 설명</a>
             </div>
           </article>
         </main>

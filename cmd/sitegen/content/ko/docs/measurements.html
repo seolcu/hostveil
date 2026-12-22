@@ -1,18 +1,18 @@
-            <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">문서</a> / 실측 결과</p>
+            <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">문서</a> / 측정 결과</p>
 
-            <h1>실측 결과</h1>
+            <h1>측정 결과</h1>
 
-            <p class="lead">2026년 9월 11일 재실행 결과입니다. Hostveil 점수와 함께 Lynis, CIS Docker 벤치마크, Docker 브리지에서 실행한 TCP 스캔, 커널의 수신 소켓을 비교했습니다. 개선된 수치와 함께 남은 위험, 롤백으로 돌아오지 않은 상태도 공개합니다.</p>
+            <p class="lead">취약하게 설정한 VM에 Hostveil의 수정을 적용하고, Hostveil과 다른 보안 도구로 전후를 측정했습니다. 2026년 9월 11일에 실행한 결과입니다.</p>
 
-            <h2 id="why">실험 목적</h2>
+            <h2 id="why">측정 목적</h2>
 
-            <p>Hostveil이 고친 뒤 자체 점수가 오르는 것만으로는 실제 개선을 입증할 수 없습니다. 다른 도구로도 같은 호스트를 측정해 변화를 확인했습니다. 폐기 가능한 VM에 취약한 설정을 심은 실험이며, 운영 서버 전체를 대표하거나 보안을 보장하는 결과는 아닙니다.</p>
+            <p>Hostveil의 점수가 올랐다는 것만으로는 서버가 실제로 안전해졌는지 알 수 없어, 같은 서버를 다른 도구로도 측정했습니다. 실험을 위해 취약하게 만든 VM 한 대의 결과이므로 운영 서버에서는 다르게 나올 수 있습니다.</p>
 
-            <p>공개 수치는 9월 10일 실행을 대체하는 이번 최종 재실행을 기준으로 합니다. 수정·롤백 실험과 대조군 실험은 각각 새 VM에서 시작했고, 측정 전에 수동으로 하드닝하지 않았습니다. <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026.md">실행 기록과 한계</a>, <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026-seeded-raw.json">수정·롤백 원본 JSON</a>, <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026-control-raw.json">대조군 원본 JSON</a>을 확인할 수 있습니다. 이전 실행도 저장소에 보존했습니다.</p>
+            <p>수정과 롤백을 측정한 실험과, Hostveil 없이 설정을 강화한 대조 실험은 각각 새 VM에서 실행했습니다. 자세한 내용은 <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026.md">실행 기록</a>에, 원본 데이터는 <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026-seeded-raw.json">수정과 롤백 JSON</a>과 <a href="https://github.com/seolcu/hostveil/blob/main/docs/measurements/2026-09-11-cisc-w2026-control-raw.json">대조 실험 JSON</a>에 있습니다.</p>
 
-            <h2 id="host">측정한 호스트</h2>
+            <h2 id="host">측정한 서버</h2>
 
-            <p>Nextcloud와 PostgreSQL, Jellyfin과 Redis, Portainer와 Watchtower를 실행하는 구성입니다. root SSH 로그인을 허용하고 방화벽과 자동 업데이트를 끈 뒤, 계정·에이전트 설정·커널 설정에도 취약한 값을 넣었습니다. <span data-measured="phases.before.hostveil.domains_run">13</span>개 영역을 점검했으며, <span data-measured="phases.before.hostveil.domains_complete">13</span>개 모두 점검 범위 누락 없이 완료했습니다.</p>
+            <p>Nextcloud와 PostgreSQL, Jellyfin과 Redis, Portainer와 Watchtower를 실행하는 서버입니다. root SSH 로그인을 허용하고 방화벽과 자동 업데이트를 껐으며, 계정, AI 에이전트, 커널에도 취약한 설정을 넣었습니다. Hostveil은 <span data-measured="phases.before.hostveil.domains_run">13</span>개 영역을 점검했고 <span data-measured="phases.before.hostveil.domains_complete">13</span>개를 빠짐없이 완료했습니다.</p>
 
             <div class="docs-table-wrap">
             <table>
@@ -20,94 +20,94 @@
             <tr><td>운영체제</td><td><code data-measured="host.pretty_name">Ubuntu 24.04.5 LTS</code></td></tr>
             <tr><td>아키텍처</td><td><code data-measured="host.arch">x86_64</code></td></tr>
             <tr><td>커널</td><td><code data-measured="host.kernel">6.8.0-134-generic</code></td></tr>
-            <tr><td>Hostveil 버전 문자열</td><td><code data-measured="hostveil_version">hostveil v3-dev</code></td></tr>
+            <tr><td>Hostveil 버전</td><td><code data-measured="hostveil_version">hostveil v3-dev</code></td></tr>
             <tr><td>측정 시각</td><td><code data-measured="measured_at">2026-09-11T04:52:54+00:00</code></td></tr>
             <tr><td>소스 커밋</td><td><code data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.source_commit">290b4d1ad429df94e95e6628fbb583eed800750d</code></td></tr>
             </tbody>
             </table>
             </div>
 
-            <p>바이너리의 버전 문자열은 <code>v3-dev</code>이며 소스 커밋은 별도로 기록했습니다. 이 수치는 해당 빌드의 결과로, 이후 모든 릴리스의 결과를 뜻하지 않습니다.</p>
+            <p>이 결과는 위 커밋으로 만든 빌드에 해당합니다. 이후 릴리스에서는 점검 항목과 점수 규칙이 달라 결과도 다를 수 있습니다.</p>
 
             <h2 id="instruments">측정 도구</h2>
 
             <div class="docs-table-wrap">
             <table>
-            <thead><tr><th>도구</th><th>버전 / 범위</th></tr></thead>
+            <thead><tr><th>도구</th><th>버전과 측정 내용</th></tr></thead>
             <tbody>
-            <tr><td>Hostveil <code>scan --json</code></td><td>설정 문제와 자체 점수</td></tr>
-            <tr><td>Lynis</td><td><span data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.lynis_version">3.0.9</span>; <span data-measured="phases.before.lynis.tests_executed">264</span>개 테스트(적용 전), <span data-measured="phases.reviewed.lynis.tests_executed">270</span>개(Review 적용 후)</td></tr>
-            <tr><td>docker-bench-security</td><td><code data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.docker_bench_security_commit">154869da6418089decf7e1ab0cfca0e1cdfc5c49</code>; <span data-measured="phases.before.docker_bench.checks">44</span>개 이미지·컨테이너 런타임 검사</td></tr>
+            <tr><td>Hostveil <code>scan --json</code></td><td>발견 항목과 점수</td></tr>
+            <tr><td>Lynis</td><td><span data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.lynis_version">3.0.9</span>; <span data-measured="phases.before.lynis.tests_executed">264</span>개 테스트(수정 전), <span data-measured="phases.reviewed.lynis.tests_executed">270</span>개(Review 수정 후)</td></tr>
+            <tr><td>docker-bench-security</td><td><code data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.docker_bench_security_commit">154869da6418089decf7e1ab0cfca0e1cdfc5c49</code>; <span data-measured="phases.before.docker_bench.checks">44</span>개 이미지, 컨테이너 검사</td></tr>
             <tr><td>Docker / Trivy</td><td><code data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.docker_version">Docker version 29.8.0, build 88096ef</code> / <code data-measured-run="2026-09-11-cisc-w2026.json" data-measured="environment.trivy_version">Version: 0.74.0</code></td></tr>
-            <tr><td>외부 TCP 스캔</td><td>Docker 브리지의 컨테이너에서 연결 시도 후 응답·거부·필터링 여부 기록</td></tr>
-            <tr><td><code>ss -ltn</code></td><td>커널의 wildcard·라우팅 가능 주소에 바인딩된 소켓 수. 외부 응답 여부와 별도 집계</td></tr>
+            <tr><td>외부 TCP 스캔</td><td>Docker 브리지 네트워크의 컨테이너에서 접속해 응답한 포트</td></tr>
+            <tr><td><code>ss -ltn</code></td><td>네트워크 주소에서 연결을 기다리는 포트. 실제로 접속되는지와는 별도</td></tr>
             </tbody>
             </table>
             </div>
 
-            <h2 id="phases">다섯 측정 시점</h2>
+            <h2 id="phases">측정 시점</h2>
 
             <div class="docs-table-wrap">
             <table>
             <thead><tr><th>시점</th><th>측정 전 작업</th></tr></thead>
             <tbody>
-            <tr><td>before</td><td>취약한 설정을 심은 직후</td></tr>
-            <tr><td>after</td><td><code>hostveil fix --all --yes</code>; Auto 수정 적용, 서비스 재시작 전</td></tr>
-            <tr><td>restarted</td><td>서비스 재시작·재로드 및 각 스택에 <code>docker compose up -d</code> 실행</td></tr>
-            <tr><td>reviewed</td><td><code>hostveil fix --all --review --yes</code>; 이후 다시 재시작·재로드. 되돌릴 수 없는 명령 실행도 포함</td></tr>
-            <tr><td>restored</td><td>모든 체크포인트 롤백 후 재시작·재로드. 명령 실행의 효과는 롤백 대상에서 제외</td></tr>
+            <tr><td>수정 전 (<code>before</code>)</td><td>취약한 설정을 넣은 직후</td></tr>
+            <tr><td>Auto 수정 후 (<code>after</code>)</td><td><code>hostveil fix --all --yes</code> 실행, 서비스 재시작 전</td></tr>
+            <tr><td>재시작 후 (<code>restarted</code>)</td><td>서비스를 재시작하고 <code>docker compose up -d</code> 실행</td></tr>
+            <tr><td>Review 수정 후 (<code>reviewed</code>)</td><td><code>hostveil fix --all --review --yes</code> 실행 후 다시 재시작</td></tr>
+            <tr><td>롤백 후 (<code>restored</code>)</td><td>모든 체크포인트를 롤백하고 재시작</td></tr>
             </tbody>
             </table>
             </div>
 
-            <p>파일 수정의 적용 시점은 서로 다릅니다. 파일 권한은 즉시 바뀔 수 있지만 실행 중인 컨테이너의 포트 매핑은 재생성해야 바뀝니다. 접속을 끊을 수 있는 SSH 변경은 Review가 필요합니다. 수정 자체와 재시작, Review 적용의 효과를 구분할 수 있도록 모든 시점을 표시했습니다.</p>
+            <p>수정마다 반영되는 때가 다릅니다. 파일 권한은 바로 바뀌지만 컨테이너의 포트는 컨테이너를 다시 만들어야 바뀝니다. 따라서 재시작 전후를 나눠 측정했습니다.</p>
 
             <h2 id="results">측정 결과</h2>
 
             <div class="docs-table-wrap">
             <table>
-            <thead><tr><th>측정 항목</th><th>before</th><th>after</th><th>restarted</th><th>reviewed</th><th>restored</th></tr></thead>
+            <thead><tr><th>측정 항목</th><th>수정 전</th><th>Auto 수정 후</th><th>재시작 후</th><th>Review 수정 후</th><th>롤백 후</th></tr></thead>
             <tbody>
             <tr><td>Hostveil 점수</td><td data-measured="phases.before.hostveil.overall">28</td><td data-measured="phases.after.hostveil.overall">37</td><td data-measured="phases.restarted.hostveil.overall">40</td><td data-measured="phases.reviewed.hostveil.overall">58</td><td data-measured="phases.restored.hostveil.overall">32</td></tr>
-            <tr><td>미조치 발견</td><td data-measured="phases.before.hostveil.findings">140</td><td data-measured="phases.after.hostveil.findings">97</td><td data-measured="phases.restarted.hostveil.findings">83</td><td data-measured="phases.reviewed.hostveil.findings">52</td><td data-measured="phases.restored.hostveil.findings">121</td></tr>
+            <tr><td>고치지 않은 발견 항목</td><td data-measured="phases.before.hostveil.findings">140</td><td data-measured="phases.after.hostveil.findings">97</td><td data-measured="phases.restarted.hostveil.findings">83</td><td data-measured="phases.reviewed.hostveil.findings">52</td><td data-measured="phases.restored.hostveil.findings">121</td></tr>
             <tr><td>Lynis 하드닝 지수</td><td data-measured="phases.before.lynis.hardening_index">57</td><td data-measured="phases.after.lynis.hardening_index">63</td><td data-measured="phases.restarted.lynis.hardening_index">66</td><td data-measured="phases.reviewed.lynis.hardening_index">79</td><td data-measured="phases.restored.lynis.hardening_index">67</td></tr>
             <tr><td>Lynis 경고</td><td data-measured="phases.before.lynis.warnings">4</td><td data-measured="phases.after.lynis.warnings">4</td><td data-measured="phases.restarted.lynis.warnings">4</td><td data-measured="phases.reviewed.lynis.warnings">3</td><td data-measured="phases.restored.lynis.warnings">3</td></tr>
             <tr><td>Lynis 제안</td><td data-measured="phases.before.lynis.suggestions">37</td><td data-measured="phases.after.lynis.suggestions">33</td><td data-measured="phases.restarted.lynis.suggestions">33</td><td data-measured="phases.reviewed.lynis.suggestions">22</td><td data-measured="phases.restored.lynis.suggestions">31</td></tr>
             <tr><td>CIS Docker 통과</td><td data-measured="phases.before.docker_bench.results.PASS">17</td><td data-measured="phases.after.docker_bench.results.PASS">17</td><td data-measured="phases.restarted.docker_bench.results.PASS">19</td><td data-measured="phases.reviewed.docker_bench.results.PASS">20</td><td data-measured="phases.restored.docker_bench.results.PASS">16</td></tr>
             <tr><td>CIS Docker 경고</td><td data-measured="phases.before.docker_bench.results.WARN">15</td><td data-measured="phases.after.docker_bench.results.WARN">15</td><td data-measured="phases.restarted.docker_bench.results.WARN">13</td><td data-measured="phases.reviewed.docker_bench.results.WARN">12</td><td data-measured="phases.restored.docker_bench.results.WARN">16</td></tr>
-            <tr><td>wildcard·라우팅 가능 수신 포트</td><td data-measured="phases.before.listeners.count">6</td><td data-measured="phases.after.listeners.count">6</td><td data-measured="phases.restarted.listeners.count">2</td><td data-measured="phases.reviewed.listeners.count">2</td><td data-measured="phases.restored.listeners.count">7</td></tr>
-            <tr><td>Docker 브리지에서 응답한 포트</td><td data-measured="phases.before.external_scan.count">6</td><td data-measured="phases.after.external_scan.count">6</td><td data-measured="phases.restarted.external_scan.count">2</td><td data-measured="phases.reviewed.external_scan.count">1</td><td data-measured="phases.restored.external_scan.count">6</td></tr>
+            <tr><td>네트워크에 열린 포트(<code>ss</code>)</td><td data-measured="phases.before.listeners.count">6</td><td data-measured="phases.after.listeners.count">6</td><td data-measured="phases.restarted.listeners.count">2</td><td data-measured="phases.reviewed.listeners.count">2</td><td data-measured="phases.restored.listeners.count">7</td></tr>
+            <tr><td>외부 스캔에 응답한 포트</td><td data-measured="phases.before.external_scan.count">6</td><td data-measured="phases.after.external_scan.count">6</td><td data-measured="phases.restarted.external_scan.count">2</td><td data-measured="phases.reviewed.external_scan.count">1</td><td data-measured="phases.restored.external_scan.count">6</td></tr>
             </tbody>
             </table>
             </div>
 
-            <div class="ledger-bar-group"><p class="ledger-bar-title">다섯 시점의 Hostveil 점수</p>
+            <div class="ledger-bar-group"><p class="ledger-bar-title">시점별 Hostveil 점수</p>
 
-            <div class="ledger-bar"><span class="ledger-bar-label">before</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:28%"></div></div><span class="ledger-bar-value" data-measured="phases.before.hostveil.overall">28</span></div>
+            <div class="ledger-bar"><span class="ledger-bar-label">수정 전</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:28%"></div></div><span class="ledger-bar-value" data-measured="phases.before.hostveil.overall">28</span></div>
 
-            <div class="ledger-bar"><span class="ledger-bar-label">after</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:37%"></div></div><span class="ledger-bar-value" data-measured="phases.after.hostveil.overall">37</span></div>
+            <div class="ledger-bar"><span class="ledger-bar-label">Auto 수정 후</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:37%"></div></div><span class="ledger-bar-value" data-measured="phases.after.hostveil.overall">37</span></div>
 
-            <div class="ledger-bar"><span class="ledger-bar-label">restarted</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:40%"></div></div><span class="ledger-bar-value" data-measured="phases.restarted.hostveil.overall">40</span></div>
+            <div class="ledger-bar"><span class="ledger-bar-label">재시작 후</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:40%"></div></div><span class="ledger-bar-value" data-measured="phases.restarted.hostveil.overall">40</span></div>
 
-            <div class="ledger-bar"><span class="ledger-bar-label">reviewed</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:58%"></div></div><span class="ledger-bar-value" data-measured="phases.reviewed.hostveil.overall">58</span></div>
+            <div class="ledger-bar"><span class="ledger-bar-label">Review 수정 후</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:58%"></div></div><span class="ledger-bar-value" data-measured="phases.reviewed.hostveil.overall">58</span></div>
 
-            <div class="ledger-bar"><span class="ledger-bar-label">restored</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:32%"></div></div><span class="ledger-bar-value" data-measured="phases.restored.hostveil.overall">32</span></div>
+            <div class="ledger-bar"><span class="ledger-bar-label">롤백 후</span><div class="ledger-bar-track"><div class="ledger-bar-fill" style="--pct:32%"></div></div><span class="ledger-bar-value" data-measured="phases.restored.hostveil.overall">32</span></div>
 
             </div>
 
-            <p>Auto 수정 <span data-measured="fixes.attempted">55</span>건은 실패 없이 적용됐습니다. 이어서 적용한 Review 수정 <span data-measured="reviewed.applied">40</span>건 중 <span data-measured="reviewed.left_a_checkpoint">24</span>건은 체크포인트를 남겼고, <span data-measured="reviewed.not_reversible">16</span>건은 <code>[not reversible]</code>로 표시됐습니다.</p>
+            <p>Auto 수정 <span data-measured="fixes.attempted">55</span>건은 모두 적용됐습니다. 이어서 적용한 Review 수정 <span data-measured="reviewed.applied">40</span>건 중 <span data-measured="reviewed.left_a_checkpoint">24</span>건은 체크포인트를 남겼고, 명령을 실행하는 <span data-measured="reviewed.not_reversible">16</span>건은 되돌릴 수 없는 수정이었습니다.</p>
 
-            <h2 id="moved">바뀐 것과 남은 것</h2>
+            <h2 id="moved">세부 변화</h2>
 
-            <p>첫 재시작 뒤 외부 스캔에서 응답하지 않은 포트는 <code data-measured="deltas.external_scan_reachable_tcp.restarted.cleared">5432, 6380, 8080, 8096</code>입니다. Review 적용 후에는 <code data-measured="phases.reviewed.external_scan.reachable_tcp">22</code>만 응답했습니다. 커널에는 여전히 <code data-measured="phases.reviewed.listeners.wildcard_or_routable_tcp">22, 6379</code>가 wildcard·라우팅 가능 수신 포트로 남아 있었습니다. Redis의 6379 바인딩은 유지됐지만 스캔에서는 필터링으로 기록됐습니다. 바인딩과 TCP 연결 성공은 서로 다른 관측값입니다. 2375는 수정 전부터 연결이 거부됐습니다.</p>
+            <p>재시작한 뒤 <code data-measured="deltas.external_scan_reachable_tcp.restarted.cleared">5432, 6380, 8080, 8096</code>번 포트가 외부 스캔에 응답하지 않았고, Review 수정 후에는 <code data-measured="phases.reviewed.external_scan.reachable_tcp">22</code>번만 응답했습니다. 이때 <code>ss</code>에는 <code data-measured="phases.reviewed.listeners.wildcard_or_routable_tcp">22, 6379</code>번이 네트워크에 열린 포트로 나왔습니다. Redis가 쓰는 6379번은 여전히 열려 있었지만 외부에서는 접속되지 않았습니다. 2375번은 수정하기 전에도 접속이 거부됐습니다.</p>
 
-            <p>재시작 후 CIS 경고 <code data-measured="deltas.docker_bench_warnings.restarted.cleared">5.14, 5.26, 5.3</code>가 해소됐고, Review 적용 후에는 컨테이너 메모리 제한에 관한 5.11도 해소됐습니다. 경고 <code data-measured="deltas.docker_bench_warnings.restarted.appeared">5.32</code>가 새로 생겨 전체 경고는 세 건 줄었습니다. <strong>5.3의 통과는 해석에 주의해야 합니다.</strong> docker-bench는 <code>SecurityOpt</code>가 비어 있지 않은지 확인하므로, SELinux를 설정하지 않아도 <code>no-new-privileges</code>만으로 통과할 수 있습니다.</p>
+            <p>CIS Docker에서는 재시작한 뒤 경고 <code data-measured="deltas.docker_bench_warnings.restarted.cleared">5.14, 5.26, 5.3</code>이 사라지고 <code data-measured="deltas.docker_bench_warnings.restarted.appeared">5.32</code>가 새로 나왔습니다. Review 수정 후에는 컨테이너 메모리 제한에 관한 5.11도 사라졌습니다. 다만 5.3은 컨테이너에 보안 옵션이 하나라도 있으면 통과하는 검사여서, SELinux를 설정하지 않고 <code>no-new-privileges</code>만 넣어도 통과합니다.</p>
 
-            <p>Lynis 지수는 Auto 수정 직후부터 올랐으며, 재시작과 Review 적용 후에도 개선됐습니다. 경고 목록도 바뀌었습니다. <code data-measured="deltas.lynis_warnings.reviewed.cleared">AUTH-9283, PKGS-7392</code>가 해소됐고 <code data-measured="deltas.lynis_warnings.reviewed.appeared">KRNL-5830</code>가 새로 생겼습니다. AUTH-9204와 AUTH-9208은 남았습니다. 둘 다 추가로 만든 UID 0 계정에 관한 경고이며, Hostveil도 <code>accounts.uid0</code>으로 보고하고 수동 조치로 남깁니다.</p>
+            <p>Lynis 하드닝 지수는 단계마다 올랐습니다. 경고는 <code data-measured="deltas.lynis_warnings.reviewed.cleared">AUTH-9283, PKGS-7392</code>가 사라지고 <code data-measured="deltas.lynis_warnings.reviewed.appeared">KRNL-5830</code>이 새로 나왔습니다. AUTH-9204와 AUTH-9208은 남았습니다. 둘 다 UID가 0인 추가 계정에 관한 경고이며, Hostveil에서도 <code>accounts.uid0</code>으로 나왔지만 측정한 버전에는 이를 고치는 수정이 없었습니다.</p>
 
             <div class="docs-table-wrap">
             <table>
-            <thead><tr><th>영역</th><th>before</th><th>reviewed</th></tr></thead>
+            <thead><tr><th>영역 점수</th><th>수정 전</th><th>Review 수정 후</th></tr></thead>
             <tbody>
             <tr><td>SSH</td><td data-measured="phases.before.hostveil.axes.ssh">10</td><td data-measured="phases.reviewed.hostveil.axes.ssh">100</td></tr>
             <tr><td>컨테이너</td><td data-measured="phases.before.hostveil.axes.container">0</td><td data-measured="phases.reviewed.hostveil.axes.container">2</td></tr>
@@ -117,18 +117,18 @@
             </table>
             </div>
 
-            <p>SSH 영역은 Review까지 적용한 뒤에야 만점에 도달했습니다. 컨테이너에는 Docker 소켓 마운트, 호스트 네트워킹, 환경 변수 속 비밀값 등의 위험이 남았습니다. 이번 실행에서는 CVE 점수가 개선되지 않았습니다. 최신 이미지 태그를 받더라도 취약점이 없다고 보장할 수는 없습니다. 에이전트 영역도 점수는 올랐지만 발견 항목이 남았습니다. 이는 측정한 커밋의 결과이며 현재 수정 레지스트리의 지원 범위와는 구분해야 합니다.</p>
+            <p>SSH는 Review 수정까지 적용한 뒤 100점이 됐습니다. 컨테이너에는 Docker 소켓 마운트, 호스트 네트워크, 환경 변수에 적힌 비밀값 같은 문제가 남았습니다. 이미지를 다시 받았지만 CVE 점수는 오르지 않았습니다.</p>
 
-            <h2 id="control">독립적인 하드닝과 점수 변화</h2>
+            <h2 id="control">대조 실험</h2>
 
-            <p>별도로 새 VM을 만든 뒤 <code>scripts/measure/run.sh -C</code>를 실행했습니다. <code>control.sh</code>가 CIS 기준과 Lynis 제안에 따라 하드닝하고, Hostveil은 점검만 했습니다. 대조군 운영체제는 <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="host.pretty_name">Ubuntu 24.04.4 LTS</code>이며 측정 시각은 <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="measured_at">2026-09-11T05:07:49+00:00</code>입니다.</p>
+            <p>Hostveil의 수정 없이 설정을 강화해도 점수가 오르는지 확인했습니다. 새 VM에서 <code>control.sh</code>로 CIS 기준과 Lynis의 제안을 적용하고, Hostveil로는 점검만 했습니다. 운영체제는 <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="host.pretty_name">Ubuntu 24.04.4 LTS</code>, 측정 시각은 <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="measured_at">2026-09-11T05:07:49+00:00</code>입니다.</p>
 
             <div class="docs-table-wrap">
             <table>
-            <thead><tr><th>측정 항목</th><th>before</th><th>controlled</th></tr></thead>
+            <thead><tr><th>측정 항목</th><th>강화 전</th><th>강화 후</th></tr></thead>
             <tbody>
             <tr><td>Hostveil 점수</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.hostveil.overall">28</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.hostveil.overall">38</td></tr>
-            <tr><td>미조치 발견</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.hostveil.findings">140</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.hostveil.findings">126</td></tr>
+            <tr><td>고치지 않은 발견 항목</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.hostveil.findings">140</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.hostveil.findings">126</td></tr>
             <tr><td>SSH 영역</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.hostveil.axes.ssh">10</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.hostveil.axes.ssh">59</td></tr>
             <tr><td>계정 영역</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.hostveil.axes.accounts">15</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.hostveil.axes.accounts">30</td></tr>
             <tr><td>파일 권한 영역</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.hostveil.axes.fileperms">25</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.hostveil.axes.fileperms">50</td></tr>
@@ -138,70 +138,72 @@
             <tr><td>Lynis 제안</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.lynis.suggestions">37</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.lynis.suggestions">37</td></tr>
             <tr><td>CIS Docker 통과</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.docker_bench.results.PASS">16</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.docker_bench.results.PASS">17</td></tr>
             <tr><td>CIS Docker 경고</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.docker_bench.results.WARN">16</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.docker_bench.results.WARN">15</td></tr>
-            <tr><td>Docker 브리지에서 응답한 포트</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.external_scan.count">7</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.external_scan.count">2</td></tr>
-            <tr><td>wildcard·라우팅 가능 수신 포트</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.listeners.count">7</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.listeners.count">7</td></tr>
+            <tr><td>외부 스캔에 응답한 포트</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.external_scan.count">7</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.external_scan.count">2</td></tr>
+            <tr><td>네트워크에 열린 포트(<code>ss</code>)</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.before.listeners.count">7</td><td data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="phases.controlled.listeners.count">7</td></tr>
             </tbody>
             </table>
             </div>
 
-            <p>Hostveil의 수정 없이도 SSH·계정·파일 권한·커널 영역 점수가 올랐습니다. Lynis에서는 <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="deltas.lynis_warnings.controlled.cleared">AUTH-9204, AUTH-9208</code>, CIS에서는 <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="deltas.docker_bench_warnings.controlled.cleared">5.26</code>가 해소됐습니다. 방화벽·컨테이너·CVE·에이전트·Docker 데몬 영역 점수는 바뀌지 않았습니다.</p>
+            <p>SSH, 계정, 파일 권한, 커널 영역의 점수가 올랐습니다. Lynis 경고 <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="deltas.lynis_warnings.controlled.cleared">AUTH-9204, AUTH-9208</code>과 CIS 경고 <code data-measured-run="2026-09-11-cisc-w2026-control-raw.json" data-measured="deltas.docker_bench_warnings.controlled.cleared">5.26</code>도 사라졌습니다. 방화벽, 컨테이너, CVE, AI 에이전트, Docker 데몬 영역의 점수는 그대로였습니다.</p>
 
-            <div class="callout warn"><span class="callout-label">대조군 스캔의 미해결 불일치</span>
+            <div class="callout warn"><span class="callout-label">원인을 찾지 못한 차이</span>
 
-            <p>대조군에서 외부 응답 포트는 줄었지만, <code>ss</code>에 기록된 wildcard·라우팅 가능 포트 일곱 개는 전후가 같았습니다. 이번 실행에서는 원인을 규명하지 못했습니다. 따라서 외부 응답 감소를 바인딩을 닫았다는 증거로 해석하지 않습니다.</p>
+            <p>대조 실험에서 외부 스캔에 응답한 포트는 줄었지만 <code>ss</code>로 센 포트 수는 그대로였습니다. 원인을 찾지 못했으므로, 응답한 포트가 줄어든 것을 포트가 닫힌 것으로 볼 수는 없습니다.</p>
 
             </div>
 
-            <h2 id="rollback">롤백 복원율</h2>
+            <h2 id="rollback">롤백</h2>
 
             <div class="docs-table-wrap">
             <table>
             <tbody>
-            <tr><td>감시한 경로</td><td data-measured="rollback.paths_watched">60</td></tr>
-            <tr><td>변경된 경로</td><td data-measured="rollback.paths_changed_by_fixes">28</td></tr>
-            <tr><td>정확히 복원된 경로</td><td data-measured="rollback.paths_restored_exactly">25</td></tr>
+            <tr><td>확인한 경로</td><td data-measured="rollback.paths_watched">60</td></tr>
+            <tr><td>수정으로 바뀐 경로</td><td data-measured="rollback.paths_changed_by_fixes">28</td></tr>
+            <tr><td>원본과 똑같이 복원된 경로</td><td data-measured="rollback.paths_restored_exactly">25</td></tr>
             <tr><td>롤백한 체크포인트</td><td data-measured="rollback.checkpoints_rolled_back">79</td></tr>
             <tr><td>복원율 (%)</td><td data-measured="rollback.fidelity">89</td></tr>
             </tbody>
             </table>
             </div>
 
-            <p>체크포인트 롤백은 실패 보고 없이 완료됐지만, 호스트 전체가 원래 상태로 돌아온 것은 아닙니다. 수정 전 해시와 일치하지 않은 경로는 <code data-measured="rollback.paths_not_restored">/etc/issue, /etc/issue.net, /etc/shadow</code>입니다.</p>
+            <p>롤백은 모두 성공했지만 <code data-measured="rollback.paths_not_restored">/etc/issue, /etc/issue.net, /etc/shadow</code>는 원본과 달랐습니다. 롤백으로 되돌릴 수 없는 명령이 이 파일들을 바꿨기 때문입니다.</p>
 
             <div class="docs-table-wrap">
             <table>
-            <thead><tr><th>경로</th><th>기록된 원인</th></tr></thead>
+            <thead><tr><th>경로</th><th>원인</th></tr></thead>
             <tbody>
-            <tr><td><code>/etc/shadow</code></td><td><code>ssh.emptypasswords</code>가 <code>passwd -l</code>로 빈 비밀번호 계정을 잠갔습니다. 복원 체크포인트가 없는 명령 실행입니다.</td></tr>
-            <tr><td><code>/etc/issue</code>, <code>/etc/issue.net</code></td><td>Hostveil이 직접 편집한 내용은 롤백됐지만, <code>updates.disabled</code>의 패키지 설치 과정에서 <code>base-files</code>도 업그레이드돼 배너가 바뀌었습니다. 9월 10일에 <code>dpkg.log</code>로 원인을 확인했고, 9월 11일에는 같은 잔여 상태가 재현됐습니다. 원인 추적을 다시 수행하지는 않았습니다.</td></tr>
+            <tr><td><code>/etc/shadow</code></td><td><code>ssh.emptypasswords</code> 수정이 <code>passwd -l</code>로 비밀번호가 빈 계정을 잠갔습니다.</td></tr>
+            <tr><td><code>/etc/issue</code>, <code>/etc/issue.net</code></td><td><code>updates.disabled</code> 수정이 패키지를 설치할 때 <code>base-files</code>도 업그레이드되면서 파일이 바뀌었습니다. 9월 10일 실행에서 <code>dpkg.log</code>로 확인한 원인이며, 9월 11일에는 같은 결과가 나왔지만 원인을 다시 추적하지는 않았습니다.</td></tr>
             </tbody>
             </table>
             </div>
 
-            <p>해시는 수정 전에 실제 호스트에서 수집하며 Hostveil의 체크포인트와 비교하는 방식이 아닙니다. 수정 전 상태를 관측하지 못한 경로도 기록돼 있습니다: <code data-measured="rollback.paths_with_unobserved_before_state">/usr/bin/x86_64-linux-gnu-as, /usr/bin/x86_64-linux-gnu-as (0755), /usr/bin/x86_64-linux-gnu-ld.bfd, /usr/bin/x86_64-linux-gnu-ld.bfd (0755)</code>. 이 경로는 복원 성공의 근거로 셀 수 없습니다.</p>
+            <p>원본과 같은지는 Hostveil의 체크포인트와 별개로, 수정 전에 서버에서 구한 해시로 확인했습니다. <code data-measured="rollback.paths_with_unobserved_before_state">/usr/bin/x86_64-linux-gnu-as, /usr/bin/x86_64-linux-gnu-as (0755), /usr/bin/x86_64-linux-gnu-ld.bfd, /usr/bin/x86_64-linux-gnu-ld.bfd (0755)</code>는 수정 전 상태를 기록하지 못해 복원 여부를 확인할 수 없습니다.</p>
 
-            <p>롤백 후 점수는 <span data-measured="phases.restored.hostveil.overall">32</span>로, 수정 전 <span data-measured="phases.before.hostveil.overall">28</span>과 다릅니다. 외부에서 응답한 포트는 <code data-measured="phases.restored.external_scan.reachable_tcp">22, 5432, 6380, 8080, 8096, 9000</code>이고, 커널이 기록한 수신 포트는 <code data-measured="phases.restored.listeners.wildcard_or_routable_tcp">22, 5432, 6379, 6380, 8080, 8096, 9000</code>입니다. Redis는 계속 필터링됐고 Portainer의 9000은 새로 응답했습니다. 포트 수가 같아도 같은 포트가 열린 것은 아닙니다. 파일 롤백으로 패키지 설치·계정 잠금·방화벽 명령까지 되돌릴 수는 없습니다.</p>
+            <p>롤백 후 점수는 <span data-measured="phases.restored.hostveil.overall">32</span>점으로 수정 전의 <span data-measured="phases.before.hostveil.overall">28</span>점과 달랐습니다. 외부 스캔에 응답한 포트는 <code data-measured="phases.restored.external_scan.reachable_tcp">22, 5432, 6380, 8080, 8096, 9000</code>번, <code>ss</code>에 나온 포트는 <code data-measured="phases.restored.listeners.wildcard_or_routable_tcp">22, 5432, 6379, 6380, 8080, 8096, 9000</code>번입니다. 응답한 포트의 수는 수정 전과 같지만, Redis의 6379번은 계속 응답하지 않았고 Portainer의 9000번이 새로 응답했습니다. 패키지 설치, 계정 잠금, 방화벽 명령은 롤백으로 되돌아가지 않습니다.</p>
 
-            <h2 id="limits">결과의 한계</h2>
+            <h2 id="limits">결과를 읽을 때 주의할 점</h2>
 
-            <p>이번 실험은 Auto와 Review를 모두 적용했으며 되돌릴 수 없는 조치도 포함합니다. <code>fix --all</code>만 실행한 결과가 아닙니다. 의도적으로 취약하게 만든 호스트에서 모든 영역을 점검했지만, systemd와 프록시 영역은 수정 전부터 100점이었습니다. 모든 영역을 점검했다는 사실이 모든 규칙을 검증했다는 뜻은 아닙니다.</p>
-
-            <p>TCP 스캔은 Docker 브리지에서 시작합니다. 라우팅·필터링·측정 시점에 따라 결과가 달라질 수 있으며 클라우드 보안 그룹이나 모든 네트워크 경로를 검사하지는 않습니다. 대조군의 불일치도 미해결 상태입니다. 이 도구들이 측정하는 것은 설정과 도달 가능성입니다. 침해가 일어날 확률을 추정하는 도구는 없습니다.</p>
-
-            <p>9월 10일과 11일의 수정·롤백 실험에서는 점수·발견 수·감사 도구의 변화·복원되지 않은 경로가 같았습니다. 이는 이 구성에서의 반복 측정 결과입니다. 패키지 저장소·이미지·취약점 데이터베이스가 바뀌면 이후 결과도 달라질 수 있습니다. Hostveil 버전 간 비교에는 점수 규칙과 점검 범위의 변화도 반영됩니다.</p>
+            <ul>
+              <li>가장 좋은 결과는 되돌릴 수 없는 수정을 포함해 Review 수정까지 모두 적용했을 때의 값입니다. <code>fix --all</code>만 실행하면 재시작 후의 값에 가깝습니다.</li>
+              <li>systemd와 리버스 프록시 영역은 수정 전부터 100점이었으므로 이 실험으로는 효과를 알 수 없습니다.</li>
+              <li>외부 스캔은 Docker 브리지 네트워크에서 실행했습니다. 클라우드 보안 그룹이나 다른 네트워크 경로는 확인하지 않았습니다.</li>
+              <li>사용한 도구는 설정과 포트를 점검합니다. 침해가 일어날 확률을 측정하지는 않습니다.</li>
+              <li>9월 10일과 11일의 결과는 점수, 발견 항목 수, 다른 도구의 변화, 복원되지 않은 경로가 모두 같았습니다. 패키지, 이미지, 취약점 데이터베이스가 바뀌면 결과도 달라질 수 있습니다.</li>
+            </ul>
 
             <h2 id="reproduce">재현 방법</h2>
 
-            <p><code>scripts/measure/Vagrantfile</code>로 폐기 가능한 VM을 사용합니다. 스크립트는 실행 대상 호스트를 의도적으로 취약하게 만든 뒤 수정합니다. 정확한 환경은 위 실행 기록에 있습니다. 수정 실험과 대조군 실험은 각각 새 VM에서 시작해야 합니다.</p>
+            <p><code>scripts/measure/Vagrantfile</code>로 만든 일회용 VM에서 실행합니다. <code>seed.sh</code>는 실행한 서버를 취약하게 만들므로 다른 서버에서는 실행하지 마십시오. 두 실험은 각각 새 VM에서 시작합니다.</p>
 
-            <div class="code-block"><pre><code># 기록된 소스 커밋을 쓰는 첫 번째 일회용 VM 안에서:
+            <div class="code-block"><pre><code># 첫 번째 VM: 수정과 롤백
 sudo scripts/measure/seed.sh
 sudo scripts/measure/run.sh -c -p cisc-w2026-seeded-v2 /tmp/fixes.json
 
-# 새로 프로비저닝한 별도의 일회용 VM 안에서:
+# 두 번째 VM: 대조 실험
 sudo scripts/measure/seed.sh
 sudo scripts/measure/run.sh -c -C -p cisc-w2026-control-v2 /tmp/control.json</code></pre></div>
 
-            <p>두 실행 모두 <code>check.py</code>를 통과했습니다. 이 검사는 되돌릴 수 없는 Review 조치가 있으면 잔여 변경을 허용하므로, 종료 코드 0이 파일 복원율 100%를 뜻하지는 않습니다. 웹사이트 수치는 공개 기준인 원본 실행과 대조하며, 대조군 수치는 별도로 지정한 원본 파일과 대조합니다.</p>
+            <p>측정이 끝나면 <code>check.py</code>가 결과를 검사합니다. 되돌릴 수 없는 수정이 남긴 변경은 허용하므로, 검사를 통과해도 모든 파일이 복원됐다는 뜻은 아닙니다.</p>
 
-            <div class="docs-pager"><a class="button secondary" href="scoring">← 점수 산정</a><a class="button primary" href="fixing">수정 및 롤백 →</a></div>
+            <div class="docs-pager"><a class="button secondary" href="scoring">이전: 점수 산정</a><a class="button primary" href="fixing">다음: 수정 및 롤백</a></div>

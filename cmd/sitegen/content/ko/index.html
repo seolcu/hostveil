@@ -1,9 +1,9 @@
       <section class="hero" id="top">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <p class="eyebrow">셀프호스팅 서버를 위한 보안 강화</p>
+            <p class="eyebrow">셀프호스팅 서버 보안 강화 도구</p>
             <h1>셀프호스팅 서버의<br>보안 점검과 수정</h1>
-            <p class="lede">Hostveil은 셀프호스팅 리눅스 서버에서 해킹으로 이어지는 설정 실수를 찾습니다. 문제마다 위험한 이유를 쉬운 말로 설명하고, 바뀔 내용을 보여 준 뒤 백업을 남기고 고칩니다. 되돌릴 때는 명령 한 번이면 됩니다.</p>
+            <p class="lede">Hostveil은 셀프호스팅 리눅스 서버에서 해킹으로 이어지기 쉬운 설정 실수를 찾아 쉬운 말로 설명합니다. 고칠 때는 바뀔 내용을 먼저 보여 주고 원본을 백업하며, 명령 하나로 되돌릴 수 있습니다.</p>
             <div class="hero-actions" aria-label="주요 동작">
               <a class="button primary" href="#install">설치</a>
               <a class="button secondary" href="https://github.com/seolcu/hostveil">소스</a>
@@ -31,10 +31,10 @@
 
       <section class="trust-strip" aria-label="프로젝트 사실">
         <div class="container stats-grid">
-          <div><strong>실행 파일 하나</strong><span>외부 서비스나 계정 없이 직접 관리하는 서버에서 실행됩니다.</span></div>
-          <div><strong>기본 점검 내장</strong><span>SSH, 방화벽, 업데이트는 다른 도구 없이 점검합니다.</span></div>
-          <div><strong>서명된 릴리스</strong><span>모든 아카이브에 SBOM과 빌드 출처 증명이 함께 제공됩니다.</span></div>
-          <div><strong>되돌릴 수 있는 수정</strong><span>모든 수정은 먼저 백업하고, 원래대로 되돌릴 수 있습니다.</span></div>
+          <div><strong>실행 파일 하나</strong><span>외부 서비스도 계정도 필요 없습니다.</span></div>
+          <div><strong>기본 점검 내장</strong><span>SSH, 방화벽, 업데이트 점검에는 다른 도구가 필요 없습니다.</span></div>
+          <div><strong>서명된 릴리스</strong><span>릴리스마다 SBOM과 서명된 빌드 프로버넌스를 함께 제공합니다.</span></div>
+          <div><strong>되돌릴 수 있는 수정</strong><span>파일을 고치기 전에 원본을 백업해 둡니다.</span></div>
         </div>
       </section>
 
@@ -43,28 +43,28 @@
           <div class="section-heading">
             <p class="eyebrow">주요 기능</p>
             <h2>점검에서 수정까지의 안내</h2>
-            <p>Hostveil은 서버 상태를 심각도순 할 일 목록으로 보여 주고, 항목마다 안전하게 고치는 방법을 안내합니다.</p>
+            <p>스캔 결과를 심각도순 목록으로 보여 주고, 항목마다 고치는 방법을 안내합니다.</p>
           </div>
           <div class="feature-grid">
             <article class="feature-card">
               <span class="card-kicker">쉬운 설명</span>
               <h3>쉬운 말로 쓴 위험 설명</h3>
-              <p>발견 항목마다 그대로 두면 누가 무엇을 할 수 있는지와 고치는 방법을 설명합니다. 점검한 영역은 가중 기하평균으로 0–100 점수 하나로 합칩니다.</p>
+              <p>그대로 두면 누가 무엇을 할 수 있는지, 어떻게 고치는지를 항목마다 설명합니다. 전체 상태는 0–100 점수 하나로 보여 줍니다.</p>
             </article>
             <article class="feature-card">
               <span class="card-kicker">안전한 수정</span>
               <h3>미리보기와 백업을 거친 수정</h3>
-              <p>모든 Auto 수정은 바뀔 내용을 먼저 보여 주고, 파일을 쓰기 전에 백업합니다. <code>hostveil rollback</code>으로 원래 상태로 되돌릴 수 있습니다.</p>
+              <p>바뀔 내용을 먼저 보여 주고, 파일을 쓰기 전에 원본을 백업합니다. 백업한 파일은 <code>hostveil rollback</code>으로 복원합니다.</p>
             </article>
             <article class="feature-card">
               <span class="card-kicker">로컬 실행</span>
-              <h3>서버 안에서 끝나는 점검</h3>
-              <p>Compose 파일과 호스트 설정은 모두 로컬에서 읽습니다. SSH, 방화벽, 업데이트 점검은 기본으로 들어 있어 따로 설치할 것이 없습니다.</p>
+              <h3>서버 안에서 하는 점검</h3>
+              <p>Compose 파일과 서버 설정을 그 자리에서 읽으며, 결과를 외부로 보내지 않습니다.</p>
             </article>
             <article class="feature-card accent-card">
               <span class="card-kicker">선택 기능</span>
               <h3>이미지 CVE 스캔과 로컬 AI 설명</h3>
-              <p>Trivy가 설치돼 있으면 이미지를 스캔하고, 없으면 이 영역을 건너뜁니다. AI 설명은 선택 사항이고 기본값은 로컬 모델이라, 기본 설정에서는 데이터가 호스트 밖으로 나가지 않습니다.</p>
+              <p>Trivy가 설치돼 있으면 이미지의 알려진 취약점까지 찾습니다. AI 설명은 기본으로 로컬 모델을 쓰므로 데이터가 서버 밖으로 나가지 않습니다.</p>
             </article>
           </div>
         </div>
@@ -75,20 +75,20 @@
           <div>
             <p class="eyebrow">점검 범위</p>
             <h2>해킹으로 이어지는 설정 실수</h2>
-            <p>노출된 데이터베이스, 컨테이너에 넘겨진 Docker 소켓, root SSH 로그인, 방화벽 부재, 패치되지 않은 패키지까지. Hostveil은 이런 경로를 한 번의 스캔으로 점검합니다.</p>
+            <p>인터넷에 노출된 데이터베이스, 컨테이너에 마운트된 Docker 소켓, 비밀번호를 받는 root SSH 로그인, 꺼진 방화벽, 밀린 보안 업데이트를 한 번에 점검합니다.</p>
           </div>
           <div class="check-stack">
             <article>
               <strong>Docker &amp; Compose</strong>
-              <p>특권 모드, 호스트 네트워킹, Docker 소켓 마운트, 노출된 데이터 저장소와 관리자 패널, 누락된 no-new-privileges, 안전하지 않은 바인드 마운트, 하드코딩된 비밀값까지 Compose 파일을 직접 감사해 찾아냅니다.</p>
+              <p>Compose 파일을 읽어 특권 모드, 호스트 네트워크, Docker 소켓 마운트, 외부에 열린 데이터 저장소와 관리자 패널, 하드코딩된 비밀값 등을 찾습니다.</p>
             </article>
             <article>
               <strong>SSH, 방화벽 &amp; 업데이트</strong>
-              <p>sshd_config의 root 로그인과 비밀번호 인증, 방화벽이 실제로 활성화돼 있는지, 자동 보안 업데이트가 켜져 있는지를 네이티브로 점검합니다. 외부 감사 도구가 필요 없습니다.</p>
+              <p>SSH의 root 로그인과 비밀번호 인증, 방화벽 동작 여부, 자동 보안 업데이트 설정을 점검합니다.</p>
             </article>
             <article>
               <strong>이미지 CVE (선택)</strong>
-              <p>Trivy가 설치돼 있으면 Hostveil은 Compose 서비스가 실행하는 이미지를 스캔하고 “아직 패치 없음”을 정식 상태로 다룹니다. 스캔하지 못한 이미지에는 만점을 주지 않습니다.</p>
+              <p>Trivy가 있으면 Compose 서비스의 이미지를 스캔합니다. 아직 패치가 나오지 않은 취약점은 따로 구분해 보여 줍니다.</p>
             </article>
           </div>
         </div>
@@ -99,16 +99,16 @@
           <div class="section-heading">
             <p class="eyebrow">제품</p>
             <h2>터미널 UI와 웹 대시보드</h2>
-            <p>기본은 TUI로 실행됩니다. 브라우저가 편할 때는 같은 스캔을 localhost로 띄우면 됩니다. 두 화면은 같은 수정·롤백 엔진을 쓰고, 같은 여섯 가지 색상 테마를 공유합니다.</p>
+            <p>터미널에서 <code>hostveil</code>을 실행하면 TUI가 열립니다. 브라우저가 편하면 <code>hostveil serve</code>로 localhost 대시보드를 띄웁니다. 어느 쪽에서 적용한 수정이든 다른 쪽에서 되돌릴 수 있습니다.</p>
           </div>
           <div class="screens-grid">
             <figure class="screenshot-card" data-lightbox="tui" role="button" tabindex="0" aria-label="TUI 스크린샷 확대">
               <img src="../assets/tui.png" alt="Hostveil 터미널 UI: 심각도 필터와 다중 선택이 있는 발견 항목" width="1194" height="609" loading="lazy">
-              <figcaption><strong>TUI</strong><span>키보드로 다루는 발견 항목. 심각도·영역 필터, 다중 선택, 쉬운 말 상세 설명, 수정 미리보기를 갖췄습니다.</span></figcaption>
+              <figcaption><strong>TUI</strong><span>키보드로 발견 항목을 고르고, 설명을 읽고, 수정을 미리 봅니다.</span></figcaption>
             </figure>
             <figure class="screenshot-card" data-lightbox="web" role="button" tabindex="0" aria-label="웹 UI 스크린샷 확대">
               <img src="../assets/web.png" alt="Hostveil 웹 대시보드: 점수, 점검 범위 안내, 필터 칩, 스캔 개요" width="1500" height="760" loading="lazy">
-              <figcaption><strong>웹 UI</strong><span>localhost 대시보드: 점수와 영역별 축, 지난 스캔 이후의 변화, 필터 칩, 그리고 스캔을 읽어 주는 개요.</span></figcaption>
+              <figcaption><strong>웹 UI</strong><span>영역별 점수, 지난 스캔 이후 바뀐 항목, 스캔 개요를 한 화면에서 봅니다.</span></figcaption>
             </figure>
           </div>
         </div>
@@ -119,11 +119,11 @@
           <div class="section-heading">
             <p class="eyebrow">측정</p>
             <h2>외부 도구로 측정한 수정 전후</h2>
-            <p>Hostveil의 점수만으로는 수정 효과를 증명할 수 없습니다. 그래서 취약 설정을 심은 서버를 Hostveil과 무관한 도구로 측정했습니다. Lynis, Docker의 CIS 벤치마크, Docker 브리지의 컨테이너에서 실행한 TCP 스캔입니다. 2026년 9월 11일 실행에서 수정 전 상태와 Auto·Review 적용 및 서비스 재시작 후 상태를 비교했습니다.</p>
+            <p>취약한 설정을 넣은 서버를 Lynis, Docker의 CIS 벤치마크, Docker 브리지의 컨테이너에서 실행한 TCP 스캔으로 측정했습니다. 2026년 9월 11일에 수정 전과, Auto 수정과 Review 수정을 모두 적용하고 서비스를 재시작한 뒤를 비교한 결과입니다.</p>
           </div>
           <div class="ledger-chart-grid">
             <div class="ledger-bar-group">
-              <p class="ledger-bar-title">호스트 밖에서 응답하는 포트</p>
+              <p class="ledger-bar-title">외부 스캔에 응답한 포트</p>
               <div class="ledger-bar">
                 <span class="ledger-bar-label">이전</span>
                 <div class="ledger-bar-track"><div class="ledger-bar-fill danger" style="--pct:100%"></div></div>
@@ -175,7 +175,7 @@
               </div>
             </div>
           </div>
-          <p class="measured-note">Nextcloud, Jellyfin, Portainer와 데이터스토어를 실행하는 Ubuntu VM입니다. 서비스를 <code>0.0.0.0</code>에 공개하고 root SSH 로그인을 허용했으며 방화벽은 꺼져 있었습니다. 변경된 경로 <span data-measured="rollback.paths_changed_by_fixes">28</span>개 중 <span data-measured="rollback.paths_restored_exactly">25</span>개를 정확히 복원했습니다(<span data-measured="rollback.fidelity">89</span>%). 되돌릴 수 없는 조치의 효과가 남았고, 외부 스캔과 수신 소켓 목록도 서로 달랐습니다. <a href="docs/measurements">어떻게 쟀고 무엇이 움직이지 않았는지 &rarr;</a></p>
+          <p class="measured-note">Nextcloud, Jellyfin, Portainer와 데이터 저장소를 실행하는 Ubuntu VM입니다. 수정 전에는 서비스를 <code>0.0.0.0</code>에 공개하고, root SSH 로그인을 허용하고, 방화벽을 꺼 두었습니다. 이후 롤백으로 변경된 경로 <span data-measured="rollback.paths_changed_by_fixes">28</span>개 중 <span data-measured="rollback.paths_restored_exactly">25</span>개를 원래대로 복원했습니다(<span data-measured="rollback.fidelity">89</span>%). 나머지는 되돌릴 수 없는 명령이 바꾼 파일입니다. <a href="docs/measurements">측정 방법과 전체 결과</a></p>
         </div>
       </section>
 
@@ -184,17 +184,18 @@
           <div class="section-heading">
             <p class="eyebrow">로드맵</p>
             <h2>점검 범위 확장 계획</h2>
-            <p>3.1.0의 AI 에이전트 런타임부터 3.36.0의 포렌식 준비도까지 여덟 개 점검 영역이 이름 붙은 릴리스로 나왔습니다. 다음 단계도 있고, 하지 않기로 정한 것도 있습니다.</p>
+            <p>3.1.0의 AI 에이전트 런타임부터 3.40.0의 백업 준비도까지 점검 영역을 하나씩 늘려 왔습니다. 다음 후보와 추가하지 않을 기능은 로드맵에 있습니다.</p>
           </div>
           <ol class="rt-track">
             <li><span class="rt-version">3.22.0</span><span class="rt-label">리버스 프록시</span></li>
             <li><span class="rt-version">3.30.0</span><span class="rt-label">Proxmox VE 호스트</span></li>
             <li><span class="rt-version">3.31.0</span><span class="rt-label">단일 노드 쿠버네티스</span></li>
             <li><span class="rt-version">3.36.0</span><span class="rt-label">포렌식 준비도</span></li>
-            <li class="rt-more"><span class="rt-version">다음</span><span class="rt-label">에이전트 런타임과 리버스 프록시 확대, 배포판 커버리지 확대</span></li>
+            <li><span class="rt-version">3.40.0</span><span class="rt-label">백업 준비도</span></li>
+            <li class="rt-more"><span class="rt-version">다음</span><span class="rt-label">더 많은 에이전트 런타임과 리버스 프록시, 측정 배포판</span></li>
           </ol>
           <div class="button-row">
-            <a class="button primary" href="docs/roadmap">전체 로드맵 →</a>
+            <a class="button primary" href="docs/roadmap">전체 로드맵</a>
           </div>
         </div>
       </section>
@@ -206,10 +207,10 @@
             <h2>스캔에서 롤백까지 네 단계</h2>
           </div>
           <ol class="flow-list">
-            <li><div class="flow-step-head"><span>01</span><strong>로컬에서 스캔</strong></div><p>리눅스 서버에서 <code>hostveil</code>을 실행합니다. Docker나 Trivy가 없으면 해당 영역을 건너뜁니다.</p></li>
-            <li><div class="flow-step-head"><span>02</span><strong>이해하기</strong></div><p>발견 항목은 심각도순으로 정렬되며 무엇이·왜 문제인지 쉬운 말로 설명됩니다. 발견된 것이 없는 호스트는 ‘깨끗함’으로 표시됩니다.</p></li>
-            <li><div class="flow-step-head"><span>03</span><strong>수정 적용</strong></div><p>무인 적용이 안전한 수정은 Auto로, 대안을 고르거나 경고를 확인해야 할 때는 Review로 적용합니다. 직접 바꾸어야 하는 경우는 안내와 함께 Manual로 남깁니다.</p></li>
-            <li><div class="flow-step-head"><span>04</span><strong>언제든 롤백</strong></div><p>적용된 모든 수정은 먼저 백업되며 <code>hostveil rollback</code>으로 되돌릴 수 있습니다.</p></li>
+            <li><div class="flow-step-head"><span>01</span><strong>스캔</strong></div><p>서버에서 <code>hostveil</code>을 실행합니다. Docker나 Trivy가 없으면 해당 영역만 건너뜁니다.</p></li>
+            <li><div class="flow-step-head"><span>02</span><strong>확인</strong></div><p>심각도순으로 정렬된 발견 항목에서 무엇이 왜 문제인지 읽습니다.</p></li>
+            <li><div class="flow-step-head"><span>03</span><strong>수정</strong></div><p>Auto는 한 번에 적용하고, Review는 경고와 대안을 읽고 적용합니다. Manual은 안내를 보고 직접 고칩니다.</p></li>
+            <li><div class="flow-step-head"><span>04</span><strong>롤백</strong></div><p>문제가 생기면 <code>hostveil rollback</code>으로 백업한 파일을 복원합니다.</p></li>
           </ol>
         </div>
       </section>
@@ -219,7 +220,7 @@
           <div>
             <p class="eyebrow">설치</p>
             <h2>한 줄 설치</h2>
-            <p>설치 스크립트는 릴리스 바이너리를 내려받아 체크섬을 검증하고 Hostveil을 설치합니다. Trivy는 선택 사항입니다. 이미지 CVE 스캔이 필요할 때 설치하면 됩니다.</p>
+            <p>설치 스크립트가 릴리스 바이너리를 내려받아 체크섬을 확인하고 설치합니다. 이미지 CVE 스캔이 필요하면 Trivy도 설치합니다.</p>
             <div class="button-row">
               <a class="button primary" href="https://github.com/seolcu/hostveil/releases/latest">최신 릴리스</a>
               <a class="button secondary" href="/ko/docs/">문서</a>
@@ -235,7 +236,7 @@ hostveil
 # localhost 웹 UI
 hostveil serve
 
-# 스캔한 뒤 안전한 것 모두 수정
+# 스캔한 뒤 Auto 항목 모두 수정
 hostveil scan
 hostveil fix --all</code></pre>
           </div>
@@ -245,25 +246,25 @@ hostveil fix --all</code></pre>
       <section class="section faq-section" id="faq">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">자주 묻는 질문</p>
+            <p class="eyebrow">FAQ</p>
             <h2>자주 묻는 질문</h2>
           </div>
           <div class="faq-grid">
             <article>
-              <h3>데이터가 외부로 전송됩니까?</h3>
-              <p>아닙니다. Hostveil은 로컬에서 실행됩니다. 선택적 AI 설명도 기본값은 로컬 컴퓨터에 있는 모델입니다.</p>
+              <h3>데이터 외부 전송</h3>
+              <p>스캔 결과를 외부로 보내지 않습니다. AI 설명도 기본으로 서버에 설치한 로컬 모델을 씁니다.</p>
             </article>
             <article>
-              <h3>수정이 서버를 망가뜨릴 수 있습니까?</h3>
-              <p>적용 전에 정확한 변경 내용을 확인하고, 원본은 먼저 백업되며, <code>hostveil rollback</code>으로 되돌립니다.</p>
+              <h3>수정의 위험</h3>
+              <p>적용 전에 정확한 변경 내용을 보여 주고 원본 파일을 백업합니다. 명령을 실행하는 일부 Review 수정은 되돌릴 수 없으며, 적용하기 전에 이를 알려 줍니다.</p>
             </article>
             <article>
-              <h3>수정에 절충점이 있으면 어떻게 됩니까?</h3>
-              <p>그런 수정은 Review로 분류됩니다. Hostveil이 대안이나 깨질 수 있는 항목에 대한 경고를 보여 주고, 확인한 뒤에만 적용합니다.</p>
+              <h3>장단점이 있는 수정</h3>
+              <p>Review로 분류합니다. 고를 수 있는 대안이나 멈출 수 있는 기능을 먼저 보여 줍니다.</p>
             </article>
             <article>
-              <h3>Docker나 Trivy가 필요합니까?</h3>
-              <p>아닙니다. SSH·방화벽·업데이트 점검은 네이티브로 실행됩니다. Docker와 Trivy 점검은 있으면 사용하고 없으면 건너뜁니다.</p>
+              <h3>Docker와 Trivy</h3>
+              <p>없어도 됩니다. 설치돼 있지 않으면 그 도구가 필요한 영역만 건너뜁니다.</p>
             </article>
           </div>
         </div>
