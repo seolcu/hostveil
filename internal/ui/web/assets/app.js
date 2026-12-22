@@ -389,7 +389,8 @@ async function applyMany(findings, verb) {
   const body = el("div", {}, el("p", {}, t("{verb} {i} of {n}…", { verb, i: 1, n: findings.length })));
   openModal(el("div", {}, el("h3", {}, verb + "…"), body), { blocking: true });
 
-  let applied = 0, skipped = 0, failed = 0;
+  let applied = 0, skipped = 0;
+  const failures = [];
   for (let i = 0; i < findings.length; i++) {
     const f = findings[i];
     body.replaceChildren(el("p", {}, t("{verb} {i} of {n}: {title}", { verb, i: i + 1, n: findings.length, title: f.title || f.id })));
@@ -400,20 +401,23 @@ async function applyMany(findings, verb) {
       });
       o.skipped ? skipped++ : applied++;
     } catch (e) {
-      failed++;
+      failures.push(tr(f.title || f.id) + ": " + tr(e.message));
     }
   }
 
   document.getElementById("modal").removeAttribute("data-busy");
   marked.clear();
-  const before = report && report.score ? report.score.overall : null;
+  const overall = () => (report && report.score && report.score.applicable !== false ? report.score.overall : null);
+  const before = overall();
   await refresh();
+  const after = overall();
   const heading = document.querySelector("#modal h3");
   if (heading) heading.textContent = t("Fixes applied");
   const done = el("button", {}, t("Done"));
   done.onclick = closeModal;
-  const lines = [el("p", {}, t("Applied {applied} · skipped {skipped} · failed {failed}.", { applied, skipped, failed }))];
-  if (before !== null) lines.push(el("p", {}, t("Score: {from} to {to}", { from: before, to: report.score.overall })));
+  const lines = [el("p", {}, t("Applied {applied} · skipped {skipped} · failed {failed}.", { applied, skipped, failed: failures.length }))];
+  for (const f of failures) lines.push(el("p", { class: "meta" }, f));
+  if (before !== null && after !== null) lines.push(el("p", {}, t("Score: {from} to {to}", { from: before, to: after })));
   const actions = el("div", { class: "row" }, done);
   const plan = await api("/api/activation").catch(() => null);
   if (plan && plan.fixes > 0) {

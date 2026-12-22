@@ -537,7 +537,7 @@ func TestMutatingRoutesRejectGET(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	for _, route := range []string{"/api/fix", "/api/fix/one", "/api/fix/all", "/api/fix/batch", "/api/rescan", "/api/rollback"} {
+	for _, route := range []string{"/api/fix", "/api/fix/one", "/api/fix/all", "/api/fix/batch", "/api/rescan", "/api/rollback", "/api/activate"} {
 		req := authed(s, localRequest(http.MethodGet, route, nil))
 		req.Header.Set("Origin", "http://evil.example.com")
 		rec := serve(s, req)
@@ -1017,5 +1017,21 @@ func TestDashboardAssetsHardeningAndA11yInvariants(t *testing.T) {
 		if !strings.Contains(html, want) {
 			t.Errorf("index.html is missing %q", want)
 		}
+	}
+}
+
+func TestAPortInUseFailsBeforeTheScanStarts(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	s, _ := testServer(t)
+	s.addr = ln.Addr().String()
+	if err := s.ListenAndServe(context.Background()); err == nil {
+		t.Fatal("no error for a port that is in use")
+	}
+	if running, _ := s.progress.snapshot(); running {
+		t.Error("a scan was started for a server that never listened")
 	}
 }

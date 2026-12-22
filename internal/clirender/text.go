@@ -161,11 +161,18 @@ func changedLines(b *strings.Builder, cs []model.FindingChange) {
 		shown = shown[:maxDeltaLines]
 	}
 	for _, c := range shown {
-		fmt.Fprintf(b, "  ~ changed: %s (%s)%s\n", c.Current.ID, c.Current.Service, changeDetail(c))
+		fmt.Fprintf(b, "  ~ changed: %s%s\n", idAndService(c.Current), changeDetail(c))
 	}
 	if rest := len(cs) - len(shown); rest > 0 {
 		fmt.Fprintf(b, "  ~ changed: … and %d more\n", rest)
 	}
+}
+
+func idAndService(f model.Finding) string {
+	if f.Service == "" {
+		return f.ID
+	}
+	return f.ID + " (" + f.Service + ")"
 }
 
 func changeDetail(c model.FindingChange) string {
@@ -229,7 +236,7 @@ func deltaLines(b *strings.Builder, prefix string, fs []model.Finding) {
 		shown = shown[:maxDeltaLines]
 	}
 	for _, f := range shown {
-		fmt.Fprintf(b, "%s%s (%s)\n", prefix, f.ID, f.Service)
+		fmt.Fprintf(b, "%s%s\n", prefix, idAndService(f))
 	}
 	if rest := len(fs) - len(shown); rest > 0 {
 		fmt.Fprintf(b, "%s… and %d more\n", prefix, rest)

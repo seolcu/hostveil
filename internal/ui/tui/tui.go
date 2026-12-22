@@ -79,6 +79,7 @@ type appModel struct {
 
 	delta         model.Delta // how this scan differs from the previous one
 	preview       model.FixPreview
+	previewed     model.Finding // what preview shows, wherever the cursor is now
 	previewAction int
 	status        string
 
@@ -229,6 +230,7 @@ type scannedMsg struct {
 	delta  model.Delta
 }
 type previewMsg struct {
+	finding model.Finding
 	preview model.FixPreview
 	err     error
 }
@@ -347,7 +349,7 @@ func (m *appModel) scanStatus() string {
 func previewCmd(e *core.Engine, f model.Finding) tea.Cmd {
 	return func() tea.Msg {
 		p, err := e.PreviewFix(f)
-		return previewMsg{preview: p, err: err}
+		return previewMsg{finding: f, preview: p, err: err}
 	}
 }
 
@@ -526,6 +528,7 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.preview = msg.preview
+		m.previewed = msg.finding
 		m.previewAction = 0
 		m.scroll = 0
 		m.mode = modePreview
@@ -1199,11 +1202,7 @@ func (m *appModel) keyPreview(key string) (tea.Model, tea.Cmd) {
 	case "esc", "n", "q":
 		m.mode = modeList
 	case "y", "enter":
-		if len(m.active) == 0 {
-			m.mode = modeList
-			return m, nil
-		}
-		f := m.active[m.cursor]
+		f := m.previewed
 		m.mode = modeApplying
 		m.applyLabel = f.Title
 		m.applyStartedAt, m.applyElapsed = time.Now(), 0

@@ -16,7 +16,7 @@ func previewModel(w, h int) *appModel {
 		model.SourceCompose, model.RemediationAuto, model.WithService("cache"))
 	return &appModel{
 		mode: modePreview, width: w, height: h, selected: map[string]bool{},
-		active:  []model.Finding{f},
+		active: []model.Finding{f}, previewed: f,
 		preview: model.FixPreview{FindingID: f.ID, Label: f.Title},
 	}
 }
