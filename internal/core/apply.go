@@ -310,7 +310,8 @@ func (e *Engine) undoAfterFailedFollowUp(ctx context.Context, a fix.Action, id s
 		return fmt.Errorf("%w, and restoring the original %s failed too (%v); checkpoint %s still holds it, "+
 			"restore it with `hostveil rollback %s`", cause, a.Path, err, id, id)
 	}
-	if err := e.runAfterWrite(ctx, a); err != nil {
+	// A cancelled request must not leave the service down under the restored file.
+	if err := e.runAfterWrite(context.WithoutCancel(ctx), a); err != nil {
 		_ = e.store.Discard(id)
 		return fmt.Errorf("%w; the original %s was restored, but running the commands again under it failed "+
 			"as well (%v), so the service may be down", cause, a.Path, err)

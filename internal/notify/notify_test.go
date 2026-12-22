@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/model"
@@ -64,8 +65,27 @@ func TestSendGenericJSONWebhook(t *testing.T) {
 	if err := Send(context.Background(), srv.Client(), srv.URL, "homelab", rep, delta); err != nil {
 		t.Fatalf("Send: %v", err)
 	}
-	if got.Host != "homelab" || got.Score != 55 || got.High != 1 || len(got.New) != 1 {
+	if got.Host != "homelab" || got.Score == nil || *got.Score != 55 || got.High != 1 || len(got.New) != 1 {
 		t.Fatalf("unexpected payload: %+v", got)
+	}
+}
+
+// A webhook's URL is its credential, and the error ends up in a cron mail or a log.
+func TestSendErrorsDoNotCarryTheURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close()
+	for _, u := range []string{srv.URL + "/hook/s3cret", "ftp://example.com/s3cret"} {
+		err := Send(context.Background(), nil, u, "box", model.Report{}, model.Delta{})
+		if err == nil || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("Send(%q) = %v, want an error without the secret", u, err)
+		}
+	}
+}
+
+func TestAnUnscoredScanIsNotReportedAsZero(t *testing.T) {
+	p := buildPayload("box", model.Report{}, model.Delta{})
+	if p.Score != nil || strings.Contains(p.Summary, "0/100") || !strings.Contains(p.Summary, "N/A") {
+		t.Errorf("payload = %+v, want no score", p)
 	}
 }
 

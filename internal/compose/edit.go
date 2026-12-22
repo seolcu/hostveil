@@ -405,9 +405,9 @@ func capName(s string) string {
 // RemoveVolume deletes the volume whose host source is source, in either the
 // short ("src:dst[:mode]") or the long (`source:`) form.
 func (d *Doc) RemoveVolume(service, source string) error {
-	want := strings.TrimSuffix(source, "/")
+	want := HostPath(source)
 	return d.RemoveSeqItem(service, "volumes", func(n *yaml.Node) bool {
-		return volumeSource(n) == want
+		return want != "" && volumeSource(n) == want
 	})
 }
 
@@ -423,9 +423,9 @@ func (d *Doc) SetVolumeReadOnly(service, source string) error {
 	if vols == nil {
 		return fmt.Errorf("service %q has no volumes", service)
 	}
-	want := strings.TrimSuffix(source, "/")
+	want := HostPath(source)
 	for _, entry := range vols.Content {
-		if volumeSource(entry) != want {
+		if want == "" || volumeSource(entry) != want {
 			continue
 		}
 		switch entry.Kind {
@@ -444,16 +444,29 @@ func (d *Doc) SetVolumeReadOnly(service, source string) error {
 	return fmt.Errorf("no volume from %s on service %q", source, service)
 }
 
-// volumeSource is a volume entry's host side, trailing slash trimmed, or ""
-// for an entry it cannot read.
+// HostPath trims a trailing slash from a volume's host side, so that "/srv" and
+// "/srv/" compare equal. "/" stays as it is: trimmed, it would equal an entry
+// that has no host side.
+func HostPath(src string) string {
+	if src == "/" {
+		return src
+	}
+	return strings.TrimSuffix(src, "/")
+}
+
+// volumeSource is a volume entry's host side as HostPath spells it, or "" for
+// an entry that has none.
 func volumeSource(n *yaml.Node) string {
 	switch n.Kind {
 	case yaml.ScalarNode:
-		src, _, _ := strings.Cut(n.Value, ":")
-		return strings.TrimSuffix(src, "/")
+		// Without a colon the entry is an anonymous volume and names only the
+		// path inside the container.
+		if src, _, ok := strings.Cut(n.Value, ":"); ok {
+			return HostPath(src)
+		}
 	case yaml.MappingNode:
 		if v := mapGet(n, "source"); v != nil {
-			return strings.TrimSuffix(v.Value, "/")
+			return HostPath(v.Value)
 		}
 	}
 	return ""

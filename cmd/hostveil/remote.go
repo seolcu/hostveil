@@ -22,6 +22,8 @@ func runRemoteScan(ctx context.Context, target, only, skip string) (model.Report
 		return model.Report{}, fmt.Errorf("invalid --ssh target %q", target)
 	}
 	remoteCmd := []string{"hostveil", "scan", "--json"}
+	// The remote shell splits on spaces, which a domain list may contain.
+	only, skip = strings.Join(strings.Fields(only), ""), strings.Join(strings.Fields(skip), "")
 	if only != "" {
 		remoteCmd = append(remoteCmd, "--only", only)
 	}

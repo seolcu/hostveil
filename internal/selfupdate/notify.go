@@ -55,9 +55,11 @@ func SaveCache(dir string, c Cache) {
 	_ = platform.WriteFileAtomic(filepath.Join(dir, cacheName), data, 0o600)
 }
 
-// Due reports whether the cache is old enough to ask again.
+// Due reports whether the cache is old enough to ask again. A check
+// dated more than an interval ahead means the clock was wrong when it was written.
 func (c Cache) Due(now time.Time) bool {
-	return now.Sub(c.CheckedAt) >= CheckInterval
+	age := now.Sub(c.CheckedAt)
+	return age >= CheckInterval || age <= -CheckInterval
 }
 
 // Notice is the one line an interface shows, or "" when no check has run, this

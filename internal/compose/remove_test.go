@@ -181,6 +181,29 @@ func TestSetVolumeReadOnlyOnTheLongForm(t *testing.T) {
 	}
 }
 
+// "/" with its slash trimmed is "", which is also the source of an entry that
+// has no host side.
+func TestEditingTheRootMountLeavesOtherVolumesAlone(t *testing.T) {
+	const src = "services:\n  app:\n    volumes:\n      - type: tmpfs\n        target: /run\n      - /cache\n      - /:/host\n"
+	d := loadOrFail(t, src)
+	if err := d.SetVolumeReadOnly("app", "/"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := render(t, d), strings.Replace(src, "/:/host", "/:/host:ro", 1); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	d = loadOrFail(t, src)
+	if err := d.RemoveVolume("app", "/"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := render(t, d), strings.Replace(src, "      - /:/host\n", "", 1); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if err := d.RemoveVolume("app", "/cache"); err == nil {
+		t.Error("an anonymous volume was removed by its container path")
+	}
+}
+
 func TestSetReadOnlyRootfsInsertsBothKeysTogether(t *testing.T) {
 	d := loadOrFail(t, "services:\n  app:\n    image: x   # keep me\n\n  db:\n    image: y\n")
 	if err := d.SetReadOnlyRootfs("app", []string{"/tmp", "/run"}); err != nil {

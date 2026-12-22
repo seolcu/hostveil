@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -60,7 +61,7 @@ func ShouldSend(mode Mode, report model.Report, delta model.Delta) bool {
 // Payload is the structured body sent to generic JSON webhooks.
 type Payload struct {
 	Host    string   `json:"host"`
-	Score   int      `json:"score"`
+	Score   *int     `json:"score"` // null when no domain ran
 	High    int      `json:"high"`
 	New     []string `json:"new,omitempty"`
 	Changed []string `json:"changed,omitempty"`
@@ -72,14 +73,14 @@ type Payload struct {
 func Send(ctx context.Context, client *http.Client, rawURL, host string, report model.Report, delta model.Delta) error {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return fmt.Errorf("invalid notification URL %q (want http:// or https://)", rawURL)
+		return errors.New("invalid notification URL (want http:// or https://)")
 	}
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
 
 	p := buildPayload(host, report, delta)
-	title := fmt.Sprintf("Hostveil: %s (score %d/100)", p.Host, p.Score)
+	title := fmt.Sprintf("Hostveil: %s (score %s)", p.Host, scoreText(report))
 
 	var body []byte
 	contentType := "application/json"
@@ -116,7 +117,12 @@ func Send(ctx context.Context, client *http.Client, rawURL, host string, report 
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return fmt.Errorf("sending notification: %w", err)
+		// url.Error prints the URL, and a webhook's URL is its credential.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
+		return fmt.Errorf("sending notification to %s: %w", u.Host, err)
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -147,19 +153,31 @@ func buildPayload(host string, report model.Report, delta model.Delta) Payload {
 		changedIDs = append(changedIDs, c.Current.ID)
 	}
 	var parts []string
-	parts = append(parts, fmt.Sprintf("Score: %d/100, HIGH active: %d", report.Score.Overall, high))
+	parts = append(parts, fmt.Sprintf("Score: %s, HIGH active: %d", scoreText(report), high))
 	if len(newIDs) > 0 {
 		parts = append(parts, "New: "+strings.Join(newIDs, ", "))
 	}
 	if len(changedIDs) > 0 {
 		parts = append(parts, "Changed: "+strings.Join(changedIDs, ", "))
 	}
+	var score *int
+	if report.Score.Applicable {
+		n := int(report.Score.Overall)
+		score = &n
+	}
 	return Payload{
 		Host:    host,
-		Score:   int(report.Score.Overall),
+		Score:   score,
 		High:    high,
 		New:     newIDs,
 		Changed: changedIDs,
 		Summary: strings.Join(parts, " | "),
 	}
+}
+
+func scoreText(report model.Report) string {
+	if !report.Score.Applicable {
+		return "N/A"
+	}
+	return fmt.Sprintf("%d/100", report.Score.Overall)
 }

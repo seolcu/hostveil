@@ -71,6 +71,9 @@ func cmdScan(ctx context.Context, args []string) int {
 		delta  model.Delta
 	)
 	if sshTarget != "" {
+		if notifyURL != "" && notifyMode == notify.ModeDrift {
+			fmt.Fprintln(os.Stderr, "hostveil: --notify-on drift compares with this host's last scan, which --ssh does not have, so nothing will be sent. Use --notify-on high or always.")
+		}
 		var rerr error
 		report, rerr = runRemoteScan(ctx, sshTarget, only, skip)
 		if rerr != nil {
