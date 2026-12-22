@@ -7,10 +7,7 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// modeModels builds one populated model per mode at the given size. Every
-// mode is represented, which the older per-mode assertions were not: the
-// theme test's mode list is a hand-written subset, so preview, history and
-// the rollback confirmation were never rendered by any assertion at all.
+// modeModels builds one populated model per mode at the given size.
 func modeModels(w, h int) map[string]*appModel {
 	r := layoutReport()
 	cps := []model.Checkpoint{
@@ -43,13 +40,7 @@ func modeModels(w, h int) map[string]*appModel {
 	return out
 }
 
-// modeNames is every mode, and the test below requires it to stay that way.
-//
-// It replaces a hand-written list inside modeModels that had fallen two
-// behind the enum: modeForceConfirm and modeLayout were never built, so
-// "every mode" meant eight of ten and the two screens most likely to be
-// reached in a bad moment (a declined rollback, and the picker) were
-// that no code composes.
+// modeNames is every mode. The test below fails when one is missing.
 var modeNames = map[mode]string{
 	modeScanning:        "scanning",
 	modeList:            "list",
@@ -67,9 +58,7 @@ var modeNames = map[mode]string{
 	modeAIContext:       "aicontext",
 }
 
-// A mode added without a name here is a mode no frame test renders, which is
-// exactly how the previous gap opened. Walking the enum's own range is what
-// makes that loud: modeCount is the only thing that has to be kept last.
+// A mode added without a name here would be rendered by no frame test.
 func TestEveryModeIsNamedForTheFrameTests(t *testing.T) {
 	for md := mode(0); md < modeCount; md++ {
 		if modeNames[md] == "" {
@@ -81,10 +70,8 @@ func TestEveryModeIsNamedForTheFrameTests(t *testing.T) {
 	}
 }
 
-// The frame must be exactly the terminal, in both axes, in every mode. This
-// one table is the regression net for the whole composer: a mode that forgets
-// to pad, one that overruns its budget, and one that emits a trailing newline
-// all show up here before they reach a terminal.
+// The frame is exactly the terminal, in both axes, in every mode. One row too many
+// scrolls the alt screen and one row too wide wraps in it.
 func TestEveryModeFillsExactlyTheTerminal(t *testing.T) {
 	sizes := []struct{ w, h int }{{200, 40}, {120, 34}, {100, 34}, {80, 24}, {60, 24}, {44, 20}}
 	for _, sz := range sizes {
@@ -102,9 +89,7 @@ func TestEveryModeFillsExactlyTheTerminal(t *testing.T) {
 	}
 }
 
-// The key hints live on the last row, always. Content-sized modes used to end
-// wherever their content did, so on a short detail view the hints sat in the
-// middle of the screen with an empty third below them.
+// The key hints live on the last row in every mode.
 func TestFooterIsPinned(t *testing.T) {
 	want := map[string]string{
 		"scanning": "ctrl+c quit", "list": "q quit", "detail": "q list",
@@ -115,10 +100,7 @@ func TestFooterIsPinned(t *testing.T) {
 	}
 	for name, m := range modeModels(100, 34) {
 		lines := strings.Split(m.View().Content, "\n")
-		// Compared without styling: the key in each hint is drawn in the
-		// accent and its description in slate, so the row is a run of escape
-		// sequences with the words spread through it. What is being asserted
-		// is where the hints are; their colour is ignored.
+		// Without styling, which splits the hints into escape sequences.
 		last := plain(lines[len(lines)-1])
 		if !strings.Contains(last, want[name]) {
 			t.Errorf("%s: last row should end the key hints (%q), got %q", name, want[name], last)
@@ -126,10 +108,8 @@ func TestFooterIsPinned(t *testing.T) {
 	}
 }
 
-// A model that has not seen a WindowSizeMsg has width and height 0. Drawing
-// into that meant strings.Repeat with a negative count and a negative row
-// budget; the fallback size is what keeps the first frame (and every model
-// built as a bare literal) renderable.
+// A model that has not seen a WindowSizeMsg has width and height 0, and still has
+// to render.
 func TestUnsetSizeRenders(t *testing.T) {
 	for _, md := range []mode{modeScanning, modeList} {
 		m := &appModel{mode: md}
@@ -145,10 +125,7 @@ func TestUnsetSizeRenders(t *testing.T) {
 	}
 }
 
-// The compact header is one row at every width, that is the purpose of
-// it. The full strip costs three to five rows and is worth it on the list;
-// repeating it over a detail view is what left an 80x24 terminal with half a
-// screen of chrome.
+// The compact header is one row at every width.
 func TestCompactHeaderIsOneRow(t *testing.T) {
 	for _, w := range []int{200, 100, 80, 44, 20} {
 		m := &appModel{mode: modeDetail, width: w, height: 30, report: layoutReport(), selected: map[string]bool{}}
@@ -162,9 +139,7 @@ func TestCompactHeaderIsOneRow(t *testing.T) {
 	}
 }
 
-// The after-fixes number is useful context, but it is optional context. On a
-// 60-column terminal it used to be clipped to "61 after f", which reads as a
-// rendering failure.
+// The after-fixes note is drawn whole or left out, never cut to "61 after f".
 func TestHeadroomIsEitherWholeOrOmitted(t *testing.T) {
 	for _, w := range []int{44, 60, 80, 120} {
 		m := modeModels(w, 24)["list"]
@@ -175,9 +150,7 @@ func TestHeadroomIsEitherWholeOrOmitted(t *testing.T) {
 	}
 }
 
-// clip bounds a row that is already styled. truncate cannot: it measures
-// runes, so it would charge a dozen columns for one escape sequence and cut
-// through the middle of it.
+// clip bounds a row that is already styled, so an escape sequence costs no columns.
 func TestClipCountsCellsNotBytes(t *testing.T) {
 	styled := "\x1b[38;2;255;0;0mhello\x1b[m world"
 	got := clip(styled, 5)
@@ -195,14 +168,8 @@ func TestClipCountsCellsNotBytes(t *testing.T) {
 	}
 }
 
-// The footer picks the key out of each hint and dims the rest, which is only
-// safe while it can tell a key from a word. Two of the hints are sentences,
-// and one of them is the confirmation for overwriting a file that rollback
-// refused to touch: a footer offering `any` as the key there is worse than a
-// footer with no colour at all.
-//
-// Asserted by rendering and asking which spans came back accented, because the
-// bug is entirely in what got the colour.
+// A footer hint that is a sentence must not have its first word drawn as a key. One
+// of them is the confirmation for overwriting a file rollback refused to touch.
 func TestOnlyRealKeysAreHighlightedInTheFooter(t *testing.T) {
 	m := modeModels(120, 30)["list"]
 

@@ -2,9 +2,8 @@ package model
 
 import "testing"
 
-// TestZeroValuesAreInert is the regression guard for the v2 footguns: the
-// zero value of both RemediationKind and Source must be the invalid
-// "unset" state, never a real, silently-valid default.
+// A zero value that meant a real kind or domain would give an incomplete
+// finding a fix button or a scoring axis.
 func TestZeroValuesAreInert(t *testing.T) {
 	var rem RemediationKind
 	if rem != RemediationUnset {
@@ -26,11 +25,8 @@ func TestZeroValuesAreInert(t *testing.T) {
 	}
 }
 
-// Ran and Complete differ on exactly one state, and everything downstream
-// depends on which one a caller reaches for. Scoring asks Ran, so a degraded
-// domain is still scored. Any claim about absence (the post-fix re-check
-// deciding a finding is gone, the clean-host guard) must ask Complete, or a
-// checker that saw half its ground gets to say nothing is there.
+// A claim of absence asks Complete. If the two agreed on a degraded domain, a
+// checker that saw half its ground could report a finding gone.
 func TestRanAndCompleteDifferOnlyOnDegraded(t *testing.T) {
 	for _, s := range []ScanState{ScanPending, ScanRunning, ScanDone, ScanSkipped, ScanDegraded, ScanError} {
 		if s == ScanDegraded {
@@ -50,15 +46,12 @@ func TestRanAndCompleteDifferOnlyOnDegraded(t *testing.T) {
 	}
 }
 
-// The predicate behind every "clean host" claim. It lived in the CLI
-// renderer, which is why the CLI was the only interface that refused to
-// call a host clean when its checkers had failed.
 func TestIncompleteDomains(t *testing.T) {
 	for name, tc := range map[string]struct {
 		domains []DomainResult
 		want    int
 	}{
-		// No scan behind the report, not "everything failed".
+		// No scan behind the report, which is different from everything failing.
 		"no domains at all": {nil, 0},
 		"all done": {[]DomainResult{
 			{Source: SourceCVE, State: ScanDone},
@@ -68,8 +61,6 @@ func TestIncompleteDomains(t *testing.T) {
 			{Source: SourceCVE, State: ScanSkipped},
 			{Source: SourceCompose, State: ScanDone},
 		}, 1},
-		// Degraded counts: it ran and was scored, but it did not cover
-		// its ground, so it cannot vouch for the host either.
 		"degraded counts": {[]DomainResult{
 			{Source: SourceCompose, State: ScanDegraded},
 		}, 1},
@@ -117,8 +108,6 @@ func TestFindingValidate(t *testing.T) {
 		t.Errorf("well-formed finding failed validation: %v", err)
 	}
 
-	// A finding missing its remediation (built via struct literal, the v2
-	// mistake) must be rejected.
 	bad := Finding{ID: "x", Title: "t", Source: SourceCompose}
 	if err := bad.Validate(); err == nil {
 		t.Error("finding with unset remediation passed validation")
@@ -130,10 +119,7 @@ func TestFindingValidate(t *testing.T) {
 	}
 }
 
-// TestAxisCapsSumTo100 guards the unenforced scoring invariant: when every
-// axis runs, the overall score is a plain 100 − Σpenalty, which only holds
-// if the axis caps sum to exactly 100. A future axis edit that breaks this
-// silently distorts renormalization, so pin it here.
+// The caps are published as shares of 100.
 func TestAxisCapsSumTo100(t *testing.T) {
 	sum := 0
 	for _, def := range axisDefs {
@@ -144,19 +130,8 @@ func TestAxisCapsSumTo100(t *testing.T) {
 	}
 }
 
-// TestAllSourcesConsistent used to check that every domain in AllSources
-// was Valid, had a String, and owned an axis: all three of which are now
-// true by construction, since AllSources and axisDefs are both projections
-// of sourceDefs and Valid is membership in it. Asserting them here would
-// only be checking that the table equals itself.
-//
-// The assertion that survives the collapse is the one about identity: the string columns are keys. name is the
-// finding-ID prefix and the first field of Finding.Key(); axisID keys the
-// axis a UI renders. Two rows sharing either would merge two domains into
-// one wherever those keys are used, and nothing about a table prevents a
-// copy-pasted row. The coverage half of the old test moved to
-// TestEverySourceConstHasATableRow, which walks the const range and so can
-// still see a domain the table forgot.
+// Name is the finding-ID prefix and axisID keys the axis a UI renders, so a
+// duplicate would merge two domains.
 func TestSourceKeyColumnsAreDistinct(t *testing.T) {
 	assertDistinct(t, AllSources(), Source.String)
 	assertDistinct(t, AllSources(), Source.Label)
@@ -173,20 +148,8 @@ func TestSourceKeyColumnsAreDistinct(t *testing.T) {
 	}
 }
 
-// Label must stay empty for everything that is not a domain.
-//
-// This is the guard the display tables did not have. The name was written
-// out twice (a switch in the TUI, an object literal in the dashboard's
-// JavaScript) and when the sysctl domain landed neither copy grew a tenth
-// entry. The dashboard built its filter chips by looking each source up in
-// that table and dropping the misses, so eight kernel-hardening findings
-// became unfilterable, and the domain's failures announced themselves as
-// "10 failed". Nothing failed to compile, and no test noticed.
-//
-// That every *real* domain has a label is now checked by walking the const
-// range in TestEverySourceConstHasATableRow. What still has to be pinned
-// here is the other end: Label returns "" for a non-domain, which is what makes a forgotten row show up as
-// a failing test instead of shipping as a plausible-looking lowercase name.
+// Label has no fallback, so a domain with a missing row fails
+// TestEverySourceConstHasATableRow instead of rendering a plausible name.
 func TestOnlyRealDomainsHaveLabels(t *testing.T) {
 	for _, s := range []Source{SourceUnset, sourceCount, -1, 99} {
 		if got := s.Label(); got != "" {
@@ -236,9 +199,7 @@ func TestScorePenalizesCorrectAxis(t *testing.T) {
 			}
 		}
 	}
-	// Penalties are a share of each axis's own cap, so they are not
-	// comparable across axes. Scores are: an Exposed finding must cost more
-	// of its axis than a Medium one costs of its own.
+	// Penalties are shares of each axis's own cap; only scores compare.
 	if ssh.Score >= compose.Score {
 		t.Errorf("high axis scored %d, medium axis %d; high must cost more", ssh.Score, compose.Score)
 	}
@@ -264,10 +225,8 @@ func TestScoreExcludesFixed(t *testing.T) {
 	}
 }
 
-// TestScoreRenormalizesWhenCVESkipped verifies the N/A behavior: when the
-// optional CVE domain does not run, its axis is N/A and the same set of
-// non-CVE findings yields a *lower* score than when every axis counts,
-// because the penalty is renormalized over a smaller cap sum.
+// The CVE domain is optional. Skipped, its axis is N/A and the same findings
+// score lower, because the penalty is spread over fewer axes.
 func TestScoreRenormalizesWhenCVESkipped(t *testing.T) {
 	findings := []Finding{
 		NewFinding("compose.ds016", "docker socket", SeverityHigh, SourceCompose, RemediationReview),
@@ -294,9 +253,6 @@ func TestScoreRenormalizesWhenCVESkipped(t *testing.T) {
 	}
 }
 
-// A domain that ran but covered only part of its ground is scored (partial
-// evidence beats none) but flagged, so a UI never presents an incomplete
-// axis as a plain clean result.
 func TestScoreFlagsDegradedAxis(t *testing.T) {
 	states := map[Source]ScanState{SourceCompose: ScanDone, SourceCVE: ScanDegraded}
 	axes := axesBySource(ScoreReport(nil, states))
@@ -309,7 +265,6 @@ func TestScoreFlagsDegradedAxis(t *testing.T) {
 	}
 }
 
-// Error and Skipped both mean "did not run", so both drop out of scoring.
 func TestScoreExcludesErroredAxis(t *testing.T) {
 	states := map[Source]ScanState{SourceCompose: ScanDone, SourceCVE: ScanError}
 	if cve := axesBySource(ScoreReport(nil, states))[SourceCVE]; cve.Applicable {
@@ -317,10 +272,12 @@ func TestScoreExcludesErroredAxis(t *testing.T) {
 	}
 }
 
-// A nil map keeps the "score a bare set of findings" convention: every axis
-// applicable, nothing degraded.
 func TestScoreNilStatesMeansEverythingRan(t *testing.T) {
-	for _, ax := range ScoreReport(nil, nil).Axes {
+	got := ScoreReport(nil, nil)
+	if !got.Applicable {
+		t.Error("nil states means every domain ran, which is applicable")
+	}
+	for _, ax := range got.Axes {
 		if !ax.Applicable || ax.Degraded {
 			t.Errorf("axis %s: applicable=%v degraded=%v, want true/false", ax.ID, ax.Applicable, ax.Degraded)
 		}
@@ -335,10 +292,7 @@ func axesBySource(s ScoreBreakdown) map[Source]ScoreAxis {
 	return m
 }
 
-// The regression this whole model exists for: summing severities meant two
-// top-severity findings exhausted an axis and every finding after that was
-// free. An
-// axis pinned at 0 cannot tell a bad host from a catastrophic one.
+// An axis pinned at 0 cannot tell a bad host from a catastrophic one.
 func TestScoreDoesNotSaturateOnASecondTopFinding(t *testing.T) {
 	one := ScoreReport([]Finding{
 		NewFinding("cve.outdated-image", "a", SeverityHigh, SourceCVE, RemediationReview, WithService("a")),
@@ -365,7 +319,6 @@ func TestScoreDoesNotSaturateOnASecondTopFinding(t *testing.T) {
 	}
 }
 
-// Every finding must cost something, no matter how many precede it.
 func TestScoreIsMonotonic(t *testing.T) {
 	var findings []Finding
 	prev := uint8(100)
@@ -383,14 +336,7 @@ func TestScoreIsMonotonic(t *testing.T) {
 	}
 }
 
-// A finding with no fix still counts: claiming otherwise would be its
-// own lie. RemediationUnavailable used to be discounted (a fixed divisor on its
-// weight, on the argument that every image ships some CVE with no upstream
-// patch and charging those in full pins the axis at 0 for a well-maintained
-// host). That discount was removed as a deliberate simplification (the
-// divisor had no derivation the way topHalves or the harmonic repeat-damping
-// do) so an Unavailable finding must now cost exactly what an otherwise
-// identical actionable finding costs, severity for severity.
+// A finding with no fix is still a risk, so it costs what a fixable one does.
 func TestScoreChargesUnavailableAtFullWeight(t *testing.T) {
 	actionable := ScoreReport([]Finding{
 		NewFinding("cve.outdated-image", "a", SeverityHigh, SourceCVE, RemediationReview),
@@ -405,8 +351,6 @@ func TestScoreChargesUnavailableAtFullWeight(t *testing.T) {
 	}
 }
 
-// A small cap used to be its own bug: fileperms caps at 6, so one High
-// (penalty 8) clamped past the cap and zeroed the axis completely.
 func TestScoreSmallCapAxisIsNotZeroedByOneFinding(t *testing.T) {
 	sb := ScoreReport([]Finding{
 		NewFinding("fileperms.shadow", "world-readable", SeverityHigh, SourceFilePerms, RemediationManual),
@@ -418,11 +362,7 @@ func TestScoreSmallCapAxisIsNotZeroedByOneFinding(t *testing.T) {
 	}
 }
 
-// A score with no axis behind it is not a perfect score. Every axis is
-// excluded when no domain ran, leaving nothing to renormalize over, and
-// the arithmetic fell out at 100, so a host the scan could not look at was
-// reported as flawless. That is the same lie the per-axis N/A exists to
-// prevent, surviving in the one number the whole tool is judged on.
+// A host the scan could not look at must not read as a perfect 100.
 func TestAScoreWithNoDomainsIsNotApplicable(t *testing.T) {
 	states := map[Source]ScanState{}
 	for _, s := range AllSources() {
@@ -443,7 +383,6 @@ func TestAScoreWithNoDomainsIsNotApplicable(t *testing.T) {
 	}
 }
 
-// The flag must be true on any ordinary scan, or it means nothing.
 func TestAScoreWithAnyDomainIsApplicable(t *testing.T) {
 	states := map[Source]ScanState{}
 	for _, s := range AllSources() {
@@ -457,12 +396,5 @@ func TestAScoreWithAnyDomainIsApplicable(t *testing.T) {
 	}
 	if got.Overall != 100 {
 		t.Errorf("a clean host with one domain scanned should score 100, got %d", got.Overall)
-	}
-}
-
-// The nil-states convention ("every domain ran") must stay applicable.
-func TestNilStatesScoresAsApplicable(t *testing.T) {
-	if got := ScoreReport(nil, nil); !got.Applicable {
-		t.Error("nil states means every domain ran, which is applicable")
 	}
 }

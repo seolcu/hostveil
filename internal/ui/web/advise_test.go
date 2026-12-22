@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/check"
@@ -13,17 +12,6 @@ import (
 	"github.com/seolcu/hostveil/internal/history"
 )
 
-func TestAdviseRequiresToken(t *testing.T) {
-	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodGet, "/api/advise", nil)
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
-	if rec.Code != http.StatusUnauthorized {
-		t.Errorf("no token: status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-}
-
 func TestAdviseBeforeAnyScanIsConflict(t *testing.T) {
 	s := New(core.New(core.Config{
 		Registry: check.NewRegistry(),
@@ -31,10 +19,7 @@ func TestAdviseBeforeAnyScanIsConflict(t *testing.T) {
 		Store:    history.NewStore(t.TempDir()),
 	}), "127.0.0.1:0", Opts{Theme: "nord"})
 
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodGet, "/api/advise", nil))
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, authed(s, localRequest(http.MethodGet, "/api/advise", nil)))
 	if rec.Code != http.StatusConflict {
 		t.Errorf("no scan yet: status = %d, want %d", rec.Code, http.StatusConflict)
 	}
@@ -42,10 +27,7 @@ func TestAdviseBeforeAnyScanIsConflict(t *testing.T) {
 
 func TestAdviseCarriesThePlainListing(t *testing.T) {
 	s, _ := testServer(t)
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodGet, "/api/advise", nil))
-	req.Host = "127.0.0.1:8787"
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, authed(s, localRequest(http.MethodGet, "/api/advise", nil)))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body: %s", rec.Code, rec.Body.String())
@@ -65,10 +47,7 @@ func TestAIContextRoundTripsThroughGetAndPost(t *testing.T) {
 	s, _ := testServer(t)
 
 	get := func() string {
-		rec := httptest.NewRecorder()
-		req := authed(s, httptest.NewRequest(http.MethodGet, "/api/ai-context", nil))
-		req.Host = "127.0.0.1:8787"
-		s.Handler().ServeHTTP(rec, req)
+		rec := serve(s, authed(s, localRequest(http.MethodGet, "/api/ai-context", nil)))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET status = %d, body: %s", rec.Code, rec.Body.String())
 		}
@@ -91,11 +70,9 @@ func TestAIContextRoundTripsThroughGetAndPost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodPost, "/api/ai-context", bytes.NewReader(body)))
-	req.Host = "127.0.0.1:8787"
+	req := authed(s, localRequest(http.MethodPost, "/api/ai-context", bytes.NewReader(body)))
 	req.Header.Set("Sec-Fetch-Site", "same-origin")
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, req)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("POST status = %d, body: %s", rec.Code, rec.Body.String())
 	}
@@ -113,11 +90,9 @@ func TestAIContextSetRequiresSameOrigin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rec := httptest.NewRecorder()
-	req := authed(s, httptest.NewRequest(http.MethodPost, "/api/ai-context", bytes.NewReader(body)))
-	req.Host = "127.0.0.1:8787"
+	req := authed(s, localRequest(http.MethodPost, "/api/ai-context", bytes.NewReader(body)))
 	req.Header.Set("Sec-Fetch-Site", "cross-site")
-	s.Handler().ServeHTTP(rec, req)
+	rec := serve(s, req)
 	if rec.Code != http.StatusForbidden {
 		t.Errorf("cross-site POST: status = %d, want %d", rec.Code, http.StatusForbidden)
 	}

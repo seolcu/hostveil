@@ -12,44 +12,10 @@ import (
 )
 
 // visibleWidth is the rendered column count of a line, ignoring ANSI colour.
-func visibleWidth(s string) int {
-	var b strings.Builder
-	for i := 0; i < len(s); {
-		if s[i] == 0x1b { // skip an escape sequence up to its final 'm'
-			for i < len(s) && s[i] != 'm' {
-				i++
-			}
-			i++
-			continue
-		}
-		_, size := decodeRune(s[i:])
-		b.WriteString(s[i : i+size])
-		i += size
-	}
-	// Columns. Counting runes here made this helper agree with
-	// the rune-counting truncate it was supposed to be checking, so a cell
-	// twice as wide as its budget measured as exactly fitting.
-	return textwidth.Of(b.String())
-}
+func visibleWidth(s string) int { return textwidth.Of(plain(s)) }
 
-func decodeRune(s string) (rune, int) {
-	for i, r := range s {
-		if i == 0 {
-			return r, len(string(r))
-		}
-	}
-	return 0, 1
-}
-
-// layoutReport has every domain, which is what a real host produces and what
-// made the axes strip too wide for any ordinary terminal: the reason the
-// arrangements exist at all.
-//
-// Derived from AllSources. A hand-written list was written out by
-// hand at nine and stayed there while three more domains arrived, so the
-// frame-width tests that lean on this fixture were measuring a strip three
-// cells narrower than the one a user sees, and the sentence above it said
-// "all nine" for two releases after that stopped being true.
+// layoutReport has every domain, as a real host's report does. It is derived from
+// AllSources so a new domain widens the strip under test.
 func layoutReport() model.Report {
 	axes := []model.ScoreAxis{}
 	for _, src := range model.AllSources() {
@@ -59,9 +25,8 @@ func layoutReport() model.Report {
 	}
 	axes[2].Applicable = false // an N/A axis
 	axes[4].Degraded = true    // and a degraded one
-	// Far more findings than fit any viewport under test: with a short list
-	// the frame is bounded by the content, and
-	// a wrong reservation never shows up.
+	// Far more findings than fit any viewport under test, or the content would
+	// bound the frame and hide a wrong row reservation.
 	var fs []model.Finding
 	for i := 0; i < 60; i++ {
 		fs = append(fs, model.NewFinding("cve.outdated-image",
@@ -72,16 +37,8 @@ func layoutReport() model.Report {
 	return model.Report{Findings: fs, Score: model.ScoreBreakdown{Overall: 42, Axes: axes}}
 }
 
-// The frame must fit the terminal it is drawn into. In alt-screen mode a line
-// wider than the screen wraps, pushing every
-// row below it down and off the bottom of the frame.
-//
-// Three separate defects violated this. The axes strip joined all nine
-// domains into one 213-column row. truncate() returned its input unchanged
-// whenever max < 4, so findingRow's m.width-46 went negative on a narrow
-// terminal and stopped truncating titles at all: a narrower terminal
-// produced longer lines. And the list reserved a hardcoded 8 rows for the
-// chrome around it, which was wrong as soon as the header grew.
+// The frame must fit the terminal it is drawn into. In alt-screen mode a wider line
+// wraps and pushes every row below it off the bottom.
 func TestFrameFitsTerminalWidth(t *testing.T) {
 	r := layoutReport()
 	for _, w := range []int{200, 120, 100, 80, 72, 60, 50, 44} {
@@ -99,17 +56,8 @@ func TestFrameFitsTerminalWidth(t *testing.T) {
 	}
 }
 
-// The frame is exactly as tall as the terminal.
-//
-// "No taller" was the old assertion, and it let the footer float: a short
-// list drew its key hints directly under the last row and left the bottom
-// third of the alt screen empty, which reads as a half-drawn program. Exact
-// height is what pins the footer to the last line, so the composer pads the
-// body to the full height.
-//
-// It also has to stay exact from the other direction: the count is
-// separators + 1, so a single trailing newline makes the frame h+1 rows and
-// scrolls the alt screen by one.
+// The frame is exactly as tall as the terminal: shorter leaves the footer
+// floating, and a trailing newline scrolls the alt screen by one.
 func TestFrameFitsTerminalHeight(t *testing.T) {
 	r := layoutReport()
 	for _, w := range []int{120, 80, 60, 44} {
@@ -132,11 +80,8 @@ func TestFrameFitsTerminalHeight(t *testing.T) {
 	}
 }
 
-// The preview warning is the one place a fix says what it cannot undo, and it
-// was rendered as a single unwrapped line. On a terminal narrower than the
-// warning it ran off the edge and was clipped mid-sentence, in the exec case
-// exactly at "There is no rollback", losing the reason that follows. Every
-// line of every mode must fit the width it is drawn into.
+// The preview warning is the one place a fix says what it cannot undo, so it must
+// wrap. Clipped, an exec action's warning loses the reason there is no rollback.
 func TestPreviewAndHistoryFitTerminalWidth(t *testing.T) {
 	longWarn := "This recreates the container: the service goes down briefly and comes " +
 		"back on a different image. There is no rollback checkpoint: exec fixes are " +
@@ -170,9 +115,6 @@ func TestPreviewAndHistoryFitTerminalWidth(t *testing.T) {
 				t.Errorf("%s width=%d: line is %d columns:\n  %q", name, m.width, got, line)
 			}
 		}
-		// Both are height-bounded now. The preview used to be content-sized,
-		// which is why its key hints appeared wherever the diff happened to
-		// end; every mode goes through the same composer and fills the frame.
 		if got := strings.Count(content, "\n") + 1; got != m.height {
 			t.Errorf("%s height=%d: frame is %d lines", name, m.height, got)
 		}
@@ -181,10 +123,8 @@ func TestPreviewAndHistoryFitTerminalWidth(t *testing.T) {
 
 var ansiSeq = regexp.MustCompile("\x1b\\[[0-9;]*m")
 
-// The theme picker is drawn with the widest fixed-width row in the interface
-// (a padded name plus a five-color swatch) so it is the mode most likely to
-// overrun a narrow terminal. It must fit every width like the rest, and the
-// swatch must be dropped whole when it does not.
+// The theme picker has the widest fixed-width row in the interface, a padded name
+// and a five-color swatch. The swatch is dropped whole when it does not fit.
 func TestThemePickerFitsTerminalWidth(t *testing.T) {
 	for _, w := range []int{120, 80, 72, 60, 44, 30, 20} {
 		m := &appModel{mode: modeTheme, width: w, height: 30, report: layoutReport(), selected: map[string]bool{}}
@@ -197,11 +137,7 @@ func TestThemePickerFitsTerminalWidth(t *testing.T) {
 	}
 }
 
-// The rail has three tiers of the same row budget, and the one that matters is
-// that the gaps go before a domain does. Twelve domains packed into
-// twenty-four rows with nothing between any two is the thing that was called
-// hard to read; a blank line between blocks fixes it and costs a row each,
-// which not every terminal has.
+// When rows run short the rail gives up the gaps between domains before a domain.
 func TestTheRailSpendsRowsOnGapsOnlyAfterItHasEveryDomain(t *testing.T) {
 	m := modeModels(150, 60)["list"]
 	n := len(m.report.Score.Axes)
@@ -228,7 +164,7 @@ func TestTheRailSpendsRowsOnGapsOnlyAfterItHasEveryDomain(t *testing.T) {
 			"blocks; the indent alone is what was called hard to read")
 	}
 
-	// One row short of airy: every domain survives, the gaps do not.
+	// One row short of the gaps: every domain survives.
 	tight := m.railRows(24, 3*n-1)
 	if got := countDomains(tight); got != n {
 		t.Errorf("at one row below airy the rail dropped to %d of %d domains; the "+

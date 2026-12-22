@@ -14,32 +14,20 @@ import (
 )
 
 // This file owns the shape of the screen: how a frame is assembled, how tall
-// each region is, and what happens when the terminal is too small for all of
-// it. No mode composes its own frame.
-//
-// It replaces a scheme where every view appended to a strings.Builder and the
-// two scrolling views worked out their row budget by counting the newlines of
-// chrome they had *already rendered* (`reserved := strings.Count(hdr, "\n") +
-// strings.Count(ftr, "\n") + 3`). That arithmetic was the direct cause of two
-// separate fixed bugs, because it had to be re-derived by hand every time the
-// chrome changed, and getting it wrong pushed the key hints off the bottom of
-// the alt screen with nothing to say they had gone. Here the chrome is
-// measured first and the body is *told* what it may use.
+// each region is, and what gives way when the terminal is too small. No mode
+// composes its own frame. The chrome is measured first and the body is told how
+// many rows it may use, which keeps the key hints on the last row.
 
 // minBodyRows is how much room the findings list must keep for the full axes
-// strip to be worth drawing. Below it the header drops to the one-line tier:
-// a score breakdown is context, and context that leaves no room for the thing
-// it is context *for* is worse than no context.
+// strip to be drawn. Below it the header drops to the one-line tier.
 const minBodyRows = 6
 
-// minChipRows is how many findings must remain visible for the chip row to
-// be worth its own row. Below it the summary would be competing with the
-// thing it summarises for the same three lines.
+// minChipRows is how many findings must stay visible for the chip row to be
+// drawn.
 const minChipRows = 4
 
 // Fallback terminal size, used until the first WindowSizeMsg arrives and by
-// every model built as a bare struct literal (which is how the layout tests
-// and several call sites build one). 80x24 is the floor every terminal meets.
+// models the tests build as struct literals.
 const (
 	fallbackWidth  = 80
 	fallbackHeight = 24
@@ -53,9 +41,8 @@ const (
 	hdrFull                      // gauge + axes strip + delta line
 )
 
-// header is what a mode asks for. right fills the compact tier's third slot
-// with a mode marker ("FIX PREVIEW"); when it is empty the slot falls back to
-// naming the weakest axes, so the row is never wasted.
+// header is what a mode asks for. right is the compact tier's mode marker
+// ("FIX PREVIEW"); when it is empty the slot names the weakest axes.
 type header struct {
 	kind  headerKind
 	right string
@@ -65,43 +52,32 @@ func noHeader() header                  { return header{kind: hdrNone} }
 func compactHeader(right string) header { return header{kind: hdrCompact, right: right} }
 func fullHeader() header                { return header{kind: hdrFull} }
 
-// compose renders one whole screen, and is the only place a frame is
-// assembled.
+// compose renders one whole screen, and is the only place a frame is assembled.
 //
-//	hdr    which header tier the mode wants. compose may downgrade hdrFull
-//	       when the screen is too short to spend the rows on it.
-//	title  extra chrome rows under the header: a modal's label. Already
-//	       styled.
-//	hint   key bindings for the footer, which is pinned to the last row.
-//	fill   draws the body. Called exactly once, with the number of rows it
-//	       may use. Returning fewer pads the bottom; returning more is cut.
+//	hdr    which header tier the mode wants. compose may downgrade hdrFull.
+//	title  styled rows under the header: a modal's label.
+//	hint   key bindings for the footer, pinned to the last row.
+//	fill   draws the body. Called once with the number of rows it may use;
+//	       fewer are padded and more are cut.
 //
-// The result is exactly m.height lines with no trailing newline. The trailing
-// newline matters: the height test counts separators, so one stray "\n" makes
-// the frame h+1 rows and scrolls the alt screen.
+// The result is exactly m.height lines with no trailing newline, which would
+// add a row and scroll the alt screen.
 func (m *appModel) compose(hdr header, title []string, hint string, fill func(rows int) []string) string {
 	m.fitSize()
 	w, h := m.width, m.height
 
-	// The footer is costed first because it is the one region that must
-	// survive: it is where every key binding is documented, and a user who
-	// cannot see it has no way to find out what to press.
+	// The footer is costed first because it must survive: it is the only place
+	// the key bindings are shown.
 	ftr := m.footerRows(hint)
 
 	top := m.headerRows(hdr, len(ftr))
-	// The title belongs to the body: it names what the
-	// screen below it is about (the fix being previewed, the checkpoint being
-	// rolled back) so it takes the body's margin and lines up with the first
-	// thing it introduces. Left at column 0 it sat under the gauge and over a
-	// body two columns in, which reads as two screens stacked.
+	// The title introduces the body, so it takes the body's margin.
 	top = append(top, indentRows(title, bodyInset)...)
 	if len(top) > 0 {
 		top = append(top, m.rule(m.ruleRow(), "┬"))
 	}
 
-	// Shed chrome from the bottom of the header up (the rule first, then the
-	// delta line, then axis rows), so what is
-	// lost is always the least informative thing left.
+	// Shed chrome from the bottom of the header up, least informative first.
 	for len(top)+len(ftr) > h && len(top) > 0 {
 		top = top[:len(top)-1]
 	}
@@ -122,9 +98,8 @@ func (m *appModel) compose(hdr header, title []string, hint string, fill func(ro
 	return strings.Join(out, "\n")
 }
 
-// fitSize substitutes a usable terminal size for an unset one. Without it a
-// model that has not seen a WindowSizeMsg draws with width 0, which means
-// strings.Repeat with a negative count and a negative row budget.
+// fitSize substitutes a usable terminal size for an unset one, which would give
+// strings.Repeat a negative count.
 func (m *appModel) fitSize() {
 	if m.width <= 0 {
 		m.width = fallbackWidth
@@ -134,64 +109,46 @@ func (m *appModel) fitSize() {
 	}
 }
 
-// headerRows renders the requested tier, downgrading hdrFull when the axes
-// strip would not leave the body enough room. footerRows is how tall the
-// footer turned out to be; the decision needs it, and only compose knows.
+// headerRows renders the requested tier, downgrading hdrFull when it would not
+// leave the body enough room above a footer of footerRows.
 func (m *appModel) headerRows(hdr header, footerRows int) []string {
 	switch hdr.kind {
 	case hdrNone:
 		return nil
 	case hdrFull:
-		// Two tiers of full header, then the compact row. The coverage
-		// notices are the part that varies with the host
-		// (a host with no Docker, no Trivy and no systemd
-		// contributes three rows the same screen did not have to find on the
-		// developer's laptop) so they are given up before the axes strip
-		// they annotate, instead of taking the whole header down with them.
-		full := m.fullHeaderRows()
+		// Two tiers of full header, then the compact row. The coverage notices
+		// grow with the number of domains this host could not run, so they are
+		// given up before the axes strip.
+		full := m.fullHeaderRows(true)
 		if m.height-len(full)-1-footerRows >= minBodyRows {
 			return full
 		}
-		if bare := m.fullHeaderRowsWithout(coverage); m.height-len(bare)-1-footerRows >= minBodyRows {
+		if bare := m.fullHeaderRows(false); m.height-len(bare)-1-footerRows >= minBodyRows {
 			return bare
 		}
 	}
 	return []string{m.topRow(hdr.right)}
 }
 
-// headerPart names an optional region of the full header, for the callers
-// that build it without one.
-type headerPart int
-
-const coverage headerPart = iota
-
-// fullHeaderRows is the list's header, in the order the dashboard stacks the
-// same information: the brand and exposure gauge, the per-axis bars, what
-// moved since the last scan, then which domains did not fully cover their
-// ground.
-func (m *appModel) fullHeaderRows() []string {
-	return m.fullHeaderRowsWithout(-1)
-}
-
-func (m *appModel) fullHeaderRowsWithout(omit headerPart) []string {
+// fullHeaderRows is the list's header, in the dashboard's order: the brand and
+// gauge, the per-axis bars, what moved since the last scan, then which domains
+// were not fully covered.
+func (m *appModel) fullHeaderRows(coverage bool) []string {
 	s := m.sty()
 	out := []string{s.dim.Render(m.gl.Of(glyph.Brand)+" ") + s.brand.Render("Hostveil") + "   " +
 		m.gaugeRow(gaugeMeterWidth(m.width))}
 	if d := m.deltaLine(); d != "" {
 		out = append(out, d)
 	}
-	if omit != coverage {
+	if coverage {
 		out = append(out, m.coverageRows()...)
 	}
 	return out
 }
 
-// topRow is the compact tier: one row, at every width, ever.
-//
-// Four segments joined by three spaces. When they do not fit, the meter is
-// squeezed before anything is dropped, and only then are segments dropped
-// right to left: the brand is what identifies the program and is never one
-// of them.
+// topRow is the compact tier: one row at every width. When its segments do not
+// fit, the meter shrinks first and then segments are dropped from the right. The
+// brand is never dropped.
 func (m *appModel) topRow(right string) string {
 	s := m.sty()
 	brand := s.dim.Render(m.gl.Of(glyph.Brand)+" ") + s.brand.Render("Hostveil")
@@ -222,31 +179,22 @@ func (m *appModel) topRow(right string) string {
 	return brand // not even the gauge fits; clip() guards the rest
 }
 
-// gaugeRow is "SECURITY ▊▊▊░░ 62/100" with a meter of the given width. The
-// literal SECURITY is intentional and required: it is how both header
-// tiers stay recognisably the same instrument.
+// gaugeRow is "SECURITY ▊▊▊░░ 62/100" with a meter of the given width. Both
+// header tiers use it.
 func (m *appModel) gaugeRow(meterW int) string {
 	s := m.sty()
-	// A report where no domain ran has no score to draw. An empty meter
-	// beside a number would read as "0/100: terrible host", the opposite
-	// of "nothing was examined".
+	// Nothing ran, so there is no score. An empty meter would read as 0/100.
 	if m.report.Domains != nil && !m.report.Score.Applicable {
 		return s.dim.Render("SECURITY ") + s.dim.Render("N/A: nothing could be scanned")
 	}
 	sc := m.report.Score.Overall
 	row := s.dim.Render("SECURITY ") + s.meter(sc, meterW, s.band(sc)) +
 		s.bone.Render(fmt.Sprintf(" %d", sc)) + s.dim.Render("/100")
-	// The headroom, where there is any. A host whose remaining findings are
-	// all Manual sees nothing here, as intended: an arrow to the
-	// number it started from would say the fixes are worth nothing, and this
-	// line is the one place every arrangement shares.
+	// Headroom reports nothing when no Auto fix would move the score.
 	if after, ok := m.report.Score.Headroom(); ok {
 		note := s.dim.Render(fmt.Sprintf("   %d after safe fixes", after))
-		// Both callers put this gauge after the brand and the same three-space
-		// gap. On a narrow terminal the meter already shrinks, but the optional
-		// headroom used to ignore the remaining width and was clipped halfway
-		// through "after fixes". A half sentence is not a compact label; omit
-		// the optional note when it cannot fit in full.
+		// Both callers put the gauge after the brand and a three-space gap. The
+		// note is dropped when it does not fit in full.
 		brand := m.gl.Of(glyph.Brand) + " Hostveil   "
 		if lipgloss.Width(brand)+lipgloss.Width(row)+lipgloss.Width(note) <= m.width {
 			row += note
@@ -255,9 +203,9 @@ func (m *appModel) gaugeRow(meterW int) string {
 	return row
 }
 
-// gaugeMeterWidth shrinks the full header's meter on a narrow terminal.
-// Everything around it is fixed width: "▚ " + "Hostveil" + a three-space gap
-// + "SECURITY " + " NNN" + "/100".
+// gaugeMeterWidth shrinks the full header's meter on a narrow terminal. The
+// chrome is "▚ " + "Hostveil" + a three-space gap + "SECURITY " + " NNN" +
+// "/100".
 func gaugeMeterWidth(w int) int {
 	const chrome = 2 + 8 + 3 + 9 + 4 + 4
 	if w > 0 && w-chrome < 18 {
@@ -266,9 +214,7 @@ func gaugeMeterWidth(w int) int {
 	return 18
 }
 
-// axisDigest names the two weakest applicable axes. It is the compact tier's
-// stand-in for the strip: not the whole breakdown, but enough to say where
-// the score is being lost without spending nine rows saying it.
+// axisDigest names the two weakest applicable axes, for the compact tier.
 func (m *appModel) axisDigest() string {
 	var ax []model.ScoreAxis
 	for _, a := range m.report.Score.Axes {
@@ -279,8 +225,7 @@ func (m *appModel) axisDigest() string {
 	if len(ax) == 0 {
 		return ""
 	}
-	// Stable, so ties keep axisDefs order and the digest does not flicker
-	// between two equally weak domains.
+	// Stable, so equally weak domains do not swap places between renders.
 	sort.SliceStable(ax, func(i, j int) bool { return ax[i].Score < ax[j].Score })
 	if len(ax) > 2 {
 		ax = ax[:2]
@@ -292,7 +237,7 @@ func (m *appModel) axisDigest() string {
 	return "weakest " + strings.Join(parts, " · ")
 }
 
-// deltaDigest is deltaLine compressed into one field for the compact tier.
+// deltaDigest is deltaLine shortened for the compact tier.
 func (m *appModel) deltaDigest() string {
 	if !m.delta.HasChanges() {
 		return ""
@@ -311,8 +256,8 @@ func (m *appModel) deltaDigest() string {
 	return strings.Join(parts, " ")
 }
 
-// footerRows is the pinned footer: a rule, then the key hints reflowed to the
-// terminal width. An empty hint pins nothing.
+// footerRows is a rule and then the key hints wrapped to the terminal width. An
+// empty hint pins nothing.
 func (m *appModel) footerRows(hint string) []string {
 	if hint == "" {
 		return nil
@@ -324,24 +269,12 @@ func (m *appModel) footerRows(hint string) []string {
 	return out
 }
 
-// styleHintLine picks the key out of each hint item and leaves the rest dim.
+// styleHintLine colors the key in each hint item and leaves the rest dim. Items
+// are separated by three spaces, as wrapHint assumes, and the key is everything
+// before the first single space ("↑/↓ move", "enter roll back").
 //
-// The footer is fourteen bindings in one grey, which is the least scannable
-// thing on the screen: every key Hostveil has is written down there and none
-// of them is findable. Colouring the key and only the key turns the row into
-// a column of things you can press. That is structure, so it
-// spends the accent and keeps the heats for risk.
-//
-// The split is the one wrapHint already relies on: items are separated by
-// three spaces, and inside an item the key is everything before the first
-// single space ("↑/↓ move", "enter roll back", "space select").
-//
-// The first word is only picked out when it is a key, which is not
-// the same thing. Two of these hints are sentences: "press any key to
-// continue" and "any other key cancel", and taking their first word offered
-// `press` and `any` as bindings, on screens where one of them is the
-// confirmation for overwriting a file. Highlighting a key that does not exist
-// is worse than missing one that does, so anything unrecognised stays dim.
+// Two hints are sentences ("press any key to continue", "any other key
+// cancel"), so a first word that isKeyName does not recognise stays dim.
 func (m *appModel) styleHintLine(line string) string {
 	s := m.sty()
 	const sep = "   "
@@ -360,45 +293,30 @@ func (m *appModel) styleHintLine(line string) string {
 	return strings.Join(items, s.dim.Render(sep))
 }
 
-// namedKeys are the bindings whose names are longer than one rune. It is a
-// list, because "esc" and "any" are the same shape and only one
-// of them is a key. A binding added without its name here loses the accent and
-// nothing else: that failure costs polish and never accuracy.
+// namedKeys are the bindings whose names are longer than one rune. A binding
+// missing here loses its color and nothing else.
 var namedKeys = map[string]bool{
 	"enter": true, "esc": true, "space": true, "tab": true,
 	"ctrl+c": true, "↑/↓": true,
 }
 
-// isKeyName reports whether tok is something the operator can press. Every
-// single-rune binding qualifies (f, q, a, y, n, …); the rest are listed.
+// isKeyName reports whether tok is something the operator can press.
 func isKeyName(tok string) bool {
 	return namedKeys[tok] || utf8.RuneCountInString(tok) == 1
 }
 
 func (m *appModel) ruleRow() string { return m.ruleRowOf(m.width) }
 
-// ruleRowOf is a horizontal rule exactly w columns wide. A region that draws
-// one inside a column passes its own width: a rule that
-// overran used to be cut by clip at the column edge, which looks the same
-// until the column to its right needs the junction glyph that is no longer
-// the last character of the row.
+// ruleRowOf is a horizontal rule exactly w columns wide. A region inside a column
+// passes its own width, so the junction glyph stays the last character.
 func (m *appModel) ruleRowOf(w int) string {
 	return m.sty().track.Render(gridRow(w, nil, ""))
 }
 
-// gridRow draws w columns of horizontal rule, putting junction at each column
-// listed in at.
-//
-// Counted in columns, which matters here. Every
-// glyph the frame is drawn from (─ │ ┬ ▌ ░ █) is East Asian *Ambiguous*,
-// and an operator whose terminal renders that class double-width says so with
-// RUNEWIDTH_EASTASIAN=1, which Hostveil honours (see internal/textwidth for
-// why it must). In that mode `strings.Repeat("─", w)` is a row twice as wide
-// as the terminal: clip cut it back, so the rule still looked right, and
-// every junction past the halfway point was cut off with it. The grid came
-// apart in exactly the mode a Korean or Japanese locale is most likely to be
-// running in, and nothing measured it, because measuring a rule against the
-// width it was built from is a tautology.
+// gridRow draws w columns of horizontal rule with junction at each column listed
+// in at. It counts columns, never glyphs: the box-drawing characters are East
+// Asian Ambiguous and take two columns under RUNEWIDTH_EASTASIAN=1 (see
+// internal/textwidth).
 func gridRow(w int, at []int, junction string) string {
 	if w < 1 {
 		w = 1
@@ -420,8 +338,7 @@ func gridRow(w int, at []int, junction string) string {
 			b.WriteString("─")
 			col += dashW
 		default:
-			// A trailing half-cell: the rule cannot end flush, so it ends in a
-			// space so it never runs one column over the edge.
+			// Half a double-width glyph is left, so end in a space.
 			b.WriteString(" ")
 			col++
 		}
@@ -429,24 +346,12 @@ func gridRow(w int, at []int, junction string) string {
 	return b.String()
 }
 
-// sepWidth is what one column separator costs. One column in every terminal
-// that draws ambiguous characters narrow, two in one that does not, and the
-// column arithmetic has to agree with whichever it is, or the columns and the
-// rules above them are laid out to different totals.
+// sepWidth is what one column separator costs: one column, or two where
+// ambiguous characters are drawn wide.
 func sepWidth() int { return lipgloss.Width("│") }
 
-// rule stamps junction glyphs into a full-width rule wherever the body below
-// (or above) it draws a column separator.
-//
-// A rule that runs straight through a vertical line and a vertical line that
-// stops dead at a rule are the same defect seen from two sides, and it is the
-// one that makes a terminal interface look assembled from parts: the eye
-// reads the crossing as two elements that do not know about each other,
-// because that is exactly what it was. The columns are known before the body
-// is filled (they come out of bodyColumns)
-// so the frame can ask for them and place ┬ under the header and ┴ over the
-// footer. joinColumns does the same job from the other direction for the
-// rules drawn *inside* a column.
+// rule stamps junction into a full-width rule wherever the body beside it draws a
+// column separator. joinColumns does the same for rules inside a column.
 func (m *appModel) rule(row, junction string) string {
 	cols := m.bodySepColumns()
 	if len(cols) == 0 {
@@ -455,10 +360,8 @@ func (m *appModel) rule(row, junction string) string {
 	return m.sty().track.Render(gridRow(m.width, cols, junction))
 }
 
-// bodySepColumns is where the body will draw its column separators, in
-// absolute columns from the left edge. Empty when the body is a single
-// column, which is every mode except the findings list and, within it, every
-// arrangement narrow enough to have given its columns back.
+// bodySepColumns is where the body will draw its column separators, counted from
+// the left edge. Only the findings list has any.
 func (m *appModel) bodySepColumns() []int {
 	if m.mode != modeList {
 		return nil
@@ -482,10 +385,8 @@ func (m *appModel) bodySepColumns() []int {
 
 // --- row plumbing ---
 
-// styledRows renders each line of a multi-line string separately, so the
-// result can be laid out by the frame row by row. An
-// empty string is no rows at all: one empty row would be a
-// stray blank line in every frame that uses it.
+// styledRows renders each line of a multi-line string separately. An empty string
+// is no rows, where strings.Split would give one blank row.
 func styledRows(st lipgloss.Style, text string) []string {
 	if text == "" {
 		return nil
@@ -498,9 +399,8 @@ func styledRows(st lipgloss.Style, text string) []string {
 	return out
 }
 
-// fitRows pads with blank rows or cuts from the end so the result is exactly
-// n rows. Padding is "": it satisfies the width invariant
-// for free, and the background is already painted by tea.View.
+// fitRows pads with blank rows or cuts from the end so the result is exactly n
+// rows.
 func fitRows(rs []string, n int) []string {
 	if n <= 0 {
 		return nil
@@ -513,8 +413,7 @@ func fitRows(rs []string, n int) []string {
 	return out
 }
 
-// centerRows pads to n rows with the blanks split above and below, so a short
-// body sits in the middle of the frame instead of clinging to the top of it.
+// centerRows pads to n rows with the blanks split above and below.
 func centerRows(rs []string, n int) []string {
 	if n <= 0 || len(rs) >= n {
 		return fitRows(rs, n)
@@ -524,9 +423,8 @@ func centerRows(rs []string, n int) []string {
 	return out
 }
 
-// clipRows is fitRows for a body that may be longer than the frame.
-// The last kept row becomes an ellipsis, because a body cut without a mark
-// reads as the end of the text.
+// clipRows is fitRows for a body that may be longer than the frame. The last kept
+// row becomes an ellipsis, so a cut does not read as the end of the text.
 func (m *appModel) clipRows(rs []string, n int) []string {
 	if n <= 0 {
 		return nil
@@ -540,10 +438,8 @@ func (m *appModel) clipRows(rs []string, n int) []string {
 	return out
 }
 
-// scrollRows slices rs into a window of n rows starting at m.scroll, clamping
-// m.scroll to the valid range. When more lines follow the window, the last row
-// carries the same overflow mark clipRows uses; reaching the bottom shows the
-// final line without hiding it behind an ellipsis.
+// scrollRows is the n-row window of rs starting at m.scroll, which it clamps. When
+// more lines follow, the last row carries the mark clipRows uses.
 func (m *appModel) scrollRows(rs []string, n int) []string {
 	if n <= 0 {
 		return nil
@@ -561,14 +457,9 @@ func (m *appModel) scrollRows(rs []string, n int) []string {
 	return out
 }
 
-// clip hard-cuts one rendered row to w columns, counting printable cells and
-// copying escape sequences through at zero width. It is the frame's last-
-// resort width guarantee.
-//
-// truncate() cannot do this job: it measures runes and would count an SGR
-// sequence as a dozen columns, then cut through the middle of one. The two
-// are for different things: truncate shortens plain text before it is
-// styled, clip bounds a row that already is.
+// clip cuts one rendered row to w columns, copying escape sequences through at
+// zero width. truncate shortens plain text before it is styled and would count
+// an SGR sequence as columns.
 func clip(s string, w int) string {
 	if w <= 0 {
 		return ""

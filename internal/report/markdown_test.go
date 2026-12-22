@@ -45,12 +45,10 @@ func TestMarkdownFindingsCarryPlainLanguageContent(t *testing.T) {
 		t.Error("evidence table row missing")
 	}
 
-	// The fixed finding must not appear at all.
 	if strings.Contains(got, "X11 forwarding is enabled") {
 		t.Error("a fixed finding must be excluded from the export")
 	}
 
-	// The Manual finding with no fix explains why.
 	if !strings.Contains(got, "Why Hostveil won't do this for you.") {
 		t.Error("Manual finding should render WhyNoFix")
 	}
@@ -69,9 +67,6 @@ func TestMarkdownFindingsCarryTheFixTradeOff(t *testing.T) {
 		t.Error("the High finding's FixSideEffect is missing")
 	}
 
-	// The Manual finding has no registered fix, so it must show neither
-	// heading: inventing a trade-off for a fix that does not exist would
-	// be worse than saying nothing.
 	mediumSection := got[strings.Index(got, "Container has the Docker socket mounted"):]
 	if strings.Contains(mediumSection, "**Benefit.**") || strings.Contains(mediumSection, "**Side effect.**") {
 		t.Error("a finding with no registered fix must not render Benefit/Side effect")

@@ -9,40 +9,20 @@ import (
 	"testing"
 )
 
-// Forbidden are the packages a UI may not import.
-//
-// It is a variable because it used to be a literal in each caller: the same four strings were written out in
-// internal/ui/tui and internal/ui/web, and adding a fifth to one of them
-// would have left the other half of the boundary open with nothing to say
-// so. The boundary is what stopped v2's fix logic from being duplicated
-// across the interfaces, so half of it enforced is the failure it exists to
-// prevent, arriving through its own guard.
-//
-// UIs may import core and model. Everything below is reachable only through
-// the engine.
+// Forbidden are the packages a UI may not import. Everything in them is
+// reachable only through the engine.
 var Forbidden = []string{
 	"internal/fix",
 	"internal/history",
 	"internal/check",
 	"internal/compose",
-	// internal/report renders a model.Report into an exported file. Both
-	// UIs reach it through Engine.Export/Engine.ExportFormats, the same as
-	// every other package below: a UI importing it directly would still
-	// technically be "thin" by the letter of Engine.Export existing, but
-	// would duplicate the format table this boundary exists to keep in one
-	// place.
+	// Both UIs export through Engine.Export and Engine.ExportFormats.
 	"internal/report",
 }
 
-// AssertThinUI fails if any production file in the calling package's
-// directory imports something a UI may not.
-//
-// It reads ".", so each UI package calls it from
-// its own directory and cannot accidentally check the other one, which
-// would pass while testing nothing.
-//
-// Test files are exempt: they may wire fixtures, and this file being in a
-// package the UIs import only from tests is the same allowance.
+// AssertThinUI fails if any production file in the calling package's directory
+// imports something a UI may not. It reads ".", so each UI package has to call
+// it from its own test.
 func AssertThinUI(t *testing.T) {
 	t.Helper()
 
@@ -64,8 +44,6 @@ func AssertThinUI(t *testing.T) {
 }
 
 // productionGoFiles lists the non-test .go files in the working directory.
-// Reading the directory directly: this check only cares about import lines, so package
-// grouping and build tags are irrelevant.
 func productionGoFiles(t *testing.T) []string {
 	t.Helper()
 	entries, err := os.ReadDir(".")

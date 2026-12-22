@@ -6,23 +6,17 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// progressTracker keeps a per-domain snapshot of the scan in flight.
-//
-// The engine's progress emit is lossy (a full channel buffer
-// drops events so a checker never stalls) so the consumer keeps the
-// latest state per domain. A dropped event is
-// invisible as long as a later one lands, and each domain's final event
-// always does because the drain goroutine empties the channel faster than
-// checkers finish.
+// progressTracker keeps the latest state of each domain in the scan in flight.
+// The engine drops progress events when the channel is full, so only the latest
+// state counts.
 type progressTracker struct {
 	mu      sync.Mutex
 	running bool
 	domains map[model.Source]model.ScanEvent
 }
 
-// begin marks a scan as started and clears the previous snapshot. It
-// returns false when one is already running, which is what turns a second
-// rescan click into a 409.
+// begin marks a scan as started and clears the previous snapshot. It returns
+// false when one is already running, which the rescan route answers with a 409.
 func (p *progressTracker) begin() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -50,14 +44,7 @@ func (p *progressTracker) finish() {
 }
 
 // snapshot returns whether a scan is running and each seen domain's latest
-// state, in the stable AllSources order so the client's list does not
-// reshuffle between polls.
-//
-// model.ScanEvent goes out as it is. There used to be a domainProgress DTO
-// beside it whose only job was to write the two enums out as names, because
-// the events themselves marshalled as ordinals and the page compares
-// `d.state === "running"`. The enums name themselves now, so the parallel
-// struct is one more thing that could disagree with the type it copies.
+// state, in AllSources order so the page's list does not reshuffle.
 func (p *progressTracker) snapshot() (bool, []model.ScanEvent) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

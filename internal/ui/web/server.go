@@ -1,6 +1,5 @@
-// Package web is Hostveil's thin, localhost-bound web dashboard. Handlers
-// marshal to/from core.Engine and nothing else: there is no detection,
-// fix, scoring, or rollback logic here. It imports only core and model.
+// Package web is Hostveil's localhost-bound web dashboard. Handlers marshal to
+// and from core.Engine and hold no detection, fix, scoring or rollback logic.
 package web
 
 import (
@@ -40,28 +39,22 @@ const sessionCookie = "hostveil_session"
 type Server struct {
 	engine *core.Engine
 	addr   string
-	// theme is the palette the page starts in: the one Hostveil resolved
-	// from --theme, the environment, or the remembered choice. A theme picked
-	// in the browser is stored there and overrides it for that browser only,
-	// so two people pointed at the same dashboard can read it differently.
+	// theme is the palette the page starts in. A theme picked in the browser
+	// is stored there and overrides it for that browser only.
 	theme string
-	// token gates every route. See newToken for why loopback alone is not
-	// enough of a boundary here.
+	// token gates every route. See newToken.
 	token string
 	// progress is the per-domain snapshot behind GET /api/rescan/status.
 	progress progressTracker
-	// baseCtx is what a background rescan runs under: it must outlive the
-	// request that started it (a closed tab is not an instruction to stop
-	// scanning) but die with the server (Ctrl-C is). Set by ListenAndServe;
-	// nil means Background, which only happens in tests.
+	// baseCtx is what a background scan runs under: it outlives the request
+	// that started it and ends with the server. ListenAndServe sets it; nil
+	// means Background, which only tests see.
 	baseCtx context.Context
 }
 
-// Opts is what the dashboard is told before it starts, beyond the engine and
-// the address.
+// Opts is what the dashboard is told beyond the engine and the address.
 type Opts struct {
-	// Theme is an ID resolved from --theme, the environment, or the
-	// remembered choice. An unknown or empty one falls back to the default.
+	// Theme is an ID; an unknown or empty one falls back to the default.
 	Theme string
 }
 
@@ -72,18 +65,11 @@ func New(engine *core.Engine, addr string, opts Opts) *Server {
 
 // newToken mints the per-run access token.
 //
-// Binding to loopback keeps the dashboard off the network; it does not keep
-// it away from other accounts on the same machine. Hostveil auto-elevates
-// for `serve`, so the dashboard runs as root, and every route it exposes
-// applies fixes, rolls them back, or reads a scan of /etc/shadow and the
-// compose files. Without a token any unprivileged local user (or any
-// process, including a compromised container with host networking) could
-// curl 127.0.0.1:8787/api/fix/all and have root edit files on their behalf.
-// That is a privilege-escalation path, and the token is what closes it.
+// Loopback keeps the dashboard off the network but not away from other accounts
+// on the machine. The dashboard runs as root, so without a token any local user,
+// or a container with host networking, could have it edit files for them.
 //
-// A failure of the system CSPRNG is fatal: falling back
-// to something guessable would leave the door open while reporting that it
-// was shut.
+// A CSPRNG failure is fatal, because a guessable token would be no protection.
 func newToken() string {
 	var b [32]byte
 	if _, err := rand.Read(b[:]); err != nil {
@@ -92,26 +78,17 @@ func newToken() string {
 	return hex.EncodeToString(b[:])
 }
 
-// Handler builds the guarded HTTP handler (dashboard + API). Exposed so
-// tests can exercise the routes and security middleware directly.
+// Handler builds the guarded HTTP handler (dashboard and API).
 //
-// Every route names its method. That is not tidiness: the guard used to
-// check the origin of POSTs only, while the handlers ignored the method
-// entirely, so `<img src="http://127.0.0.1:8787/api/fix/all">` on any web
-// page in the world made the dashboard apply every Auto fix on the host.
-// Binding the method at the router means a route that mutates cannot be
-// reached by the request shapes a browser will issue cross-origin without
-// asking.
+// Every route names its method, so a cross-origin GET such as an <img> tag
+// cannot reach one that changes the host.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServer(http.FS(noDirListingFS{mustSub()})))
-	// Generated from internal/ui/theme, which is what keeps the dashboard's palette and the TUI's identical:
-	// there is one registry of hexes and both read from it.
+	// Generated from internal/ui/theme, the registry the TUI also reads.
 	mux.HandleFunc("GET /themes.css", s.handleThemesCSS)
 	mux.HandleFunc("GET /theme.js", s.handleThemeJS)
-	// Same arrangement, one layer down: every enum the page has to read
-	// (domains, severities, remediation kinds, scan states, score bands)
-	// comes from internal/model, so app.js keeps no copies.
+	// The enum tables, so that app.js holds no copies.
 	mux.HandleFunc("GET /model.js", s.handleModelJS)
 	mux.HandleFunc("GET /api/result", s.handleResult)
 	mux.HandleFunc("GET /api/preview", s.handlePreview)
@@ -135,59 +112,31 @@ func (s *Server) Handler() http.Handler {
 	return s.guard(mux)
 }
 
-// shutdownGrace bounds how long a shutdown waits for in-flight requests. A
-// fix or a rescan can legitimately be mid-flight, and cutting one off at the
-// socket tells the browser nothing; a few seconds is enough for a handler
-// that is nearly done and short enough that Ctrl-C still feels like Ctrl-C.
+// shutdownGrace bounds how long a shutdown waits for in-flight requests: long
+// enough for a handler that is nearly done, short enough for Ctrl-C.
 const shutdownGrace = 5 * time.Second
 
-// ListenAndServe opens the listener immediately and serves the dashboard
-// until ctx is cancelled, at which point it stops accepting and drains
-// in-flight requests. The first scan runs the same way a rescan does (as a
-// tracked background scan behind s.progress), so nothing blocks here.
-//
-// It used to run the initial scan synchronously before opening the
-// listener, on a host with many Docker images that is minutes during which
-// the printed URL connects to nothing at all. The dashboard already had
-// everything needed to show a scan in progress instead (POST /api/rescan,
-// s.progress, and the frontend's own polling loop) the first scan simply
-// never used any of it, so the operator's first look at Hostveil was a
-// browser tab that appeared to hang.
-//
-// The context is why the signature changed. Before it, serve ignored
-// cancellation entirely: `cmdServe` took a context and never looked at it,
-// and this method blocked in http.Server.ListenAndServe with no Shutdown
-// wired up. Combined with signal.NotifyContext consuming the only signal it
-// would ever act on, that left a root-owned dashboard which answered neither
-// Ctrl-C nor `systemctl stop` and died only when systemd escalated to
-// SIGKILL: mid-fix, if that is what it happened to be doing.
+// ListenAndServe serves the dashboard until ctx is cancelled, then stops
+// accepting and drains in-flight requests. The first scan runs in the
+// background like a rescan, so the page is reachable while it runs.
 func (s *Server) ListenAndServe(ctx context.Context) error {
-	// Background scans derive from this context. The requests that start
-	// them do not own them. Set before the listener opens, so no handler can observe
-	// it half-initialized.
+	// Set before the listener opens, so no handler sees it half-initialized.
 	s.baseCtx = ctx
 
 	if err := ctx.Err(); err != nil {
 		return nil // interrupted before the listener would ever open
 	}
 
-	// Same sequence handleRescan uses: mark a scan running, then let it feed
-	// s.progress in the background. begin() cannot answer false here (this
-	// is the first scan there has ever been a chance to start) so unlike
-	// handleRescan there is nothing to do with the return value.
+	// Always true here, because this is the first scan.
 	s.progress.begin()
-	// runTrackedScan reads s.baseCtx, set to ctx two lines up, since it also runs from
-	// handleRescan, where the request's own context must not be the one a
-	// scan runs under (see hostWork).
 	go s.runTrackedScan()
 
 	srv := &http.Server{
 		Addr:              s.addr,
 		Handler:           s.Handler(),
 		ReadHeaderTimeout: 5 * time.Second,
-		// No WriteTimeout: a rescan legitimately takes minutes on a host with
-		// many images, and cutting the response off mid-scan would look like a
-		// crash. IdleTimeout still reaps idle connections.
+		// No WriteTimeout: a fix can take minutes, and cutting the response off
+		// would look like a crash.
 		IdleTimeout: 2 * time.Minute,
 	}
 
@@ -208,10 +157,9 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 	return err
 }
 
-// guard applies the security middleware: a Host-header allowlist (DNS
-// rebinding defense), the access token, same-origin enforcement on mutating
-// requests, a body cap, and hardening headers. Kept in one place so every
-// route is covered.
+// guard applies the security middleware to every route: a Host allowlist
+// (DNS rebinding), the access token, same-origin enforcement on mutating
+// requests, a body cap, and hardening headers.
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !hostAllowed(r.Host) {
@@ -236,18 +184,15 @@ func (s *Server) guard(next http.Handler) http.Handler {
 	})
 }
 
-// isSafeMethod reports whether a method is read-only by definition, and so
-// exempt from the origin check. The mutating routes only accept POST, so
-// this and the router's method patterns cover the same ground twice on
-// purpose.
+// isSafeMethod reports whether a method is read-only by definition and so
+// exempt from the origin check.
 func isSafeMethod(m string) bool {
 	return m == http.MethodGet || m == http.MethodHead || m == http.MethodOptions
 }
 
-// authorize checks the access token, accepting it from the session cookie or
-// from the ?t= parameter in the URL Hostveil printed. A request that arrives
-// with a valid parameter is given the cookie, so the dashboard's own fetches
-// (which carry no query string) are authorized from then on.
+// authorize checks the access token, from the session cookie or from the ?t=
+// parameter in the URL Hostveil printed. A valid parameter earns the cookie,
+// because the page's own fetches carry no query string.
 func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
 	if s.token == "" {
 		return true // no token configured; only reachable in tests
@@ -261,49 +206,31 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request) bool {
 	if !tokenEqual(r.URL.Query().Get("t"), s.token) {
 		return false
 	}
-	// Secure is unset, which is what gosec's G124 sees. The
-	// dashboard is plain HTTP on loopback and cannot be anything else (it
-	// has no certificate and no name to put on one) so a Secure cookie
-	// would simply never be sent and every request would arrive
-	// unauthenticated. HttpOnly and SameSite=Strict are both set, and the
-	// transport is a socket on this machine that never reaches a network.
+	// Secure is unset because the dashboard is plain HTTP on loopback, and a
+	// browser would never send a Secure cookie back.
 	//nolint:gosec // G124: loopback HTTP has no TLS for Secure to require
 	http.SetCookie(w, &http.Cookie{
 		Name:     sessionCookie,
 		Value:    s.token,
 		Path:     "/",
 		HttpOnly: true,
-		// Strict: Lax would send the cookie on a top-level
-		// navigation from another site, which is exactly the CSRF shape the
-		// origin check below exists to stop.
+		// Lax would send the cookie on a top-level navigation from another
+		// site.
 		SameSite: http.SameSiteStrictMode,
 	})
 	return true
 }
 
-// tokenEqual compares in constant time so a wrong token cannot be recovered
-// by timing the rejection.
+// tokenEqual compares in constant time, so timing reveals nothing.
 func tokenEqual(got, want string) bool {
 	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
-// hostAllowed permits only loopback hosts, blocking DNS-rebinding attacks
-// that would let a malicious website reach the local dashboard.
+// hostAllowed permits only loopback hosts, blocking DNS rebinding.
 //
-// The port has to be checked. net.SplitHostPort splits at
-// the last colon and never asks whether what follows is a number, so
-// "127.0.0.1:8787.evil.example.com" parses as host 127.0.0.1 with the
-// attacker's domain as its port, and returned the loopback host this
-// allowlist is written to trust. That is the same authority the Origin check
-// already refuses; hostFromURL was moved onto net/url for exactly this reason
-// and this function was left comparing an approximation. No browser will emit
-// it, since a non-numeric port makes the URL unparseable, so nothing here was
-// reachable through the rebinding attack the allowlist defends against, but
-// a host check that credits the wrong host is not worth reasoning about twice.
-//
-// An authority with no port carries an IPv6 literal in brackets, which
-// SplitHostPort strips only when it succeeds. Without stripping them here,
-// http://[::1]/ is refused by the very list that names ::1.
+// The port is checked because net.SplitHostPort splits at the last colon and
+// accepts anything after it: "127.0.0.1:8787.evil.example.com" yields the host
+// 127.0.0.1. It also leaves the brackets on an IPv6 literal with no port.
 func hostAllowed(host string) bool {
 	h, port, err := net.SplitHostPort(host)
 	switch {
@@ -320,8 +247,8 @@ func hostAllowed(host string) bool {
 	}
 }
 
-// isNumericPort reports whether p is a port number and nothing else. An empty
-// port is the "host:" form, which addresses the default port.
+// isNumericPort reports whether p is a port number. An empty port is the
+// "host:" form, which addresses the default port.
 func isNumericPort(p string) bool {
 	if p == "" {
 		return true
@@ -330,14 +257,9 @@ func isNumericPort(p string) bool {
 	return err == nil
 }
 
-// sameOrigin ensures a mutating request originated from the dashboard
-// itself, defending against CSRF.
-//
-// Sec-Fetch-Site is consulted first because it is the browser's own account
-// of where the request came from, and unlike Origin it is present on every
-// request a modern browser makes. Its absence therefore means a non-browser
-// client (curl, a script) which cannot be steered by a hostile web page
-// and is the case the Origin/Referer fallback below is written for.
+// sameOrigin reports whether a mutating request came from the dashboard itself
+// (CSRF). Sec-Fetch-Site is consulted first because every modern browser sends
+// it; Origin and Referer cover clients that do not.
 func sameOrigin(r *http.Request) bool {
 	if r.Host == "" {
 		return false
@@ -354,19 +276,14 @@ func sameOrigin(r *http.Request) bool {
 	if ref := r.Header.Get("Referer"); ref != "" {
 		return strings.EqualFold(hostFromURL(ref), r.Host)
 	}
-	// Neither header: not a browser request. It still had to present the
-	// access token to reach this point, which a cross-origin page cannot
-	// read, so this is the local-curl case.
+	// Neither header: a local client such as curl. It still presented the
+	// access token, which a cross-origin page cannot read.
 	return true
 }
 
-// hostFromURL returns the host:port of an HTTP(S) URL, or "" if it cannot be
-// parsed or uses another scheme.
-//
-// Hand-rolled prefix trimming was doing this, which credits the wrong host
-// for anything the URL grammar allows and it does not; "http://evil.com\@"
-// forms, userinfo, uppercase schemes. Comparing hosts is a security decision,
-// so it uses the real parser.
+// hostFromURL returns the host:port of an HTTP(S) URL, or "". It uses the real
+// parser because trimming prefixes credits the wrong host for userinfo and
+// backslash forms.
 func hostFromURL(u string) string {
 	parsed, err := url.Parse(u)
 	if err != nil {
@@ -392,47 +309,27 @@ func (s *Server) handleModelJS(w http.ResponseWriter, _ *http.Request) {
 	serveGenerated(w, "text/javascript; charset=utf-8", modelJS())
 }
 
-// serveGenerated writes an asset this process generated for this run, rather
-// than one shipped in the binary.
-//
-// It exists for the Cache-Control line. What these routes serve depends on
-// flags resolved at startup (the palette on --theme) so a browser that cached one would keep the previous run's
-// appearance and there is nothing in the URL to tell it apart. The handlers
-// each set it by hand, which made it something a fifth route could
-// omit with no test and no symptom until somebody restarted with a different
-// flag and got the old look.
+// serveGenerated writes an asset generated for this run. no-store because the
+// content depends on startup flags, so a cached copy would keep the previous
+// run's theme.
 func serveGenerated(w http.ResponseWriter, contentType, body string) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = io.WriteString(w, body)
 }
 
-// resultPayload is the dashboard's view of a scan: the report, plus how it
-// differs from the one before it. The engine already computes the delta on
-// every scan; without this the dashboard would throw away the one thing
-// that tells an operator whether their last round of fixes helped. Report
-// is embedded so its JSON stays flat and the shape only gains a field.
-//
-// HasRun is what tells a never-scanned report apart from a scan that found
-// nothing: both have Findings: null. Read it whenever Findings is empty
-// and rendering depends on which of the two it is.
+// resultPayload is the report plus how it differs from the previous scan.
+// Report is embedded so its JSON stays flat. HasRun tells a report that was
+// never scanned from a scan that found nothing: both have Findings: null.
 type resultPayload struct {
 	model.Report
 	Delta  model.Delta `json:"delta"`
 	HasRun bool        `json:"hasRun"`
 }
 
-// handleTrend serves the score of every retained scan, plus the sparkline
-// the TUI draws from the same points.
-//
-// The glyphs come from model.Sparkline: two implementations of one rule is the shape that has already
-// gone wrong twice here; the severity palette before internal/ui/theme,
-// the domain table before /model.js.
-//
-// It is its own route because the result
-// is refetched after every fix, and re-reading thirty snapshots from disk
-// each time would be unrequested work. The trend only moves when a
-// scan does.
+// handleTrend serves the score of every retained scan, plus its sparkline. It
+// is separate from /api/result because that is refetched after every fix, and
+// the trend moves only when a scan does.
 func (s *Server) handleTrend(w http.ResponseWriter, _ *http.Request) {
 	points, err := s.engine.ScoreHistory()
 	if err != nil {
@@ -450,10 +347,8 @@ func (s *Server) handleResult(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, resultPayload{Report: report, Delta: s.engine.LastDelta(), HasRun: hasRun})
 }
 
-// handleExport renders the current report in the requested format and
-// serves it as a download. It reads whatever the last scan left (a fresh
-// look at the host is what /api/rescan is for) so this stays a safe GET,
-// exempt from the same-origin check the way /api/result already is.
+// handleExport renders the last scan in the requested format as a download. It
+// does not rescan, so it stays a safe GET.
 func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	report, hasRun := s.engine.Current()
 	if !hasRun {
@@ -468,44 +363,22 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
 	w.Header().Set("Cache-Control", "no-store")
-	// G705 flags this because the request's ?format= value reaches Export,
-	// whose return value is written to the response; a taint chain the
-	// analyzer cannot tell apart from reflecting user input into the body.
-	// format only ever selects which of five fixed renderers runs
-	// (report.Parse rejects anything else with 400 above); it is never
-	// echoed into data, and Content-Type here is never text/html, so there
-	// is no HTML for a browser to interpret regardless.
+	// Taint reaches here through ?format=, which only selects a renderer;
+	// report.Parse rejects anything else.
 	//nolint:gosec // G705: false positive; format selects a renderer, it is not written to the body
 	_, _ = w.Write(data)
 }
 
-// hostWork returns the context a host-mutating or host-scanning operation
-// should run under: the request's values, but not its cancellation.
-//
-// net/http cancels a request context as soon as the client disconnects, and a
-// browser disconnects for reasons that have nothing to do with intent;
-// closing the tab, navigating away, a laptop lid. Letting that cancel the
-// work is wrong in both directions here. A rescan cut off part-way leaves a
-// report whose domains are empty because they were killed, and a fix cut off
-// part-way is a half-applied change to the host. Neither is what the person
-// closing a tab asked for.
-//
-// The work is already bounded without the request: every command carries
-// platform.DefaultTimeout, and the engine serialises apply and scan behind
-// one mutex, so this cannot accumulate runaway work.
+// hostWork returns the request's context without its cancellation, for work
+// that scans or changes the host. net/http cancels a request when the browser
+// disconnects, and a closed tab must not leave a fix half applied. The work is
+// still bounded by platform.DefaultTimeout.
 func hostWork(r *http.Request) context.Context {
 	return context.WithoutCancel(r.Context())
 }
 
-// handleRescan starts a scan in the background and returns immediately:
-// a rescan takes minutes on a real host, and a response that blocks for
-// the duration gives the browser nothing to render but a frozen button.
-// The client polls /api/rescan/status and fetches /api/result when the
-// running flag drops.
-//
-// The scan runs under the server's base context:
-// a closed tab must not abort a scan (the hostWork rule), but Ctrl-C on the
-// server should.
+// handleRescan starts a scan in the background and returns immediately. The
+// client polls /api/rescan/status and fetches /api/result when it finishes.
 func (s *Server) handleRescan(w http.ResponseWriter, _ *http.Request) {
 	if !s.progress.begin() {
 		http.Error(w, "a scan is already running", http.StatusConflict)
@@ -518,13 +391,12 @@ func (s *Server) handleRescan(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte("{\"started\":true}\n"))
 }
 
-// scanEventBuffer sizes the progress channel. The engine drops events on a
-// full buffer so a checker never stalls; a generous buffer plus a
-// dedicated drain goroutine makes that a non-event.
+// scanEventBuffer sizes the progress channel. The engine drops events on a full
+// buffer.
 const scanEventBuffer = 64
 
-// runTrackedScan runs one scan, feeding the progress tracker until the
-// engine is done and every event has been drained.
+// runTrackedScan runs one scan, feeding the progress tracker until every event
+// has been drained.
 func (s *Server) runTrackedScan() {
 	events := make(chan model.ScanEvent, scanEventBuffer)
 	drained := make(chan struct{})
@@ -535,16 +407,9 @@ func (s *Server) runTrackedScan() {
 		}
 	}()
 
-	// The scan itself runs inside its own recover. Both handleRescan and
-	// Serve start this method with `go`, so there is no caller left to catch
-	// a panic that isn't a checker's own (check.runOne already contains
-	// those) but one in the scoring or persistence code ScanWith runs after
-	// every checker has returned. Without this, that panic ends the process
-	// mid-request, for every connection the dashboard is serving. See internal/core/contain.go for the equivalent guard on the
-	// fix path; a crash here is not recorded there for internal/diagnostics
-	// the way a fix's is, because layering keeps this package from importing
-	// internal/history to find out where: surviving the panic is the load-
-	// bearing half, and it does not need that import to happen.
+	// Nothing above this goroutine recovers, so a panic in the scoring or
+	// persistence code would end the process for every connection.
+	// check.runOne contains only the checkers' own panics.
 	func() {
 		defer func() {
 			if r := recover(); r != nil {
@@ -564,8 +429,6 @@ func (s *Server) runTrackedScan() {
 }
 
 func (s *Server) handleRescanStatus(w http.ResponseWriter, _ *http.Request) {
-	// Never cache: the route exists because the answer changes
-	// second to second.
 	w.Header().Set("Cache-Control", "no-store")
 	running, domains := s.progress.snapshot()
 	writeJSON(w, struct {
@@ -574,24 +437,19 @@ func (s *Server) handleRescanStatus(w http.ResponseWriter, _ *http.Request) {
 	}{running, domains})
 }
 
-// handleExplain returns the deterministic explanation plus, when a local
-// AI provider is reachable, an advisory AI one (model.Explanation's ai /
-// ai_error fields). It runs under the request's own context, unlike a fix
-// or a scan: an explanation mutates nothing, so one no client is waiting for
-// should die with the tab that asked for it.
+// handleExplain returns the deterministic explanation plus an AI one when a
+// local provider is reachable. It uses the request's own context, because it
+// changes nothing on the host.
 func (s *Server) handleExplain(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.lookup(r.URL.Query().Get("id"), r.URL.Query().Get("service"))
+	f, ok := s.find(w, r.URL.Query().Get("id"), r.URL.Query().Get("service"))
 	if !ok {
-		http.Error(w, "no such finding", http.StatusNotFound)
 		return
 	}
 	writeJSON(w, s.engine.Explain(r.Context(), f, true))
 }
 
-// handleAdvise judges every fixable finding in the current report against
-// the saved host description: the whole-scan counterpart to handleExplain.
-// It reads whatever the last scan left, the same way handleExport does, so
-// a fresh look at the host is still what /api/rescan is for.
+// handleAdvise judges every fixable finding of the last scan against the saved
+// host description.
 func (s *Server) handleAdvise(w http.ResponseWriter, r *http.Request) {
 	report, hasRun := s.engine.Current()
 	if !hasRun {
@@ -614,8 +472,7 @@ type aiContextRequest struct {
 
 func (s *Server) handleAIContextSet(w http.ResponseWriter, r *http.Request) {
 	var req aiContextRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	if !decode(w, r, &req) {
 		return
 	}
 	if err := s.engine.SetAIContext(req.Text); err != nil {
@@ -628,9 +485,8 @@ func (s *Server) handleAIContextSet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePreview(w http.ResponseWriter, r *http.Request) {
-	f, ok := s.lookup(r.URL.Query().Get("id"), r.URL.Query().Get("service"))
+	f, ok := s.find(w, r.URL.Query().Get("id"), r.URL.Query().Get("service"))
 	if !ok {
-		http.Error(w, "no such finding", http.StatusNotFound)
 		return
 	}
 	preview, err := s.engine.PreviewFix(f)
@@ -649,13 +505,11 @@ type fixRequest struct {
 
 func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
 	var req fixRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	if !decode(w, r, &req) {
 		return
 	}
-	f, ok := s.lookup(req.ID, req.Service)
+	f, ok := s.find(w, req.ID, req.Service)
 	if !ok {
-		http.Error(w, "no such finding", http.StatusNotFound)
 		return
 	}
 	outcome, err := s.engine.ApplyFix(hostWork(r), f, req.Action)
@@ -666,29 +520,22 @@ func (s *Server) handleFix(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, outcome)
 }
 
-// fixOneResponse is a single finding's outcome from the batch loop's own
-// per-item step (see Engine.ApplyOne): no verify, unlike POST /api/fix.
-// Skipped mirrors what a batch response would have counted this finding as:
-// already fixed, ineligible, or a fix whose shape did not match.
+// fixOneResponse is one finding's outcome from Engine.ApplyOne. Skipped means a
+// batch would have counted it as skipped: already fixed, or not eligible.
 type fixOneResponse struct {
 	model.FixOutcome
 	Skipped bool `json:"skipped,omitempty"`
 }
 
-// handleFixOne applies one finding under the batch's eligibility rule and
-// no-verify semantics, so the dashboard's progress modal can drive a real
-// per-item loop (POST /api/fix/all and /api/fix/batch each still apply
-// everything in one request, for the CLI and for a client that does not
-// need a live count) without paying for a per-fix domain re-check.
+// handleFixOne applies one finding under the batch's rules, without the re-check
+// POST /api/fix does, so the page can show progress per finding.
 func (s *Server) handleFixOne(w http.ResponseWriter, r *http.Request) {
 	var req fixRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	if !decode(w, r, &req) {
 		return
 	}
-	f, ok := s.lookup(req.ID, req.Service)
+	f, ok := s.find(w, req.ID, req.Service)
 	if !ok {
-		http.Error(w, "no such finding", http.StatusNotFound)
 		return
 	}
 	outcome, eligible, err := s.engine.ApplyOne(hostWork(r), f, false)
@@ -699,8 +546,7 @@ func (s *Server) handleFixOne(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, fixOneResponse{FixOutcome: outcome, Skipped: !eligible})
 }
 
-// handleAIStatus reports whether an advisory AI provider answers, so the
-// dashboard offers "Explain with AI" only where it can work.
+// handleAIStatus reports whether an advisory AI provider answers.
 func (s *Server) handleAIStatus(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 	defer cancel()
@@ -720,10 +566,8 @@ func (s *Server) handleActivate(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleFixAll(w http.ResponseWriter, r *http.Request) {
 	report, _ := s.engine.Current()
-	// The whole report, which is what the dashboard's button counts: its
-	// filter chips narrow the list and leave the batch alone. The TUI means the other
-	// thing by the same words, and saying so through one helper is how the
-	// two stay intentionally different.
+	// The whole report, because the dashboard's filter narrows the list and
+	// not the batch. In the TUI the filter narrows both.
 	writeJSON(w, s.engine.ApplyBatch(hostWork(r), report.AutoFixable(model.Filter{})))
 }
 
@@ -736,13 +580,11 @@ type batchRequest struct {
 	Findings []fixRef `json:"findings"`
 }
 
-// handleFixBatch applies exactly the findings the client selected. Each is
-// resolved against the current report; ApplyBatch itself skips anything that
-// is not a single-action Auto fix, reporting it under Skipped.
+// handleFixBatch applies the findings the client selected. ApplyBatch skips
+// anything that is not a single-action Auto fix.
 func (s *Server) handleFixBatch(w http.ResponseWriter, r *http.Request) {
 	var req batchRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	if !decode(w, r, &req) {
 		return
 	}
 	var sel []model.Finding
@@ -756,8 +598,7 @@ func (s *Server) handleFixBatch(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleHistory(w http.ResponseWriter, _ *http.Request) {
 	cps, err := s.engine.ListCheckpoints()
-	// Unreadable checkpoints leave a usable list behind, so the dashboard
-	// still renders it and carries the warning alongside.
+	// Unreadable checkpoints still leave a usable list, so send both.
 	if err != nil && !core.IsIncompleteHistory(err) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -774,16 +615,14 @@ func (s *Server) handleHistory(w http.ResponseWriter, _ *http.Request) {
 
 type rollbackRequest struct {
 	CheckpointID string `json:"checkpoint_id"`
-	// Force restores even when the file changed after the fix wrote it.
-	// The dashboard asks first: rollback keeps no backup of its own, so
-	// discarding those edits cannot be undone.
+	// Force restores even when the file changed after the fix wrote it. The
+	// page asks first, because rollback keeps no backup of its own.
 	Force bool `json:"force"`
 }
 
 func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 	var req rollbackRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		http.Error(w, "bad request", http.StatusBadRequest)
+	if !decode(w, r, &req) {
 		return
 	}
 	rollback := s.engine.Rollback
@@ -792,9 +631,8 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 	}
 	out, err := rollback(req.CheckpointID)
 	if err != nil {
-		// 409 so the client can tell "this file changed
-		// since the fix, confirm before discarding" apart from a genuine
-		// failure. The engine declined; it did not fail.
+		// 409 lets the client offer to discard the edits. The engine declined;
+		// it did not fail.
 		if core.IsExternalEdit(err) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -808,8 +646,8 @@ func (s *Server) handleRollback(w http.ResponseWriter, r *http.Request) {
 // lookup finds an active finding by exact ID and service.
 func (s *Server) lookup(id, service string) (model.Finding, bool) {
 	report, _ := s.engine.Current()
-	// Active, not !Fixed: a pending finding is still on the page, so Explain
-	// and Preview have to resolve it or the two buttons 404 on a visible row.
+	// Active, not !Fixed: a pending finding is still on the page, and its
+	// Explain and Preview buttons have to work.
 	for _, f := range report.Findings {
 		if !f.Active() || f.ID != id {
 			continue
@@ -821,13 +659,26 @@ func (s *Server) lookup(id, service string) (model.Finding, bool) {
 	return model.Finding{}, false
 }
 
-// writeJSON encodes v as the response body.
-//
-// Encoding into a buffer first is what makes a failure reportable. Streaming
-// straight into the ResponseWriter commits the 200 and the headers with the
-// first byte, so an error partway leaves the client holding truncated JSON
-// under a success status, which reads as a parse bug on their side rather
-// than a failure on ours.
+// find is lookup that answers 404 when there is no such finding.
+func (s *Server) find(w http.ResponseWriter, id, service string) (model.Finding, bool) {
+	f, ok := s.lookup(id, service)
+	if !ok {
+		http.Error(w, "no such finding", http.StatusNotFound)
+	}
+	return f, ok
+}
+
+// decode reads the JSON request body into v and answers 400 when it cannot.
+func decode(w http.ResponseWriter, r *http.Request, v any) bool {
+	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return false
+	}
+	return true
+}
+
+// writeJSON encodes v as the response body. It encodes into a buffer first,
+// because streaming would commit a 200 before a failure could be reported.
 func writeJSON(w http.ResponseWriter, v any) {
 	var buf bytes.Buffer
 	if err := json.NewEncoder(&buf).Encode(v); err != nil {
@@ -839,9 +690,8 @@ func writeJSON(w http.ResponseWriter, v any) {
 	_, _ = w.Write(buf.Bytes())
 }
 
-// noDirListingFS wraps an fs.FS so only the root directory can be opened as a
-// directory (for index.html); opening any subdirectory returns fs.ErrNotExist,
-// blocking http.FileServer directory listings such as /i18n/.
+// noDirListingFS opens only the root as a directory, so http.FileServer cannot
+// list a subdirectory such as /i18n/.
 type noDirListingFS struct{ fs.FS }
 
 func (n noDirListingFS) Open(name string) (fs.File, error) {
@@ -858,8 +708,7 @@ func (n noDirListingFS) Open(name string) (fs.File, error) {
 	return f, nil
 }
 
-// mustSub returns the embedded assets rooted at the assets/ directory so
-// index.html is served at "/".
+// mustSub returns the embedded files rooted at assets/, so index.html is "/".
 func mustSub() fs.FS {
 	sub, err := fs.Sub(assets, "assets")
 	if err != nil {
@@ -868,18 +717,9 @@ func mustSub() fs.FS {
 	return sub
 }
 
-// URL returns the dashboard URL to open, including the access token.
-//
-// The token has to travel somehow, and the URL is the one channel a user is
-// already going to copy. On first load the server swaps it for a session
-// cookie, so it is not needed again and does not reappear in any link the
-// page itself generates.
-//
-// A wildcard bind is rendered as 127.0.0.1, because a wildcard is an
-// instruction to the listener and not an address anyone can browse to:
-// "http://0.0.0.0:8787/" pasted into a browser is at best confusing. It is
-// also the address that works: the Host allowlist requires a
-// loopback host regardless of what the socket is bound to.
+// URL returns the dashboard URL to open, including the access token. The first
+// load swaps the token for a session cookie. A wildcard bind is shown as
+// 127.0.0.1, because the Host allowlist requires a loopback host.
 func (s *Server) URL() string {
 	return fmt.Sprintf("http://%s/?t=%s", browseHost(s.addr), s.token)
 }

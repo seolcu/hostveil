@@ -35,19 +35,9 @@ func TestAfterFixesIsTheScoreWithEveryOfferedFixApplied(t *testing.T) {
 	}
 }
 
-// A fix that is applied and waiting on a restart is charged in Overall (that
-// is what Pending is for) and it must still count as done in
-// AfterFixes, which asks where the number lands once the fixes have done their
-// work.
-//
-// Getting this wrong is silent and lands in exactly the wrong place. The
-// domains whose fixes are never immediate are the same domains this figure
-// matters most for: run `fix --all` on a container host and every compose fix
-// goes pending at once, so a headroom that dropped them would collapse onto
-// the score when the operator has just done everything Hostveil
-// asked and wants to know what it bought. Every UI hides the figure when it
-// equals the score, so the symptom is not a wrong number: it is the number
-// disappearing.
+// A pending fix is charged in Overall and still counts as done in AfterFixes.
+// Otherwise the figure would vanish after `fix --all` on a container host,
+// where every compose fix goes pending.
 func TestTheHeadroomStillCountsAFixThatIsWaitingOnARestart(t *testing.T) {
 	pending := NewFinding("compose.ds018", "exposed", SeverityHigh, SourceCompose, RemediationAuto, WithService("a"))
 	pending.Fixed = true
@@ -56,13 +46,11 @@ func TestTheHeadroomStillCountsAFixThatIsWaitingOnARestart(t *testing.T) {
 	states := map[Source]ScanState{SourceCompose: ScanDone}
 	b := ScoreReport([]Finding{pending}, states)
 
-	// Charged now: nothing on the host has changed yet.
 	clean := ScoreReport(nil, states)
 	if b.Overall >= clean.Overall {
 		t.Errorf("a fix that is not in force is not being charged: %d, clean host is %d",
 			b.Overall, clean.Overall)
 	}
-	// And credited in the headroom: the operator has done their part.
 	if b.AfterFixes != clean.Overall {
 		t.Errorf("AfterFixes = %d, want %d; the headroom dropped a fix that is already applied",
 			b.AfterFixes, clean.Overall)

@@ -9,29 +9,15 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// ProgressBufferSize is how much room a caller should give the event
-// channel it passes to Engine.Scan.
-//
-// The engine drops an event so a slow consumer cannot stall a scan
-// (see check.emit), so the buffer is what keeps that safety valve from
-// silently costing progress lines. Two events per domain is the whole traffic
-// of a scan; this is comfortably more.
+// ProgressBufferSize is how much room a caller should give the event channel it
+// passes to Engine.Scan. The engine drops events a slow consumer has no room
+// for (check.emit), and a scan sends two per domain.
 const ProgressBufferSize = 64
 
-// Progress renders live scan progress to w until events is closed.
-//
-// It exists because a scan printed nothing at all until it was completely
-// finished. Engine.Scan has always taken this channel and every caller
-// passed nil, so on a host with Trivy installed `hostveil scan` sat on a
-// blank terminal for minutes with no way to tell it apart from a hang.
-//
-// The output is one line, rewritten in place with a carriage return, naming
-// the domains still running. It is cleared before returning so whatever the
-// caller prints next starts on a clean line: the progress display is
-// scaffolding for the wait.
-//
-// Callers send this to stderr. Progress on stdout would corrupt `--json` and
-// anything piped to a file, which is the case the exit code exists to serve.
+// Progress renders live scan progress to w until events is closed: one line,
+// rewritten in place, naming the domains still running. It is cleared before
+// returning. Callers must pass stderr, because this on stdout would corrupt
+// `--json`.
 func Progress(w io.Writer, events <-chan model.ScanEvent) {
 	running := map[model.Source]bool{}
 	var lastWidth int
@@ -47,8 +33,7 @@ func Progress(w io.Writer, events <-chan model.ScanEvent) {
 		if len(names) > 0 {
 			line = "scanning: " + strings.Join(names, " ")
 		}
-		// Pad to the previous width so a shrinking line does not leave the
-		// tail of the longer one behind it on screen.
+		// Pad to the previous width so a shrinking line leaves no tail behind.
 		pad := ""
 		if n := lastWidth - len(line); n > 0 {
 			pad = strings.Repeat(" ", n)
@@ -66,7 +51,6 @@ func Progress(w io.Writer, events <-chan model.ScanEvent) {
 		redraw()
 	}
 
-	// Clear the line entirely; the report follows.
 	if lastWidth > 0 {
 		fmt.Fprintf(w, "\r%s\r", strings.Repeat(" ", lastWidth))
 	}

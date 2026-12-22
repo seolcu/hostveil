@@ -40,10 +40,7 @@ func TestComputeDeltaFixedFindingsResolved(t *testing.T) {
 	}
 }
 
-// The regression this exists for: aggregating CVEs per image gave the
-// finding a stable Key(), so key-only diffing reported "still present"
-// while the number of vulnerabilities behind it moved. Three new CVEs in
-// an image is exactly the signal the per-CVE findings used to carry.
+// An aggregate finding keeps one Key() while the CVEs behind it change.
 func TestComputeDeltaDetectsMovementUnderAStableKey(t *testing.T) {
 	before := NewFinding("cve.outdated-image", "outdated", SeverityHigh,
 		SourceCVE, RemediationReview, WithService("cloud/nextcloud"),
@@ -57,7 +54,6 @@ func TestComputeDeltaDetectsMovementUnderAStableKey(t *testing.T) {
 	if len(d.Changed) != 1 {
 		t.Fatalf("expected 1 changed finding, got %+v", d.Changed)
 	}
-	// The four buckets partition: a changed finding is not also "still present".
 	if d.StillPresent != 0 {
 		t.Errorf("still present = %d, want 0; changed and unchanged must not overlap", d.StillPresent)
 	}
@@ -72,7 +68,6 @@ func TestComputeDeltaDetectsMovementUnderAStableKey(t *testing.T) {
 	}
 }
 
-// A finding that got worse in place must not read as unchanged.
 func TestComputeDeltaDetectsSeverityMovement(t *testing.T) {
 	before := NewFinding("cve.outdated-image", "t", SeverityMedium, SourceCVE,
 		RemediationReview, WithService("media/redis"))
@@ -88,8 +83,7 @@ func TestComputeDeltaDetectsSeverityMovement(t *testing.T) {
 	}
 }
 
-// Prose is edited by releases. The host does not change it. Rewording a description
-// must not make every finding on every machine report as changed.
+// A release rewords descriptions; the host has not changed.
 func TestComputeDeltaIgnoresProse(t *testing.T) {
 	before := NewFinding("ssh.rootlogin", "t", SeverityHigh, SourceSSH,
 		RemediationReview, WithDescription("old wording"), WithHowToFix("old fix text"))
@@ -105,7 +99,6 @@ func TestComputeDeltaIgnoresProse(t *testing.T) {
 	}
 }
 
-// The question the per-CVE findings used to answer: which ones are new.
 func TestEvidenceListDeltaNamesMembers(t *testing.T) {
 	before := NewFinding("cve.outdated-image", "t", SeverityHigh, SourceCVE,
 		RemediationReview, WithService("cloud/nextcloud"),
@@ -127,8 +120,6 @@ func TestEvidenceListDeltaNamesMembers(t *testing.T) {
 	}
 }
 
-// Reordering the same members is not a membership change, and must not be
-// reported as one.
 func TestEvidenceListDeltaIgnoresReordering(t *testing.T) {
 	c := FindingChange{
 		Previous: NewFinding("x", "t", SeverityHigh, SourceCVE, RemediationManual,
@@ -142,8 +133,6 @@ func TestEvidenceListDeltaIgnoresReordering(t *testing.T) {
 	}
 }
 
-// The convention is shared: a new passwordless account should be as legible
-// as a new CVE, with no per-domain knowledge in the diff.
 func TestEvidenceListDeltaIsNotCVESpecific(t *testing.T) {
 	c := FindingChange{
 		Previous: NewFinding("accounts.emptypassword", "t", SeverityHigh,
@@ -188,7 +177,6 @@ func TestPointsLeftPendingResolvesConsequences(t *testing.T) {
 	if score.Left.Pending == 0 {
 		t.Fatalf("Left.Pending = 0, want > 0")
 	}
-	// Once root takes effect, consequence resolves too, so the score reaches 100.
 	if int(score.Overall)+int(score.Left.Pending) != 100 {
 		t.Errorf("Overall (%d) + Left.Pending (%d) = %d, want 100",
 			score.Overall, score.Left.Pending, int(score.Overall)+int(score.Left.Pending))

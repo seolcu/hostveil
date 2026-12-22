@@ -2,9 +2,6 @@ package model
 
 import "testing"
 
-// The anchor the whole model is built on has not moved: one High finding
-// still takes half of what an axis has left. Everything below is about the
-// second one and after.
 func TestOneHighStillCostsHalf(t *testing.T) {
 	fs := []Finding{NewFinding("compose.ds018", "t", SeverityHigh, SourceCompose, RemediationAuto)}
 	got := ScoreReport(fs, map[Source]ScanState{SourceCompose: ScanDone}).Axes
@@ -15,13 +12,7 @@ func TestOneHighStillCostsHalf(t *testing.T) {
 	}
 }
 
-// The same mistake written four times is not four independent risks. A
-// compose file where every service is missing one line is one line missing,
-// and a self-hoster runs many services from one template, so the old
-// arithmetic buried an axis for having more services.
-//
-// Pinned as an ordering, because the number is
-// the harmonic series and rounding it into an integer score is not the claim.
+// Pinned as an ordering, because the exact number is the harmonic series.
 func TestRepeatsOfOneFindingCostLessEachTime(t *testing.T) {
 	axis := func(fs []Finding) int {
 		for _, a := range ScoreReport(fs, map[Source]ScanState{SourceCompose: ScanDone}).Axes {
@@ -35,8 +26,7 @@ func TestRepeatsOfOneFindingCostLessEachTime(t *testing.T) {
 	one := axis([]Finding{med("compose.ds009", "a")})
 	four := axis([]Finding{med("compose.ds009", "a"), med("compose.ds009", "b"),
 		med("compose.ds009", "c"), med("compose.ds009", "d")})
-	// Four distinct mistakes, one per service, cost more than one mistake
-	// repeated four times, which is what the damping is for.
+	// Four distinct mistakes must cost more than one repeated four times.
 	distinct := axis([]Finding{med("compose.ds009", "a"), med("compose.ds006", "b"),
 		med("compose.ds012", "c"), med("compose.ds022", "d")})
 
@@ -46,8 +36,7 @@ func TestRepeatsOfOneFindingCostLessEachTime(t *testing.T) {
 	if four <= distinct {
 		t.Errorf("four repeats of one mistake (%d) cost as much as four different ones (%d)", four, distinct)
 	}
-	// And the old pathology must not return by another door: a pile of
-	// repeats still has to hurt more than a couple.
+	// Damping must not make repeats free.
 	twenty := make([]Finding, 0, 20)
 	for i := range 20 {
 		twenty = append(twenty, med("compose.ds009", string(rune('a'+i))))
@@ -57,8 +46,7 @@ func TestRepeatsOfOneFindingCostLessEachTime(t *testing.T) {
 	}
 }
 
-// The same ID on two axes is two different mistakes and must not damp each
-// other: the counter is keyed by axis as well as by ID.
+// The same ID on two axes is two mistakes, so neither damps the other.
 func TestRepeatsAreCountedPerAxis(t *testing.T) {
 	fs := []Finding{
 		NewFinding("x.same", "t", SeverityHigh, SourceCompose, RemediationAuto, WithService("a")),
@@ -75,10 +63,8 @@ func med(id, svc string) Finding {
 	return NewFinding(id, "t", SeverityMedium, SourceCompose, RemediationManual, WithService(svc))
 }
 
-// The order findings arrive in must not change the score, which the damping
-// puts at risk: one ID can carry two severities (a CVE roll-up is the worst
-// level in *that* image) and whichever instance is seen first would pay full
-// price. The heaviest pays it, whatever the order.
+// One ID can carry two severities, so the heaviest instance has to pay full
+// price whichever arrives first.
 func TestOrderStillDoesNotChangeTheScore(t *testing.T) {
 	high := NewFinding("cve.outdated-image", "t", SeverityHigh, SourceCVE, RemediationReview, WithService("a"))
 	low := NewFinding("cve.outdated-image", "t", SeverityLow, SourceCVE, RemediationReview, WithService("b"))

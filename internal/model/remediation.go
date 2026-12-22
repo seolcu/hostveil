@@ -1,12 +1,7 @@
 package model
 
-// RemediationKind classifies how a finding can be fixed.
-//
-// The zero value is RemediationUnset: inert. In Hostveil v2
-// the zero value was "Auto", so any Finding built without setting the
-// field silently presented a fix button it never had. Here an
-// unclassified finding is NOT fixable, and a validation pass rejects any
-// Unset finding in a completed report, so the footgun cannot recur.
+// RemediationKind classifies how a finding can be fixed. The zero value is
+// Unset, which offers no fix and fails Finding.Validate.
 type RemediationKind int
 
 const (
@@ -27,19 +22,8 @@ type remediationDef struct {
 	fixable bool   // Hostveil can offer to apply something
 }
 
-// remediationDefs is the single description of the enum: name, label, and
-// fixability were three switches over the same five constants.
-//
-// The kind is an explicit column and the lookup is built from it, never
-// from the slice index. The numeric value is what reaches disk and the
-// wire, so nothing may depend on a row's position, that is the invariant
-// the whole enum-table shape has to protect.
-//
-// RemediationUnset has a row so the zero value has a name and a label of
-// its own. Its false fixability
-// is not a judgement about the finding: an unclassified finding is not
-// "known to have no fix", it is one that was never classified, and both must
-// refuse to offer a fix button.
+// remediationDefs describes the enum once. Lookups are built from the kind
+// column; see enum.go.
 var remediationDefs = []remediationDef{
 	{RemediationUnset, "unset", "Unclassified", "?", false},
 	{RemediationAuto, "auto", "Auto", "auto", true},
@@ -56,27 +40,15 @@ func (r RemediationKind) IsFixable() bool {
 	return remediationIndex[r].fixable
 }
 
-// Valid reports whether the kind was classified (i.e. not the zero value).
-//
-// This asks only about Unset. A value outside
-// the enum entirely is a bug or a corrupt snapshot, and the right answer
-// to that is a finding rendered "Unclassified" with no fix button, which
-// is what the other three methods already do. Failing Valid instead would
-// send it through Finding.Validate and drop it from the report, trading a
-// visible oddity for a silent disappearance.
+// Valid reports whether the kind was classified. A value outside the enum
+// still passes: failing it would drop the finding from the report, while
+// passing it shows the finding as "Unclassified" with no fix button.
 func (r RemediationKind) Valid() bool {
 	return r != RemediationUnset
 }
 
-// Abbr returns the short lowercase form for surfaces with a width budget:
-// the TUI's finding rows, which upper-case it.
-//
-// Every abbreviation is at most six characters, because the TUI pads the
-// column to that width and a longer one would shift every row. That is the
-// same contract Severity.Abbr carries, and the same reason.
-//
-// "n/a" for Unavailable: the finding is real and the
-// absence is of a *fix*, which is what N/A says on the score axes already.
+// Abbr returns the short lowercase form for surfaces with a width budget. The
+// TUI pads its column to six characters, so none may be longer.
 func (r RemediationKind) Abbr() string {
 	if d, ok := remediationIndex[r]; ok {
 		return d.abbr
@@ -100,8 +72,7 @@ func (r RemediationKind) Label() string {
 	return "Unclassified"
 }
 
-// AllRemediationKinds lists every kind in declaration order, Unset
-// included. UIs that mirror the enum build their table from this.
+// AllRemediationKinds lists every kind in declaration order, Unset included.
 func AllRemediationKinds() []RemediationKind {
 	return columnOf(remediationDefs, func(d remediationDef) RemediationKind { return d.kind })
 }
@@ -109,12 +80,6 @@ func AllRemediationKinds() []RemediationKind {
 var remediationByName = nameIndex(remediationDefs,
 	func(d remediationDef) RemediationKind { return d.kind },
 	func(d remediationDef) string { return d.name })
-
-// ParseRemediationKind resolves a stable lowercase kind name.
-func ParseRemediationKind(s string) (RemediationKind, bool) {
-	kind, ok := remediationByName[s]
-	return kind, ok
-}
 
 // MarshalJSON writes the name. See enum.go.
 func (r RemediationKind) MarshalJSON() ([]byte, error) { return marshalEnum(r.String()) }

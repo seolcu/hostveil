@@ -17,39 +17,17 @@ import (
 	"github.com/seolcu/hostveil/internal/ui/theme"
 )
 
-// The palettes are written as 24-bit hex and almost no terminal shows them that way.
+// An SSH session does not forward COLORTERM, so colorprofile degrades the TUI to
+// the xterm-256 palette and the hexes in internal/ui/theme go through a quantiser.
+// ansi.Convert256 returns the nearer of a color-cube entry and a grey, measured in
+// HSLuv, and for a mid-lightness color of moderate chroma the grey wins. A High
+// label can then come out the exact color of muted text.
 //
-// Hostveil's subject is servers, and a server is reached over SSH, which does
-// not forward COLORTERM. Without it colorprofile degrades the TUI to the
-// xterm-256 palette, so the hexes in internal/ui/theme are not colors that get
-// drawn: they are inputs to a quantiser, and what the operator sees is
-// whatever comes out of it.
-//
-// What comes out is not a rounding error. ansi.Convert256 maps a color into
-// the 6x6x6 cube by truncating each channel, works out the nearest entry on
-// the greyscale ramp, and returns whichever is closer *in HSLuv*: a choice
-// its own source marks with "XXX: this is where it differs from tmux". For a
-// mid-lightness color of moderate chroma the grey wins, and the color is drawn
-// as grey.
-//
-// That is what shipped. One Dark's Crit (#e17079) and its Slate (#8e939b) both
-// landed on index 246, so every High severity label, and the gutter beside it,
-// came out the exact pixel value of the muted text next to it: 42 High
-// findings on screen and not one red pixel anywhere in a screenshot of them.
-// The severity that means "reachable now, from off-host, by someone holding
-// nothing" was drawn in the color that means "this is the part you can skip".
-//
-// So the palettes are held to what the terminal renders, on both
-// profiles, and this test is the only place that asks.
-//
-// It lives here because that package is pure
-// data and string formatting by design (no lipgloss, no image/color) which
-// is what lets the web dashboard depend on it. The quantiser is lipgloss's.
+// These tests hold the palettes to what the terminal draws on both profiles. They
+// live here because internal/ui/theme imports no lipgloss.
 
-// chromatic roles must survive as colors. Each is a thing the design system
-// says a color means: three heats that carry a severity, the fourth that
-// carries the worst score band, safety, and the accent that carries structure.
-// A grey here is not a duller version of the message, it is the absence of it.
+// chromaticRoles must survive as colors: the four heats, safety and the accent. A
+// grey here loses the meaning.
 func chromaticRoles(p theme.Palette) map[string]string {
 	return map[string]string{
 		"Crit":   p.Crit,
@@ -60,17 +38,8 @@ func chromaticRoles(p theme.Palette) map[string]string {
 	}
 }
 
-// distinctRoles must stay telling apart. Low is in the list but not in
-// chromaticRoles: "no known path today" is allowed to be a grey, and is one on
-// purpose; it just may not be *the same* grey as the muted text it sits
-// beside, or as the body text.
-//
-// Manual and Unavail join Low here for the same reason:
-// both are muted colours (see the Palette doc
-// comment), so a 256-color terminal collapsing one to a cube greyscale entry
-// is acceptable; it just may not be the *same* entry as Low, Slate, Bone, or
-// each other, which is exactly the collision the two used to share when both
-// fell back to one dim grey in kindStyle.
+// distinctRoles must not share a palette entry. Low, Manual and Unavail may each be
+// a grey, but never the same grey as each other or the text beside them.
 func distinctRoles(p theme.Palette) map[string]string {
 	m := chromaticRoles(p)
 	m["Low"] = p.Low
@@ -81,14 +50,13 @@ func distinctRoles(p theme.Palette) map[string]string {
 	return m
 }
 
-// index256 is the palette entry a terminal without truecolor will
-// draw for a hex, through the same code path the TUI renders with.
+// index256 is the palette entry a terminal without truecolor draws for a hex,
+// through the code path the TUI renders with.
 func index256(hex string) int {
 	return int(ansi.Convert256(lipgloss.Color(hex)))
 }
 
-// isGrey reports whether an xterm-256 index is on the 24-step greyscale ramp.
-// Indices 16..231 are the color cube; 232..255 are grey by construction.
+// isGrey reports whether an xterm-256 index is on the greyscale ramp, 232..255.
 func isGrey(i int) bool { return i >= 232 }
 
 func TestEveryHeatSurvivesA256ColorTerminal(t *testing.T) {
@@ -125,10 +93,8 @@ func TestNoTwoRolesCollapseOntoOneColor(t *testing.T) {
 	}
 }
 
-// The truecolor path is the one no one was worried about, which is exactly why
-// it is worth a line: a hex nudged until it clears the quantiser is still the
-// color a modern terminal draws, and moving one far enough to fix 256 colors
-// while wrecking 24-bit would be trading one operator's screen for another's.
+// A hex moved to clear the quantiser is still the color a modern terminal draws, so
+// the roles have to stay apart in truecolor too.
 func TestNudgingForThe256PathLeavesTruecolorAlone(t *testing.T) {
 	for _, th := range theme.All() {
 		for role, hex := range distinctRoles(th.Palette) {
@@ -143,17 +109,9 @@ func TestNudgingForThe256PathLeavesTruecolorAlone(t *testing.T) {
 	}
 }
 
-// The two tests above hold the palette to the quantiser. This one holds the
-// *rendering* to the palette, which is a different claim and the one that
-// broke: a correct color is worth nothing if the row draws something
-// else with it. The screenshot that started this had 42 High findings on it
-// and not one red pixel, and no test in this package noticed, because they all
-// compare rendered output against rendered output: both sides built from the
-// same styles, so both sides are wrong together.
-//
-// So this renders a real row and puts it through colorprofile's writer at
-// ANSI256, which is the code path an SSH session's bytes take, then
-// reads the escape sequence back off the wire.
+// The tests above check the palette; this one checks that a row uses it. It renders
+// a real row through colorprofile's writer at ANSI256, the path an SSH session's
+// bytes take, and reads the escape sequence back.
 func TestAHighRowIsDrawnInAColorOverSSH(t *testing.T) {
 	m := modeModels(200, 40)["list"]
 
@@ -191,11 +149,8 @@ func TestAHighRowIsDrawnInAColorOverSSH(t *testing.T) {
 			"severity gutter and its label are what carry it, and a High finding "+
 			"that borrows another role's color is not a High finding.", got, want)
 	}
-	// And the assertion that does not lean on the palette to grade the
-	// palette. Everything above compares the row against Crit, so it passes
-	// whatever Crit happens to be, including the grey that shipped. What a
-	// reader needs is not that the row agrees with the theme file; it is that
-	// the row arrives in a color at all.
+	// Everything above compares the row against Crit and would pass if Crit
+	// itself were grey.
 	if isGrey(want) {
 		t.Errorf("a High row's severity arrives as xterm %d, on the greyscale ramp. "+
 			"Every other severity on the screen is a color, so this one reads as "+

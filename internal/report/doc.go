@@ -2,21 +2,19 @@ package report
 
 import "time"
 
-// Doc is the intermediate representation the Markdown renderer walks,
-// built once in build.go from a model.Report.
+// Doc is what the Markdown renderer walks, built by buildDoc.
 type Doc struct {
 	Title     string
 	Generated time.Time
 	Version   string
-	// Hostname is best-effort (os.Hostname can fail in a container with no
-	// hostname set) and is simply omitted from the rendered header when empty.
+	// Hostname is omitted from the header when empty: os.Hostname can fail in a
+	// container.
 	Hostname string
 	Sections []Section
 }
 
-// Section is one heading and its content. Exactly one of Paragraphs, KV,
-// Table, or Findings is normally populated, but a renderer should not assume
-// that: render whichever fields are non-empty, in this field order.
+// Section is one heading and its content. A renderer writes whichever fields
+// are set, in this order.
 type Section struct {
 	Heading    string
 	Level      int // 1 = top-level, 2 = subsection
@@ -26,27 +24,21 @@ type Section struct {
 	Findings   []FindingBlock
 }
 
-// KV is one labeled value, used for the score summary and per-finding
-// evidence.
+// KV is one labeled value.
 type KV struct{ Key, Value string }
 
-// Table is a simple headers-and-rows grid: the score-by-domain and
-// domains-scanned tables.
+// Table is a headers-and-rows grid.
 type Table struct {
 	Headers []string
 	Rows    [][]string
 }
 
-// FindingBlock is one finding, rendered in plain language: what it means, how to fix it (or why Hostveil won't), and whatever
-// evidence the checker recorded.
+// FindingBlock is one finding in plain language.
 type FindingBlock struct {
-	Title, Severity, Domain, Service string
-	Description, HowToFix, WhyNoFix  string
-	// FixBenefit and FixSideEffect are the recommended fix's trade-off
-	// (model.Finding.FixBenefit/FixSideEffect verbatim) shown together
-	// (HowToFix/WhyNoFix are either/or), since a fix can have
-	// both a real benefit and a real side effect at once. Empty when the
-	// finding has no registered fix.
+	Title, Domain, Service          string
+	Description, HowToFix, WhyNoFix string
+	// FixBenefit and FixSideEffect are empty when the finding has no
+	// registered fix. Both can be set at once.
 	FixBenefit, FixSideEffect string
 	RemediationLabel          string
 	Evidence                  []KV

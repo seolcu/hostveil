@@ -12,10 +12,8 @@ import (
 	"github.com/seolcu/hostveil/internal/ui/theme"
 )
 
-// summaryReport is a host with a mixed severity spread, some fixable
-// findings, and three domains that did not fully cover their ground: the
-// ordinary shape of a self-hosted box, and the one the list screen has to
-// summarise.
+// summaryReport is a host with a mixed severity spread, some fixable findings, and
+// three domains that did not fully cover their ground.
 func summaryReport() model.Report {
 	var fs []model.Finding
 	add := func(n int, id string, sev model.Severity, rem model.RemediationKind) {
@@ -50,9 +48,6 @@ func summaryModel(w, h int) *appModel {
 
 func plain(s string) string { return ansiSeq.ReplaceAllString(s, "") }
 
-// The chip row is the dashboard's filter bar: how much of this wall of
-// findings is High, and how much of it Hostveil can fix on its own.
-// Before it, the TUI answered neither without scrolling and counting.
 func TestChipRowCarriesTheSeveritySpreadAndFixableCount(t *testing.T) {
 	m := summaryModel(120, 30)
 	row := plain(m.chipRow(200))
@@ -66,8 +61,7 @@ func TestChipRowCarriesTheSeveritySpreadAndFixableCount(t *testing.T) {
 	}
 }
 
-// A severity nothing is at gets no chip, exactly as in the dashboard. An
-// "HIGH 0" is a row of screen spent saying nothing happened.
+// A severity nothing is at gets no chip, as in the dashboard.
 func TestChipRowOmitsAnEmptySeverity(t *testing.T) {
 	m := summaryModel(120, 30)
 	m.report.Findings = m.report.Findings[:3] // the exposed ones only
@@ -83,9 +77,7 @@ func TestChipRowOmitsAnEmptySeverity(t *testing.T) {
 	}
 }
 
-// The counts describe the host and ignore the filter. Counts that shrank with the
-// list would be answering a question the list already answers, and the
-// number a narrowed list most needs beside it is what it was narrowed from.
+// The counts describe the host, so they do not shrink with the filter.
 func TestChipCountsDoNotMoveWithTheFilter(t *testing.T) {
 	m := summaryModel(120, 30)
 	before := plain(m.chipRow(200))
@@ -106,9 +98,6 @@ func TestChipCountsDoNotMoveWithTheFilter(t *testing.T) {
 	}
 }
 
-// An active chip is filled (ink on the chip's own colour) the way the
-// dashboard's stylesheet fills one, and the way this view already draws the
-// row under the cursor.
 func TestActiveChipIsFilled(t *testing.T) {
 	m := summaryModel(120, 30)
 	off := m.chipRow(200)
@@ -123,12 +112,8 @@ func TestActiveChipIsFilled(t *testing.T) {
 	}
 }
 
-// A chip row too wide for its column drops whole chips and says how many. It
-// used to be clipped by the frame instead, which cut through one: in the
-// arrangement that puts a rail and a detail pane either side of the list, the
-// column is narrow enough that "FIXABLE 38" was drawn as "FIXABLE 3". A
-// clipped word is visibly clipped; a clipped count is a different number, and
-// this row is nothing but counts.
+// A chip row too wide for its column drops whole chips and says how many. "FIXABLE
+// 38" cut to "FIXABLE 3" is a different number.
 func TestTheChipRowDropsWholeChipsAndSaysHowMany(t *testing.T) {
 	m := summaryModel(120, 30)
 	full := plain(m.chipRow(200))
@@ -141,8 +126,7 @@ func TestTheChipRowDropsWholeChipsAndSaysHowMany(t *testing.T) {
 		if got := lipgloss.Width(row); got > w {
 			t.Errorf("w=%d: the row is %d columns wide", w, got)
 		}
-		// Every count that survived must be the number it was in the full row,
-		// digits and all. A trailing "+N" is the marker.
+		// Every count that survived must be the number it was in the full row.
 		body, _, _ := strings.Cut(plain(row), "  +")
 		for _, chip := range strings.Fields(strings.TrimSpace(body)) {
 			if _, err := strconv.Atoi(chip); err != nil {
@@ -155,9 +139,8 @@ func TestTheChipRowDropsWholeChipsAndSaysHowMany(t *testing.T) {
 	}
 }
 
-// The domain filter's chip is the only place the domain is named: the head
-// line's "3/26" says the list is narrowed but not by what, so a column too
-// narrow for every chip must still keep that one.
+// The domain filter's chip is the only place the domain is named, so a narrow
+// column still keeps it.
 func TestANarrowChipRowKeepsTheActiveFilter(t *testing.T) {
 	m := summaryModel(120, 30)
 	m.filter.Source = model.SourceSSH
@@ -169,12 +152,8 @@ func TestANarrowChipRowKeepsTheActiveFilter(t *testing.T) {
 	}
 }
 
-// The fill above is an attribute, so it is gone the moment the output is
-// stripped of styling: a pipe, a log, a terminal with nothing to render it
-// with. What the list is showing has to survive that, and the head line is
-// where: it prints the narrowed count over the unnarrowed one. Without it a
-// filtered list is indistinguishable from a host with that many findings,
-// which is the one reading that would send someone away satisfied.
+// The chip's fill is lost in a pipe or a monochrome terminal. The head line's
+// narrowed count over the full one has to say that the list is filtered.
 func TestANarrowedListSaysSoInPlainText(t *testing.T) {
 	m := summaryModel(120, 30)
 	if got := plain(strings.Join(m.listRows(20), "\n")); !strings.Contains(got, "FINDINGS · 26") ||
@@ -190,19 +169,13 @@ func TestANarrowedListSaysSoInPlainText(t *testing.T) {
 	}
 }
 
-// A severity threshold is a range. Every chip at or above it is describing
-// rows that are on screen, so every one of them reads as active: showing
-// the HIGH chip dim on a list of nothing but High findings is the opposite of the
-// truth.
+// A severity threshold is a range, so every chip at or above it is active.
 func TestSeverityChipsAboveTheThresholdAreAllActive(t *testing.T) {
 	m := summaryModel(120, 30)
 	medium := model.SeverityMedium
 	m.filter.MinSeverity = &medium
 	m.active = m.report.Select(m.filter)
 
-	// The counts are read off the fixture, so
-	// this test says something about the threshold and nothing about how
-	// many findings summaryReport happens to build.
 	counts := map[model.Severity]int{}
 	for _, f := range m.report.Findings {
 		counts[f.Severity]++
@@ -224,11 +197,8 @@ func TestSeverityChipsAboveTheThresholdAreAllActive(t *testing.T) {
 	}
 }
 
-// The axes strip marks a domain that did not run, but a mark is not an
-// answer: "N/A" does not distinguish a host with no Docker from a scan that
-// ran as a user who cannot read the socket, and those want opposite next
-// steps. The CLI has always printed the reason and the dashboard shows it
-// above the fold; this view showed it nowhere.
+// "N/A" does not tell a host with no Docker from a scan that could not read the
+// socket, so the list screen gives the reason.
 func TestListScreenNamesWhyADomainDidNotFullyRun(t *testing.T) {
 	body := plain(summaryModel(120, 30).View().Content)
 	for _, want := range []string{
@@ -244,15 +214,13 @@ func TestListScreenNamesWhyADomainDidNotFullyRun(t *testing.T) {
 	}
 }
 
-// A host that could scan almost nothing produces a notice per domain, which
-// is a header taller than the list it heads. The region is capped, and the
-// cap says how much it is hiding.
+// A host that could scan almost nothing would give a header taller than its list.
+// The region is capped and says how much it hides.
 func TestCoverageNoticesAreCappedAndSayHowManyAreHidden(t *testing.T) {
 	m := summaryModel(120, 40)
 	var doms []model.DomainResult
 	for _, src := range model.AllSources() {
-		// A presence-gated domain's skip is not a notice (see
-		// model.Source.PresenceGated), so only the others count here.
+		// A presence-gated domain's skip is not a notice.
 		if src.PresenceGated() {
 			continue
 		}
@@ -271,9 +239,8 @@ func TestCoverageNoticesAreCappedAndSayHowManyAreHidden(t *testing.T) {
 	}
 }
 
-// An errored domain outranks a degraded one, which outranks a skipped one.
-// The cap and the frame both cut from the bottom, so the order is what
-// decides whether what survives is the alarming notice or the routine one.
+// The cap and the frame both cut from the bottom, so the order decides which
+// notices survive.
 func TestCoverageNoticesRunMostSevereFirst(t *testing.T) {
 	m := summaryModel(120, 40)
 	m.report.Domains = []model.DomainResult{
@@ -292,13 +259,8 @@ func TestCoverageNoticesRunMostSevereFirst(t *testing.T) {
 	}
 }
 
-// The notices vary with the host: a laptop with Docker
-// and Trivy has none and a bare container has four. They are given up before
-// the axes strip they annotate, so the header keeps its full tier.
-//
-// Height 12 is the band where this is a real choice: the header still fits
-// without the notices (2 rows of it, plus the rule and footer, leaves the
-// body its minimum) and does not fit with them.
+// The notices are given up before the axes strip. At height 12 the header fits
+// without them and does not fit with them.
 func TestCoverageIsShedBeforeTheAxesStrip(t *testing.T) {
 	m := summaryModel(100, 12)
 	m.report.Domains = []model.DomainResult{
@@ -315,9 +277,6 @@ func TestCoverageIsShedBeforeTheAxesStrip(t *testing.T) {
 	}
 }
 
-// Whatever the header ends up carrying, the frame is exactly as tall as the
-// terminal: the property every mode is held to, asserted here with the two
-// regions that are new.
 func TestFrameHeightHoldsWithCoverageAndChips(t *testing.T) {
 	for _, w := range []int{120, 80, 60, 44} {
 		for _, h := range []int{40, 30, 24, 20, 16, 12, 10, 8, 6} {
@@ -336,10 +295,8 @@ func TestFrameHeightHoldsWithCoverageAndChips(t *testing.T) {
 	}
 }
 
-// A clean host still says "Clean.". The chip row is drawn from the unfiltered report, so it is there
-// whenever the host has findings at all: using it to detect a filter would
-// have turned every empty filtered list into the wrong message, and every
-// clean host into the other wrong one.
+// The chip row is drawn whenever the host has findings, so its presence cannot be
+// what tells an empty filtered list from a clean host.
 func TestEmptyListDistinguishesAFilterFromACleanHost(t *testing.T) {
 	filtered := summaryModel(100, 24)
 	high := model.SeverityHigh
@@ -362,18 +319,13 @@ func TestEmptyListDistinguishesAFilterFromACleanHost(t *testing.T) {
 	}
 }
 
-// The dashboard has two rows over its findings list: the filter chips, then a
-// bar of batch buttons. The terminal had only the first, and what a batch
-// would do was documented in the footer among fourteen other keys, so the
-// state the list was in (two findings marked, `a` about to apply
-// exactly those) was the one thing the screen did not say.
+// The bar says what `a` is about to apply: the marked findings, or every safe one.
 func TestTheBatchBarSaysWhatTheBatchKeyWouldDo(t *testing.T) {
 	m := summaryModel(120, 30)
 	if got := plain(m.batchRow(120)); !strings.Contains(got, "fix all") {
 		t.Errorf("with nothing marked the bar does not offer the whole batch: %q", got)
 	}
 
-	// Marking changes what `a` does, so it has to change what the bar says.
 	var marked int
 	for _, f := range m.active {
 		if f.Remediation == model.RemediationAuto && marked < 2 {
@@ -394,15 +346,12 @@ func TestTheBatchBarSaysWhatTheBatchKeyWouldDo(t *testing.T) {
 	if !strings.Contains(got, "esc") {
 		t.Errorf("the bar does not say how to clear the marks: %q", got)
 	}
-	// And it has to reach the screen.
 	if !strings.Contains(plain(strings.Join(m.listRows(24), "\n")), "2 marked") {
 		t.Error("the batch bar is not drawn on the list screen")
 	}
 }
 
-// The detail pane closes with the keys that act on the finding from modeList.
-// In modeList, e opens Export, so the pane must not advertise e as AI explain
-// (AI explain lives on e inside modeDetail, reached via enter).
+// In modeList e opens Export, so the pane must not offer it as "explain with AI".
 func TestThePaneNamesTheKeysThatActOnWhatItShows(t *testing.T) {
 	m := summaryModel(140, 34)
 	m.aiOK = true
@@ -413,8 +362,7 @@ func TestThePaneNamesTheKeysThatActOnWhatItShows(t *testing.T) {
 	if !strings.Contains(rows, "enter  open full screen") {
 		t.Errorf("the pane does not offer opening full screen:\n%s", rows)
 	}
-	// A fixable finding gets the fix line; a Manual one must not, because a
-	// key that does nothing is worse than an undocumented key.
+	// A Manual finding gets no fix line, because the key would do nothing.
 	fixable := -1
 	manual := -1
 	for i, f := range m.active {
@@ -438,9 +386,7 @@ func TestThePaneNamesTheKeysThatActOnWhatItShows(t *testing.T) {
 	}
 }
 
-// The service is set flush right the way the dashboard sets it, so a column of
-// container names can be read down. It goes back to trailing the title only
-// when the row is too narrow for the gap to be a column at all.
+// The service is flush right, so the container names form a column.
 func TestTheServiceIsSetFlushRightWhenThereIsRoom(t *testing.T) {
 	f := model.NewFinding("compose.ds018", "Datastore exposed", model.SeverityHigh,
 		model.SourceCompose, model.RemediationAuto, model.WithService("redis"))
@@ -453,23 +399,14 @@ func TestTheServiceIsSetFlushRightWhenThereIsRoom(t *testing.T) {
 	if !strings.Contains(wide, "exposed   ") {
 		t.Errorf("the service was not pushed right, it is still trailing the title: %q", wide)
 	}
-	// Narrow enough that a right-aligned name would sit one space from the
-	// title: that is not a column, so it trails instead.
 	narrow := plain(m.findingRow(f, false, 46))
 	if strings.Contains(narrow, "exposed   ") {
 		t.Errorf("a narrow row still spends columns on the gap: %q", narrow)
 	}
 }
 
-// A domain that ran always colors a cell, and a domain that did not never
-// does. These are the two states the whole scanner is built to keep apart:
-// "nothing there" and "I could not look", and in a six-cell meter filling by
-// score they arrived identical: Container at 0 and a skipped CVE domain both
-// drew six empty cells.
-//
-// Asserted on the string, because the bug was
-// never in the arithmetic. 0 of 6 is correctly zero cells; it is the drawing
-// that had to change.
+// A domain that ran always colors a cell and a domain that did not never does. A
+// score of 0 fills no cells of six, which would look like a skipped domain.
 func TestAMeterSeparatesAZeroScoreFromADomainThatDidNotRun(t *testing.T) {
 	s := newStyles(theme.Default())
 	const w = 6
@@ -486,13 +423,8 @@ func TestAMeterSeparatesAZeroScoreFromADomainThatDidNotRun(t *testing.T) {
 		t.Errorf("an axis that did not run drew %d filled cells, want 0; a skipped "+
 			"domain with ink in its meter reads as a score", got)
 	}
-	// And the floor only raises an empty meter: a real score still fills what
-	// it earned.
-	//
-	// Against meterCells(w), because w is a budget in terminal
-	// columns and a block is not always one of them; under
-	// RUNEWIDTH_EASTASIAN it is two. Asserting six blocks in a six-column
-	// meter is the exact conflation the meter itself used to make.
+	// The floor only raises an empty meter. Compared with meterCells(w), because
+	// a block can be two columns.
 	cells := meterCells(w)
 	if got := filled(s.meterAtLeastOne(100, w, s.cSafe, true)); got != cells {
 		t.Errorf("a perfect score filled %d of %d cells", got, cells)
@@ -502,15 +434,8 @@ func TestAMeterSeparatesAZeroScoreFromADomainThatDidNotRun(t *testing.T) {
 	}
 }
 
-// The rail's severity mix has two spellings and must never show a third: a
-// count cut off partway is a different number, and this line exists to be read
-// as numbers. "9 high · 16 med · 28 low" clipped to twenty columns is
-// "9 high · 16 med · 28", which says the host has 28 low findings when it has
-// 28 of them and something else entirely about the rest.
-//
-// The spelling is also chosen once for the whole rail,
-// because the busiest domain has the widest counts, so deciding row by row
-// abbreviated exactly the first row and left the eleven under it long.
+// A count cut off partway is a different number: "9 high · 16 med · 28" no longer
+// says what the 28 are. The spelling is chosen once for the whole rail.
 func TestTheSeverityMixIsNeverCutMidCount(t *testing.T) {
 	m := modeModels(150, 30)["list"]
 	var fs []model.Finding
@@ -525,9 +450,8 @@ func TestTheSeverityMixIsNeverCutMidCount(t *testing.T) {
 	}
 	byDomain := map[model.Source][]model.Finding{model.SourceCompose: fs}
 
-	// Every term the two spellings can produce. Anything the rail draws has to
-	// be one of these, whole: dropping "28 low" off the end is fine, printing
-	// "28" is not.
+	// Every term the two spellings can produce. Whatever the rail draws has to be
+	// one of these, whole.
 	whole := map[string]bool{
 		"9 high": true, "16 med": true, "28 low": true,
 		"9H": true, "16M": true, "28L": true,
@@ -555,10 +479,8 @@ func TestTheSeverityMixIsNeverCutMidCount(t *testing.T) {
 		if compact && lipgloss.Width("9 high · 16 med · 28 low") <= w {
 			t.Errorf("at %d columns the mix abbreviated with room for the long form", w)
 		}
-		// The point of choosing a spelling is that the short one says
-		// everything the long one does in less room. Where the short form fits
-		// and the long one does not, the rail has to switch: dropping "28
-		// low" to keep the long spelling hides a level it had room to report.
+		// Where the short spelling fits and the long one does not, the rail has
+		// to switch before it hides a level.
 		if w >= lipgloss.Width("9H·16M·28L") && w < lipgloss.Width("9 high · 16 med · 28 low") {
 			if n := len(strings.Split(got, sep)); n != 3 {
 				t.Errorf("at %d columns the mix showed %d of 3 levels (%q); the short "+
@@ -568,15 +490,8 @@ func TestTheSeverityMixIsNeverCutMidCount(t *testing.T) {
 	}
 }
 
-// The bar's number and the key's behaviour are the same claim, and until now
-// nothing compared them.
-//
-// batchRow counted over the *unfiltered* report while startBatch applies over
-// m.active, which is the filtered list. So narrowing to one domain or one
-// severity left the bar offering "fix all N safe" for an N that included
-// findings the key would not touch: the screen promising work it then did not
-// do, with no error and no way for the operator to notice except by counting
-// the list afterwards.
+// The bar's number is what the key applies, under a filter too. An unfiltered count
+// would promise fixes that `a` does not make.
 func TestTheBatchBarCountsWhatTheBatchKeyWouldApply(t *testing.T) {
 	med, high := model.SeverityMedium, model.SeverityHigh
 	filters := map[string]model.Filter{
@@ -584,9 +499,8 @@ func TestTheBatchBarCountsWhatTheBatchKeyWouldApply(t *testing.T) {
 		"medium and up": {MinSeverity: &med},
 		"fixable only":  {FixableOnly: true},
 		"by domain":     {Source: model.SourceCompose},
-		// The case that exposes it: the fixture's two Auto findings sit at
-		// different severities, so a High floor drops one of them from the
-		// list the key acts on while the unfiltered count still includes it.
+		// The fixture's two Auto findings sit at different severities, so a
+		// High floor drops one of them.
 		"high only": {MinSeverity: &high},
 	}
 	for name, flt := range filters {
@@ -595,7 +509,6 @@ func TestTheBatchBarCountsWhatTheBatchKeyWouldApply(t *testing.T) {
 			m.filter = flt
 			m.rebuildActive()
 
-			// What the key would apply, computed the way startBatch does.
 			want := 0
 			for _, f := range m.active {
 				if f.Remediation == model.RemediationAuto {
@@ -617,8 +530,7 @@ func TestTheBatchBarCountsWhatTheBatchKeyWouldApply(t *testing.T) {
 	}
 }
 
-// Proxmox and Kubernetes skipped on a host that is neither are no notice at
-// all: that is the answer for nearly every host.
+// Proxmox and Kubernetes are absent on nearly every host, which is no notice.
 func TestAnAbsentDomainIsNotANotice(t *testing.T) {
 	m := summaryModel(120, 40)
 	m.report.Domains = []model.DomainResult{
@@ -632,7 +544,6 @@ func TestAnAbsentDomainIsNotANotice(t *testing.T) {
 	}
 }
 
-// With no AI provider the pane does not offer what can only fail.
 func TestThePaneOffersNoAIWithoutAProvider(t *testing.T) {
 	m := summaryModel(140, 34)
 	rows := plain(strings.Join(m.paneRows(48, 30), "\n"))

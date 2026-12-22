@@ -21,12 +21,8 @@ func previewModel(w, h int) *appModel {
 	}
 }
 
-// Confirming a fix used to leave the screen showing the exact frame it had
-// before the keypress until the engine's answer arrived, however long that
-// took: a Review fix can re-check its whole domain afterward, minutes for
-// cve.*. modeApplying and its ticker exist so there is something on screen
-// answering "is it hung?" the moment y is pressed, before the engine has
-// said anything at all.
+// Confirming a fix shows the applying screen before the engine answers. A Review
+// fix can re-check its whole domain, which takes minutes for cve.*.
 func TestConfirmingAFixEntersApplyingImmediately(t *testing.T) {
 	m := tea.Model(previewModel(96, 34))
 
@@ -49,17 +45,14 @@ func TestConfirmingAFixEntersApplyingImmediately(t *testing.T) {
 		t.Error("y's command should batch the apply together with a ticker")
 	}
 
-	// The screen itself must already read "applying" in place of the frame the
-	// preview left behind: this checks that it does not wait for
-	// appliedMsg to say so.
+	// Before appliedMsg arrives.
 	if view := am.View().Content; !strings.Contains(view, "APPLYING") {
 		t.Errorf("view after y does not show the applying screen:\n%s", view)
 	}
 }
 
-// The clock ticks while modeApplying is showing and stops re-arming the
-// moment the model leaves it: the same rule scanning_test.go pins for
-// modeScanning, now shared by the same ticker.
+// The clock ticks while modeApplying is showing and stops re-arming once the model
+// leaves it.
 func TestTheApplyClockTicksAndStops(t *testing.T) {
 	m := &appModel{mode: modeApplying, applyLabel: "Datastore exposed", width: 96, height: 34}
 	m.applyStartedAt = time.Now().Add(-5 * time.Second)

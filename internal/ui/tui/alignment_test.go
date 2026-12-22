@@ -10,18 +10,11 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// What a terminal interface has instead of borders and shadows is the grid:
-// columns that start where the column above started, and lines that meet the
-// lines they cross. Nothing here is about content (every check below passes
-// on a screen full of the wrong words) and that is what these tests catch. These are the
-// faults a reader sees before they have read anything.
+// The tests here are about the grid: columns that start where the column above
+// started, and lines that meet the lines they cross.
 
-// columnIndex is the display column needle starts at.
-//
-// Neither bytes nor runes will do. strings.Index counts bytes and every row
-// here opens with a three-byte gutter; counting runes is right only while
-// every glyph is one column, which is the assumption that produced the fault
-// this file exists to catch. Columns are what the reader sees.
+// columnIndex is the display column needle starts at. Neither a byte nor a rune
+// index will do, because the gutter glyph is three bytes and can be two columns.
 func columnIndex(row []rune, needle string) int {
 	at := strings.Index(string(row), needle)
 	if at < 0 {
@@ -30,13 +23,9 @@ func columnIndex(row []rune, needle string) int {
 	return lipgloss.Width(string(row)[:at])
 }
 
-// rowRunes is one rendered frame as a grid of display *columns*: escape
-// sequences dropped, and a glyph that occupies two columns followed by a
-// continuation entry so that index == column in either width mode.
-//
-// Indexing by rune would be the same thing only while every glyph is one
-// column wide, which is the assumption that broke the grid under
-// RUNEWIDTH_EASTASIAN=1. A test written on it would have agreed with the bug.
+// rowRunes is one rendered frame as a grid of display columns: escape sequences
+// dropped, and a two-column glyph followed by cont, so that index == column in
+// either width mode.
 func rowRunes(t *testing.T, frame string) [][]rune {
 	t.Helper()
 	lines := strings.Split(frame, "\n")
@@ -54,12 +43,11 @@ func rowRunes(t *testing.T, frame string) [][]rune {
 	return out
 }
 
-// cont marks the second column of a double-width glyph: nothing is drawn
-// there, the glyph to its left is.
+// cont marks the second column of a double-width glyph.
 const cont rune = 0
 
-// cover is the glyph occupying column c of row r, which for the right half of
-// a wide glyph is the glyph that starts to its left.
+// cover is the glyph occupying column c of row r, which for the right half of a
+// wide glyph is the one that starts to its left.
 func cover(rows [][]rune, r, c int) rune {
 	if r < 0 || r >= len(rows) || c < 0 || c >= len(rows[r]) {
 		return 0
@@ -70,9 +58,8 @@ func cover(rows [][]rune, r, c int) rune {
 	return rows[r][c]
 }
 
-// arms is the box-drawing character with exactly these connections, and the
-// whole of what "the lines meet" means: a glyph is right when its arms are
-// the neighbours that reach it.
+// arms is the box-drawing character with exactly these connections. A glyph is
+// right when its arms are the neighbours that reach it.
 var arms = map[[4]bool]rune{
 	// up, down, left, right
 	{true, true, false, false}:   '│',
@@ -93,132 +80,96 @@ func reachesHorizontally(rows [][]rune, r, c int) bool {
 	return strings.ContainsRune("─┬┴├┤┼", cover(rows, r, c))
 }
 
-// A rule that runs straight through a column separator, or a separator that
-// stops dead where a rule crosses it, is the same defect from two sides: the
-// two regions were drawn without knowing about each other, and it shows. The
-// header rule needs a ┬ where the body's columns begin, the footer rule a ┴,
-// and the rules a column draws inside itself (the pane's divider above its
-// actions, the verdict band's under its sentence) a ├ where they arrive at
-// the separator.
-//
-// Stated as "every junction glyph has exactly the arms its neighbours give
-// it", which covers all of those without listing any of them, and covers the
-// inverse too: a ┬ stamped at a column that turns out to have no separator
-// under it fails here just as loudly.
-//
-// Both sizes, because the columns are given back as the terminal narrows.
+// Every junction glyph has exactly the arms its neighbours give it: a ┬ under the
+// header's rule, a ┴ over the footer's, a ├ where a rule inside a column meets the
+// separator, and none of them where no separator arrives.
 func TestEveryRuleMeetsTheColumnsItCrosses(t *testing.T) {
-	for _, id := range []string{"console"} {
-		for _, size := range []struct{ w, h int }{{120, 34}, {100, 30}} {
-			m := layoutModel(size.w, size.h)
-			if len(m.bodySepColumns()) == 0 {
-				t.Errorf("%s at %dx%d draws no columns at all", id, size.w, size.h)
-				continue
-			}
-			rows := rowRunes(t, m.View().Content)
-			for r, row := range rows {
-				for c, got := range row {
-					if got == cont {
-						continue // the right half of a wide glyph draws nothing
+	for _, size := range []struct{ w, h int }{{120, 34}, {100, 30}} {
+		m := layoutModel(size.w, size.h)
+		if len(m.bodySepColumns()) == 0 {
+			t.Errorf("%dx%d draws no columns at all", size.w, size.h)
+			continue
+		}
+		rows := rowRunes(t, m.View().Content)
+		for r, row := range rows {
+			for c, got := range row {
+				if got == cont {
+					continue // the right half of a wide glyph draws nothing
+				}
+				reach := [4]bool{
+					reachesVertically(rows, r-1, c), reachesVertically(rows, r+1, c),
+					reachesHorizontally(rows, r, c-1),
+					reachesHorizontally(rows, r, c+lipgloss.Width(string(got))),
+				}
+				n := 0
+				for _, on := range reach {
+					if on {
+						n++
 					}
-					reach := [4]bool{
-						reachesVertically(rows, r-1, c), reachesVertically(rows, r+1, c),
-						reachesHorizontally(rows, r, c-1),
-						reachesHorizontally(rows, r, c+lipgloss.Width(string(got))),
-					}
-					n := 0
-					for _, on := range reach {
-						if on {
-							n++
-						}
-					}
-					// Only where three or four lines arrive. Two arms is
-					// a plain rule or a plain separator and needs no glyph of its
-					// own, and zero or one is a │ used as punctuation (the spark
-					// strip's dividers, the inline block's gutter) which is text
-					// and not grid, however much it looks like one here.
-					if n < 3 {
-						continue
-					}
-					if want := arms[reach]; want != 0 && got != want {
-						t.Errorf("%s %dx%d row %d col %d: drew %q where %d lines meet, want %q",
-							id, size.w, size.h, r, c, string(got), n, string(want))
-					}
+				}
+				// Only where three or four lines arrive. Fewer is a plain rule or
+				// separator, or a │ used as punctuation.
+				if n < 3 {
+					continue
+				}
+				if want := arms[reach]; want != 0 && got != want {
+					t.Errorf("%dx%d row %d col %d: drew %q where %d lines meet, want %q",
+						size.w, size.h, r, c, string(got), n, string(want))
 				}
 			}
 		}
 	}
 }
 
-// The grid has to survive every width, including ones no screenshot was
-// taken at. This sweeps each arrangement across the sizes a terminal is
-// dragged through and holds three things at once:
-//
-//   - the frame is exactly the terminal, in both directions. A row one column
-//     over wraps in the alt screen and pushes everything below it off the
-//     bottom, which is how a layout fault becomes a missing footer.
-//   - every body row reaches both of its column separators. A row that came
-//     up short leaves a gap in the vertical rule: the fault that reads as
-//     the lines being broken, and the one that a fixed-width test at one
-//     size will never produce.
-//   - the columns are given back cleanly as the terminal narrows: below the
-//     thresholds there are no separators to reach, and nothing may draw one.
-//
-// The width sweep is what this file adds. `TestFrameFitsTerminalWidth` already sweeps
-// widths, but only ever with the default arrangement: five of the six were
-// covered at whatever sizes a test happened to name, which for the rail
-// layouts is on both sides of the width where the rail is dropped.
+// At every width and height the frame is exactly the terminal, and every body row
+// reaches each of its column separators.
 func TestEveryArrangementHoldsItsGridAtEveryWidth(t *testing.T) {
 	widths := []int{200, 160, 132, 120, 110, 100, 96, 88, 84, 80, 76, 72, 64, 56, 48, 44, 40, 36, 30}
 	heights := []int{44, 34, 30, 24, 20}
-	for _, l := range []struct{ ID string }{{"console"}} {
-		for _, w := range widths {
-			for _, h := range heights {
-				m := layoutModel(w, h)
-				lines := strings.Split(m.View().Content, "\n")
+	for _, w := range widths {
+		for _, h := range heights {
+			m := layoutModel(w, h)
+			lines := strings.Split(m.View().Content, "\n")
 
-				if len(lines) != h {
-					t.Errorf("%s %dx%d: frame is %d rows", l.ID, w, h, len(lines))
+			if len(lines) != h {
+				t.Errorf("%dx%d: frame is %d rows", w, h, len(lines))
+			}
+			for i, line := range lines {
+				if got := visibleWidth(line); got > w {
+					t.Errorf("%dx%d: row %d overflows to %d columns: %q", w, h, i, got, line)
 				}
-				for i, line := range lines {
-					if got := visibleWidth(line); got > w {
-						t.Errorf("%s %dx%d: row %d overflows to %d columns: %q", l.ID, w, h, i, got, line)
-					}
-				}
+			}
 
-				rows := rowRunes(t, m.View().Content)
-				cols := m.bodySepColumns()
-				if len(cols) == 0 {
-					// No columns at this size: nothing may draw a separator
-					// where the body would have had one.
-					continue
+			rows := rowRunes(t, m.View().Content)
+			cols := m.bodySepColumns()
+			if len(cols) == 0 {
+				continue // no columns at this size
+			}
+			// The body is what lies between the header's rule and the footer's,
+			// the only two rows carrying ┬ and ┴.
+			top, bottom := -1, len(rows)
+			for i, row := range rows {
+				if top == -1 && strings.ContainsRune(string(row), '┬') {
+					top = i
 				}
-				// The body is what lies between the header's rule and the
-				// footer's, which are the only two rows carrying ┬ and ┴.
-				top, bottom := -1, len(rows)
-				for i, row := range rows {
-					if top == -1 && strings.ContainsRune(string(row), '┬') {
-						top = i
+				if strings.ContainsRune(string(row), '┴') {
+					bottom = i
+				}
+			}
+			if top == -1 {
+				t.Errorf("%dx%d: %d columns but no ┬ anywhere", w, h, len(cols))
+				continue
+			}
+			for r := top + 1; r < bottom; r++ {
+				for _, c := range cols {
+					if c >= len(rows[r]) {
+						t.Errorf("%dx%d: row %d stops at column %d, short of the separator at %d: %q",
+							w, h, r, len(rows[r]), c, string(rows[r]))
+						continue
 					}
-					if strings.ContainsRune(string(row), '┴') {
-						bottom = i
-					}
-				}
-				if top == -1 {
-					t.Errorf("%s %dx%d: %d columns but no ┬ anywhere", l.ID, w, h, len(cols))
-					continue
-				}
-				for r := top + 1; r < bottom; r++ {
-					for _, c := range cols {
-						if c >= len(rows[r]) {
-							t.Errorf("%s %dx%d: row %d stops at column %d, short of the separator at %d: %q",
-								l.ID, w, h, r, len(rows[r]), c, string(rows[r]))
-							continue
-						}
-						if !strings.ContainsRune("│┬┴├┤┼", rows[r][c]) {
-							t.Errorf("%s %dx%d: row %d draws %q at column %d, where the separator runs: %q",
-								l.ID, w, h, r, string(rows[r][c]), c, string(rows[r]))
-						}
+					if !strings.ContainsRune("│┬┴├┤┼", rows[r][c]) {
+						t.Errorf("%dx%d: row %d draws %q at column %d, where the separator runs: %q",
+							w, h, r, string(rows[r][c]), c, string(rows[r]))
 					}
 				}
 			}
@@ -226,16 +177,8 @@ func TestEveryArrangementHoldsItsGridAtEveryWidth(t *testing.T) {
 	}
 }
 
-// The findings list is a grid: severity, id, title, service. Two of those
-// columns were laid out from arithmetic that did not match what was drawn
-// (the severity was padded in the budget and not in the render, and the id
-// field was a fixed thirteen that several real ids overrun) so the title
-// column stepped left and right down the list and the right-aligned service
-// stopped short of the pane separator on exactly the rows whose title nearly
-// filled the space.
-//
-// Checked through the rendered frame, because the
-// caller is where the column width comes from and a row that lines up in
+// The id, title and service columns start in the same place on every row. Checked
+// through the rendered frame, because the caller supplies the column width.
 // isolation is not the claim.
 func TestEveryFindingRowPutsItsColumnsInTheSamePlace(t *testing.T) {
 	fs := []model.Finding{
@@ -282,9 +225,7 @@ func TestEveryFindingRowPutsItsColumnsInTheSamePlace(t *testing.T) {
 	}
 }
 
-// The same claim for the history screen, which has the same shape and had the
-// same fault: a fixed id field that most real finding ids are longer than, so
-// every label after one of them sat a few columns right of the rest.
+// The history screen's labels line up too, with ids longer than the column floor.
 func TestEveryHistoryRowPutsItsLabelInTheSamePlace(t *testing.T) {
 	at := time.Date(2026, 7, 26, 14, 3, 0, 0, time.UTC)
 	m := &appModel{mode: modeHistory, width: 100, height: 30, selected: map[string]bool{},
@@ -310,8 +251,8 @@ func TestEveryHistoryRowPutsItsLabelInTheSamePlace(t *testing.T) {
 	}
 }
 
-// The header's delta row is composed before the frame clips it, so a row
-// that composes wider than the terminal would lose its tail silently.
+// The header's delta row is composed before the frame clips it, so a row wider
+// than the terminal would lose its tail with nothing to show for it.
 func TestTheHeaderComposesRowsThatFitBeforeTheFrameClipsThem(t *testing.T) {
 	for _, w := range []int{200, 160, 132, 120, 100, 88, 80, 76, 64, 56, 48, 44, 40, 36, 30} {
 		m := layoutModel(w, 34)
@@ -324,19 +265,13 @@ func TestTheHeaderComposesRowsThatFitBeforeTheFrameClipsThem(t *testing.T) {
 	}
 }
 
-// And the rail keeps a space between the meter and the number.
-//
-// The value is right-aligned into a fixed field, so a value as wide as the
-// field has no gap in front of it and the digits butt against the bar. The
-// only value that wide is "100~" (a domain that covered part of its ground
-// and found nothing in that part) so every fixture in this package rendered
-// the roomy case and none rendered this one.
+// The rail keeps a space between the meter and the number, including for "100~",
+// the widest value: a domain that covered part of its ground and found nothing.
 func TestTheRailKeepsTheMeterAndTheNumberApart(t *testing.T) {
 	m := layoutModel(100, 40)
 	var seen bool
 	for _, row := range m.railRows(railWidth, 40) {
-		// Runes: the meter is drawn in block elements, so a byte
-		// index one past the last one lands inside it.
+		// Runes, because the meter is drawn in multi-byte block elements.
 		rs := []rune(plain(row))
 		bar := -1
 		for i, r := range rs {

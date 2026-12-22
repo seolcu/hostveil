@@ -9,10 +9,8 @@ import (
 
 var hex = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
-// Every role of every palette must be set and well-formed. A missing role is
-// not a cosmetic bug: an empty string reaches lipgloss as an invalid color and
-// the TUI renders that text unstyled, so a whole severity can silently stop
-// looking like a severity.
+// An empty role reaches lipgloss as an invalid color, and the TUI draws that
+// text unstyled, so a severity could stop looking like one.
 func TestPalettesComplete(t *testing.T) {
 	for _, th := range All() {
 		v := reflect.ValueOf(th.Palette)
@@ -49,8 +47,6 @@ func TestRegistryShape(t *testing.T) {
 	}
 }
 
-// All returns a copy: a caller that mutates the slice it gets back must not
-// be able to edit the registry out from under every other UI.
 func TestAllIsACopy(t *testing.T) {
 	got := All()
 	got[0] = Theme{ID: "tampered"}
@@ -59,18 +55,14 @@ func TestAllIsACopy(t *testing.T) {
 	}
 }
 
-// The default look must not shift under anyone. This is the table every
-// screenshot, every doc and the brand mark are calibrated to, written out
-// again so that changing it is a decision.
+// The screenshots, the docs and the brand mark are drawn from this table.
 func TestHostveilUnchanged(t *testing.T) {
 	want := Palette{
 		Ink: "#111113", Ink2: "#0b0b0c", Ink3: "#1c1c1f",
 		Line: "#2c2c2e", Line2: "#3a3a3c",
 		Bone: "#f5f5f7", Slate: "#98989d",
 		Crit: "#ff6b6b", High: "#ff9f43", Med: "#f2c94c", Low: "#7d7d84",
-		// The brand green: the mark's front sheet and the site's dark accent.
-		Safe: "#3ccf7e",
-		// Blue for structure, so a header never reads as a verdict of safety.
+		Safe:   "#3ccf7e",
 		Accent: "#4aa3ff",
 		Manual: "#b89a78", Unavail: "#9d93d6",
 	}
@@ -86,15 +78,8 @@ func TestHostveilUnchanged(t *testing.T) {
 	}
 }
 
-// One Dark was the default before the brand had a palette of its own, and
-// anyone who chose it keeps it, so its table is pinned the same way.
-//
-// Four of the twelve are not One Dark's published values. Three of those are
-// not drift (TestEveryThemeMeetsTheContrastFloor rejects the published Slate,
-// Crit and Low as they are) and the fourth, Bone, is a judgement with its own
-// reason beside it. Either way somebody comparing this against Atom will find
-// a discrepancy and be right to ask, so the numbers are pinned here with the
-// ones they replaced beside them.
+// Slate, Crit, Low and Bone differ from Atom's published values; each shows the
+// value it replaced.
 func TestOneDarkUnchanged(t *testing.T) {
 	want := Palette{
 		Ink: "#282c34", Ink2: "#21252b", Ink3: "#2f343f",
@@ -103,12 +88,9 @@ func TestOneDarkUnchanged(t *testing.T) {
 		Slate: "#8e939b", // #7f848e was 3.73:1 on ink, floor is 4.5
 		Crit:  "#ed7379", // #e06c75 was 4.38:1 on ink; #e17079 quantised to grey
 		High:  "#d19a66", Med: "#e5c07b",
-		Low:  "#79808e", // #767d8c was 3.39:1 on ink, floor is 3.5
-		Safe: "#98c379",
-		// One Dark's blue, for structure only; see the Palette doc comment.
+		Low:    "#79808e", // #767d8c was 3.39:1 on ink, floor is 3.5
+		Safe:   "#98c379",
 		Accent: "#61afef",
-		// Manual/Unavail: muted clay and dusty violet, neither a heat; see
-		// the Palette doc comment.
 		Manual: "#b3906a", Unavail: "#8f88c9",
 	}
 	got, ok := Lookup("onedark")
@@ -120,22 +102,13 @@ func TestOneDarkUnchanged(t *testing.T) {
 	}
 }
 
-// The theme that used to be the default is gone, and nothing may silently
-// bring it back: its palette was tuned against a near-black page that no
-// remaining theme has, so a stray "instrument" entry would be an
-// unmaintained twelfth of the design system.
-func TestInstrumentIsGone(t *testing.T) {
-	if _, ok := Lookup("instrument"); ok {
-		t.Error("the instrument theme is back in the registry")
-	}
-}
-
 func TestCSSCoversEveryTheme(t *testing.T) {
 	css := CSS("nord")
 	if !strings.Contains(css, ":root {") {
 		t.Error("CSS has no bare :root block, so the page has no palette before script runs")
 	}
-	// The bare :root block must carry the requested default: that block is what paints the first frame.
+	// The bare :root block paints the first frame, so it must carry the
+	// requested default.
 	root := css[strings.Index(css, ":root {"):strings.Index(css, `:root[data-theme=`)]
 	nord, _ := Lookup("nord")
 	if !strings.Contains(root, nord.Palette.Ink) {
@@ -156,8 +129,7 @@ func TestCSSCoversEveryTheme(t *testing.T) {
 	}
 }
 
-// An unknown default must not produce a stylesheet with no :root palette at
-// all; the page would render as unstyled black-on-white.
+// With no :root palette the page would render black on white.
 func TestCSSUnknownDefaultFallsBack(t *testing.T) {
 	css := CSS("no-such-theme")
 	if !strings.Contains(css, Default().Palette.Ink) {

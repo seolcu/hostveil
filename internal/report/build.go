@@ -10,10 +10,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// buildDoc turns a completed scan into the shared report structure every
-// rich renderer walks. It is the one place model.Report/model.Finding are
-// read for report purposes - Markdown never touches model
-// directly.
+// buildDoc turns a completed scan into the structure the Markdown renderer
+// walks. The renderer itself never reads package model.
 func buildDoc(r model.Report, version string) Doc {
 	hostname, _ := os.Hostname()
 	d := Doc{
@@ -27,7 +25,7 @@ func buildDoc(r model.Report, version string) Doc {
 	d.Sections = append(d.Sections, domainsScoreSection(r.Score))
 	d.Sections = append(d.Sections, domainsScannedSection(r.Domains))
 	d.Sections = append(d.Sections, severityLegendSection())
-	d.Sections = append(d.Sections, findingsSections(r.Findings)...)
+	d.Sections = append(d.Sections, findingsSections(r.Select(model.Filter{}))...)
 
 	return d
 }
@@ -119,16 +117,9 @@ func severityLegendSection() Section {
 	return sec
 }
 
-// findingsSections groups active findings by severity, matching the order
-// model.SortFindings already uses everywhere else in Hostveil (severity,
-// then source, then ID).
-func findingsSections(findings []model.Finding) []Section {
-	var active []model.Finding
-	for _, f := range findings {
-		if f.Active() {
-			active = append(active, f)
-		}
-	}
+// findingsSections groups active findings by severity, in model.SortFindings
+// order.
+func findingsSections(active []model.Finding) []Section {
 	model.SortFindings(active)
 
 	header := Section{
@@ -168,7 +159,6 @@ func findingsSections(findings []model.Finding) []Section {
 func findingBlock(f model.Finding) FindingBlock {
 	fb := FindingBlock{
 		Title:            f.Title,
-		Severity:         f.Severity.String(),
 		Domain:           f.Source.Label(),
 		Service:          f.Service,
 		Description:      f.Description,
@@ -185,9 +175,8 @@ func findingBlock(f model.Finding) FindingBlock {
 	return fb
 }
 
-// remediationContext pairs RemediationKind.Label() with one clause of
-// context, so a reader who has never used Hostveil understands what the
-// classification means without cross-referencing anything else.
+// remediationContext adds one clause to the remediation label, for a reader who
+// has never used Hostveil.
 func remediationContext(k model.RemediationKind) string {
 	switch k {
 	case model.RemediationAuto:

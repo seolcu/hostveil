@@ -11,10 +11,7 @@ import (
 
 func plain(r model.Report) string { return Text(r, Options{}) }
 
-// The CLI's score color had three arms where the TUI and the dashboard had
-// four, so a host scoring 10 and one scoring 40 printed identically here
-// while reading a band apart everywhere else, and 10 is the half of that
-// range where the host is on fire.
+// 10 and 40 are a band apart, so they must not print in one color.
 func TestScoreColorDistinguishesEveryBand(t *testing.T) {
 	scored := func(v uint8) string {
 		out := Text(model.Report{
@@ -46,9 +43,7 @@ func TestScoreColorDistinguishesEveryBand(t *testing.T) {
 	}
 }
 
-// A domain that ran but covered only part of its ground must appear. Before
-// ScanDegraded had any renderer, such a domain printed nothing at all: the
-// report looked exactly like a complete one.
+// A partial domain that printed nothing would make the report look complete.
 func TestTextRendersDegradedDomain(t *testing.T) {
 	out := plain(model.Report{
 		Score: model.ScoreReport(nil, map[model.Source]model.ScanState{model.SourceCVE: model.ScanDegraded}),
@@ -67,8 +62,7 @@ func TestTextRendersDegradedDomain(t *testing.T) {
 	}
 }
 
-// The axis carries the flag too: a bare "100" next to a partially-scanned
-// domain reads as a clean result.
+// A bare "100" beside a partly scanned domain reads as a clean result.
 func TestTextMarksDegradedAxis(t *testing.T) {
 	out := plain(model.Report{
 		Score: model.ScoreReport(nil, map[model.Source]model.ScanState{
@@ -98,12 +92,7 @@ func TestTextRendersSkippedAndErroredDomains(t *testing.T) {
 	}
 }
 
-// Skipped, partial and errored print one under the other as a single block
-// about what the scan could not see, so all three markers have to come from
-// the set the operator picked. They did not: --glyphs nerd drew the skipped
-// line's minus-circle from the patched font and left the two lines beside it
-// on the ASCII "~" and "!", which reads as two kinds of remark when there
-// are three degrees of one.
+// The three markers print as one block, so they must share a glyph set.
 func TestCoverageMarkersAllComeFromTheChosenSet(t *testing.T) {
 	report := model.Report{
 		Domains: []model.DomainResult{
@@ -134,7 +123,6 @@ func TestCoverageMarkersAllComeFromTheChosenSet(t *testing.T) {
 	}
 }
 
-// lineContaining returns the first line of s holding sub, or "".
 func lineContaining(s, sub string) string {
 	for _, line := range strings.Split(s, "\n") {
 		if strings.Contains(line, sub) {
@@ -144,8 +132,6 @@ func lineContaining(s, sub string) string {
 	return ""
 }
 
-// "Clean" is a claim about the whole host. With domains missing, the most the
-// report can accurately say is that what it looked at was clean.
 func TestTextDoesNotClaimCleanWhenDomainsDidNotRun(t *testing.T) {
 	out := plain(model.Report{
 		Domains: []model.DomainResult{
@@ -172,9 +158,6 @@ func TestTextClaimsCleanWhenEveryDomainRan(t *testing.T) {
 	}
 }
 
-// A "short summary" that names every change is not short. Bringing up one
-// new stack already produces hundreds of entries, and a release that changes
-// how a domain represents its findings can retire thousands of keys at once.
 func TestDeltaSummaryBoundsItsListing(t *testing.T) {
 	var resolved []model.Finding
 	for i := range 6400 {
@@ -188,20 +171,17 @@ func TestDeltaSummaryBoundsItsListing(t *testing.T) {
 	if n := strings.Count(out, "✓ resolved:"); n > 12 {
 		t.Errorf("summary listed %d resolved lines; it must be bounded", n)
 	}
-	// The count that was truncated must be stated: a silent cut reads as
-	// "that was all of them".
+	// A silent cut would read as "that was all of them".
 	if !strings.Contains(out, "and 6390 more") {
 		t.Errorf("summary does not say how many it left out:\n%s", out)
 	}
-	// The true total still has to appear.
 	if !strings.Contains(out, "6400 resolved") {
 		t.Errorf("summary lost the real total:\n%s", out)
 	}
 }
 
-// A bare "changed" is not actionable. The useful part is what moved, and
-// for an aggregate finding that is the counts: never the payload behind
-// them, which can be thousands of IDs long.
+// For an aggregate finding the counts are shown and never the ID list, which
+// can be thousands long.
 func TestDeltaSummaryNamesWhatMoved(t *testing.T) {
 	longList := strings.Repeat("CVE-2024-0001, ", 300)
 	before := model.NewFinding("cve.outdated-image", "t", model.SeverityMedium,
@@ -222,7 +202,6 @@ func TestDeltaSummaryNamesWhatMoved(t *testing.T) {
 	if !strings.Contains(out, "severity medium → high") {
 		t.Errorf("summary does not report the severity move:\n%s", out)
 	}
-	// An oversized list reports its membership change.
 	if !strings.Contains(out, "cves +1 (CVE-2024-9999)") {
 		t.Errorf("summary does not name the added item:\n%s", out)
 	}
@@ -234,7 +213,6 @@ func TestDeltaSummaryNamesWhatMoved(t *testing.T) {
 	}
 }
 
-// Naming every new item is useless when hundreds arrive at once.
 func TestDeltaSummaryBoundsNamedListMembers(t *testing.T) {
 	var before, after []string
 	for i := range 400 {
@@ -256,7 +234,6 @@ func TestDeltaSummaryBoundsNamedListMembers(t *testing.T) {
 		model.Report{Findings: []model.Finding{curr}},
 	), Options{})
 
-	// The true count leads; only a handful are named.
 	if !strings.Contains(out, "cves +300 (") {
 		t.Errorf("summary does not lead with the real count:\n%s", out)
 	}

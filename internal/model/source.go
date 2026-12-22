@@ -1,13 +1,7 @@
 package model
 
-// Source identifies which detection domain produced a finding. It is
-// also the finding-ID namespace prefix ("compose.ds016", "ssh.rootlogin")
-// and the key used to route findings to scoring axes.
-//
-// SourceUnset is the zero value: a finding built without an
-// explicit source is invalid, never a silently-valid default. Routing by
-// this typed enum (not by string-prefixing the ID) is only safe because
-// the zero value means "unset".
+// Source identifies which detection domain produced a finding. The zero value
+// is invalid. Its name is also the finding-ID prefix ("ssh.rootlogin").
 type Source int
 
 const (
@@ -33,67 +27,32 @@ const (
 	sourceCount // sentinel; keep last
 )
 
-// sourceDef is everything Hostveil knows about a detection domain.
-//
-// There used to be six of these tables, all keyed by the same constant and
-// all maintained by hand: the const block, a String switch, a Label switch,
-// the upper bound of Valid, the AllSources slice, and axisDefs over in
-// score.go. Adding a domain meant finding all six, and the record shows
-// that no one did. When the sysctl domain landed, the two display tables
-// that then lived in the UIs were missed, and the dashboard dropped a whole
-// domain's filter chip while announcing its failures as "10". Those were
-// pulled back here, and the dashboard immediately grew a *seventh* copy,
-// keyed by axis ID this time, which fell behind by two domains before
-// anyone noticed.
-//
-// The lesson taken is not "write the table down once more carefully". It is
-// that a domain is one thing and should be described in one row, and that
-// anything shaped like a parallel table keyed by Source is a copy waiting
-// to go stale.
+// sourceDef is everything Hostveil knows about a detection domain. A table
+// elsewhere keyed by Source would go stale when a domain is added; put the
+// column here.
 type sourceDef struct {
 	source Source
-	// name is the stable lowercase domain name, and more than a
-	// display string: it is the finding-ID prefix each checker owns, it is
-	// the first field of Finding.Key(), and the fix registry matches globs
-	// against it. Changing one renames things on disk.
+	// name is the stable lowercase domain name. It is the finding-ID prefix
+	// and the first field of Finding.Key(), and the fix registry matches
+	// globs against it, so changing one breaks data already on disk.
 	name string
-	// label is the short display name every interface shows: the filter
-	// chip in the dashboard, the filter line in the TUI. It is shorter
-	// than axisLabel: an axis names a subject in a table with
-	// room for it, a chip sits in a row of eleven and has to stay narrow.
+	// label is the short display name for filter chips, narrower than
+	// axisLabel.
 	label string
 	// axisID and axisLabel name the domain's scoring axis; cap is its
-	// share of the overall score. See axisDefs in score.go for why the
-	// caps sit where they do.
+	// share of the overall score. See axisDefs for the reasons.
 	axisID    string
 	axisLabel string
 	cap       int
-	// optIn keeps the domain out of a scan unless the operator asks for it
-	// by name. See Source.OptIn.
+	// optIn keeps the domain out of a scan unless the operator names it. See
+	// Source.OptIn.
 	optIn bool
 }
 
-// sourceDefs describes every detection domain, in scan and report order.
-//
-// That one order serves two purposes, and the coupling is intended: AllSources order drives scan projection and the
-// dashboard's live progress list, and the same order drives the scoring
-// axes down the page. Both are "most consequential first", which is why
-// they have agreed through eleven domains. If a future change needs the
-// axes displayed in some other order (worst-first, say) that is a
-// projection to add here. Two hand-maintained lists would drift.
-//
-// A third copy of this order lives in cmd/hostveil/app.go, where the
-// checkers are registered; it is what orders Report.Domains, and
-// TestCheckerRegistrationMatchesSourceOrder there holds it to this one.
-//
-// The Source is an explicit column and every lookup is keyed by it. Rows
-// must never be found by position: SourceUnset owns 0, so this table's
-// rows sit one off from their values, while the severity table's do not.
-// These values are serialized as bare integers into on-disk scan
-// snapshots, so an off-by-one here would survive every test (they all
-// round-trip through this same table) and would surface only as a
-// previous scan whose findings had all changed domain, which reads to a
-// user as "everything on this host is new and everything old is fixed".
+// sourceDefs describes every detection domain, in scan, report and axis
+// order: most consequential first. cmd/hostveil/app.go registers the checkers
+// in the same order, held by TestCheckerRegistrationMatchesSourceOrder.
+// Lookups are keyed by the source column; see enum.go.
 var sourceDefs = []sourceDef{
 	{SourceCompose, "compose", "Container", "container", "Container exposure", 8, false},
 	{SourceSSH, "ssh", "SSH", "ssh", "SSH hardening", 8, false},
@@ -125,38 +84,23 @@ func (s Source) String() string {
 	return "unset"
 }
 
-// Label returns the short display name every interface shows for the
-// domain.
-//
-// There is no fallback for an unknown domain, so that a domain
-// with no row here renders as "" and trips TestEverySourceConstHasATableRow
-// so a bare integer is never drawn somewhere no one looks.
+// Label returns the short display name every interface shows for the domain.
+// An unknown domain has no fallback, so TestEverySourceConstHasATableRow
+// catches a missing row.
 func (s Source) Label() string {
 	return sourceIndex[s].label
 }
 
-// Valid reports whether the source was set to a real domain.
-//
-// This is table membership. The bound used to be
-// written out as `s <= SourceDockerd` and had to be edited by hand for
-// every new domain; forgetting was silent and total, because every finding
-// from the new domain then failed Validate() and was dropped after the
-// scan, so the domain reported clean. A
-// membership test cannot fall behind the table it tests.
+// Valid reports whether the source is a real domain.
 func (s Source) Valid() bool {
 	_, ok := sourceIndex[s]
 	return ok
 }
 
-// OptIn reports whether the domain runs only when the operator names it.
-//
-// Forensic readiness is the one such domain. It asks whether a host keeps the
-// evidence an investigation would need (ninety days of journal, auditd, a log
-// copy off the box), which is a fair question for an organisation and not one
-// the owner of a home server can do much about. Charged by default, it lowered
-// the score of exactly the reader Hostveil is written for, over findings that
-// reader has no reason to act on. Off by default and named with `--with`, it
-// is still one flag away for whoever wants it.
+// OptIn reports whether the domain runs only when the operator names it with
+// `--with`. Forensic readiness is the one such domain: it asks for auditd and
+// off-host logs, which most owners of a home server have no reason to act on,
+// so charging it by default would lower their score for nothing.
 func (s Source) OptIn() bool { return sourceIndex[s].optIn }
 
 // OptInSources lists the domains that run only when asked for, in scan order.
@@ -175,11 +119,8 @@ func AllSources() []Source {
 	return columnOf(sourceDefs, func(d sourceDef) Source { return d.source })
 }
 
-// sourceByName carries a row sourceDefs does not: SourceUnset owns the zero
-// value and has no table entry, but String() renders it "unset", and a
-// marshaller that writes a name it cannot read back is a one-way door. It is
-// the only enum here needing this: RemediationKind gives its Unset a real
-// row, and Severity's and ScanState's zero values are ordinary members.
+// sourceByName adds SourceUnset, which has no table row but is written as
+// "unset" by String and has to be readable again.
 var sourceByName = func() map[string]Source {
 	m := nameIndex(sourceDefs,
 		func(d sourceDef) Source { return d.source },
@@ -209,19 +150,16 @@ func (s *Source) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// presenceGated lists the domains whose subject is a kind of host, not a
-// part of every host: a Proxmox VE node, a single-node Kubernetes. For these,
-// Skipped means "this host is not one", which is the answer for nearly every
-// host and not a blind spot, so the interfaces do not list them as skipped.
-// Every other domain's skip (no Trivy, no permission to read sshd_config) is
-// something the operator can act on and stays visible.
+// presenceGated lists the domains whose subject is a kind of host. Skipped
+// there means "this host is not one", so the interfaces do not list the skip.
+// Every other domain's skip is a blind spot and stays visible.
 var presenceGated = map[Source]bool{
 	SourceProxmox: true,
 	SourceKube:    true,
 }
 
 // PresenceGated reports whether a skip of this domain means the host is not
-// the kind of host the domain audits. See presenceGated.
+// the kind of host the domain audits.
 func (s Source) PresenceGated() bool { return presenceGated[s] }
 
 // Absent reports whether d is a presence-gated domain that did not run: a

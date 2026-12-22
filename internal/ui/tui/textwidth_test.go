@@ -11,24 +11,10 @@ import (
 	"github.com/seolcu/hostveil/internal/textwidth"
 )
 
-// Two measurements of the same row must agree, and this is the only package
-// that imports both. padRight and the frame measure with lipgloss; truncate
-// and wrap measure with textwidth. If they part company, truncate cuts to
-// one budget while padRight pads to another and the row is over-full or
-// ragged depending on which glyphs it happens to contain.
-//
-// They can part company by accident, because runewidth (which textwidth
-// uses) chooses its default width table from LANG and LC_ALL at init.
-// Under ko_KR.UTF-8 that default calls "…", "→", "±" and "·" two columns
-// wide while lipgloss calls them one. textwidth pins an explicit condition
-// to avoid it; this is what would notice if that pin were removed.
-//
-// It runs twice. Under RUNEWIDTH_EASTASIAN the two libraries used to part
-// company for the opposite reason: lipgloss honours that variable in a
-// package init that mutates state Hostveil cannot reach, textwidth ignored
-// it, and "→ … ●" measured 5 columns one way and 8 the other. The variable
-// has to be set before this process starts for x/ansi's init to see it,
-// which is why the second run is a re-exec of this same test binary.
+// padRight and the frame measure with lipgloss, while truncate and wrap measure
+// with textwidth. If the two disagree, a row is cut to one budget and padded to
+// another. runewidth picks its default table from LANG and LC_ALL, so textwidth
+// pins an explicit condition, and this fails if the pin is removed.
 func TestTextwidthAgreesWithLipgloss(t *testing.T) {
 	for _, s := range []string{
 		// Every non-ASCII glyph the TUI draws.
@@ -45,8 +31,7 @@ func TestTextwidthAgreesWithLipgloss(t *testing.T) {
 	}
 }
 
-// The consequence, end to end: whatever truncate returns must fit the
-// budget padRight is about to pad to, for every width and every script.
+// Whatever truncate returns fits the budget padRight pads to.
 func TestTruncateFitsWhatPadRightPadsTo(t *testing.T) {
 	for _, s := range []string{
 		"한글은 한 글자가 두 칸을 차지합니다",
@@ -66,7 +51,7 @@ func TestTruncateFitsWhatPadRightPadsTo(t *testing.T) {
 	}
 }
 
-// And wrap must not hand the frame a line wider than the terminal.
+// wrap must not hand the frame a line wider than the terminal.
 func TestWrapLinesFitTheTerminal(t *testing.T) {
 	for _, s := range []string{
 		"한글로 된 설명이 길어지면 어떻게 되는지 확인하는 문장입니다 계속 이어집니다",
@@ -82,26 +67,15 @@ func TestWrapLinesFitTheTerminal(t *testing.T) {
 	}
 }
 
-// eastAsianChild names the re-exec. A test binary inherits the environment
-// it was started with, and charmbracelet/x/ansi reads RUNEWIDTH_EASTASIAN in
-// a package init, so the only way to exercise the set case is to start
-// again with it set.
+// eastAsianChild marks the re-exec. charmbracelet/x/ansi reads RUNEWIDTH_EASTASIAN
+// in a package init, so the variable has to be set before the process starts.
 const eastAsianChild = "HOSTVEIL_TEST_EASTASIAN_CHILD"
 
-// TestTextwidthAgreesWithLipglossUnderEastAsianWidth is the same assertion
-// on the other side of the one variable that used to break it.
-//
-// RUNEWIDTH_EASTASIAN is what an operator sets when their terminal renders
-// ambiguous characters wide, and it is common in CJK terminal setups.
-// lipgloss honours it; textwidth did not, so the ellipsis truncate appends
-// and the arrows and bullets the status lines draw measured one column to
-// Hostveil and two to lipgloss. truncate cut to one budget while padRight
-// padded to another: the exact failure textwidth's doc comment says the
-// package exists to prevent, arriving through the door it left open.
+// TestTextwidthAgreesWithLipglossUnderEastAsianWidth is the same assertion with
+// RUNEWIDTH_EASTASIAN set, as CJK terminal setups often do. Every ambiguous glyph is
+// then two columns, and both libraries have to say so.
 func TestTextwidthAgreesWithLipglossUnderEastAsianWidth(t *testing.T) {
 	if os.Getenv(eastAsianChild) != "" {
-		// The re-exec. x/ansi's init has already run with the variable set,
-		// so this is the measurement that used to disagree.
 		t.Run("agreement", TestTextwidthAgreesWithLipgloss)
 		return
 	}

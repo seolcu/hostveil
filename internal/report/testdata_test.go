@@ -2,20 +2,15 @@ package report
 
 import "github.com/seolcu/hostveil/internal/model"
 
-// sampleReport builds a small but representative report: one High finding
-// with a Review remediation and evidence, one Medium finding with no fix
-// (WhyNoFix set), one fixed finding (must not appear in the export), and
-// one domain that was skipped, so every format's tests can check that a
-// partial scan is visibly called out.
+// sampleReport has a High finding with a fix, a Medium one with WhyNoFix, a
+// fixed one that must not be exported, and a skipped domain.
 func sampleReport() model.Report {
 	high := model.NewFinding("ssh.rootlogin", "SSH permits root login with a password",
 		model.SeverityHigh, model.SourceSSH, model.RemediationReview,
 		model.WithDescription("An attacker who guesses or steals the root password can log in directly."),
 		model.WithHowToFix("Set PermitRootLogin to no or prohibit-password in sshd_config."),
 		model.WithEvidence("PermitRootLogin", "yes"))
-	// Set directly, because this package cannot reach Engine.classify
-	// without importing internal/core; the same reason the
-	// export renderers themselves never build a Fix.
+	// Engine.classify sets these, and this package cannot import internal/core.
 	high.FixBenefit = "Keeps key-based root access working while removing the one thing root " +
 		"logins are dangerous for: a guessable or stolen password."
 	high.FixSideEffect = "Keep a working key for root, or use a sudo user instead."

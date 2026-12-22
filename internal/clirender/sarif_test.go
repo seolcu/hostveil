@@ -59,7 +59,7 @@ func TestSARIFMapsFindingsToResultsAndRules(t *testing.T) {
 		t.Errorf("fingerprint = %v, want %s", fp, f1.Key())
 	}
 
-	// One rule per distinct ID, even with two ds018 results.
+	// One rule per distinct ID, although two results are ds018.
 	driver := run["tool"].(map[string]any)["driver"].(map[string]any)
 	rules := driver["rules"].([]any)
 	if len(rules) != 2 {
@@ -69,7 +69,6 @@ func TestSARIFMapsFindingsToResultsAndRules(t *testing.T) {
 		t.Errorf("driver version = %v", driver["version"])
 	}
 
-	// Same-ID results stay distinguishable through the logical location.
 	second := results[1].(map[string]any)
 	loc := second["locations"].([]any)[0].(map[string]any)["logicalLocations"].([]any)[0].(map[string]any)
 	if loc["fullyQualifiedName"] != "cache" {
@@ -83,8 +82,6 @@ func TestSARIFSeverityLevels(t *testing.T) {
 		model.SeverityMedium: "warning",
 		model.SeverityLow:    "note",
 	}
-	// One arm per level, and every level covered: SARIF's three and Hostveil's
-	// three now line up exactly, which is what a missing arm would hide.
 	if len(cases) != len(model.AllSeverities()) {
 		t.Fatalf("%d severities, %d mapped to SARIF levels", len(model.AllSeverities()), len(cases))
 	}
@@ -95,7 +92,6 @@ func TestSARIFSeverityLevels(t *testing.T) {
 	}
 }
 
-// An empty scan must produce `"results": []`, not `"results": null`;
 // null is invalid SARIF and some ingesters reject the whole file.
 func TestSARIFEmptyReportHasEmptyArrays(t *testing.T) {
 	out, err := SARIF(model.Report{}, "v-test")
@@ -107,8 +103,7 @@ func TestSARIFEmptyReportHasEmptyArrays(t *testing.T) {
 	}
 }
 
-// Degradation must survive export: a SARIF file with zero results from a
-// scan that could not look would otherwise read as a clean host.
+// Zero results from a scan that could not look must not read as a clean host.
 func TestSARIFCarriesDomainCoverage(t *testing.T) {
 	report := model.Report{
 		Domains: []model.DomainResult{
@@ -127,16 +122,8 @@ func TestSARIFCarriesDomainCoverage(t *testing.T) {
 	}
 }
 
-// TestSARIFLevelsStillMeanWhatTheyMeant is the same compatibility claim the
-// exit code makes, for the export CI systems and GitHub code scanning read.
-//
-// Critical and High both mapped to "error" before they became one level, so
-// SARIF was already saying what the three-level scale says. An ingester's
-// alerts must not move because Hostveil renamed something.
-//
-// Written against the old ordinals, because the old constants no longer
-// exist: the numbers are what a snapshot on disk holds, and reading
-// one back is the only way left to name a level this build never had.
+// An ingester's alerts must not move because Hostveil renamed a level. The old
+// constants are gone, so this reads the ordinals a snapshot on disk holds.
 func TestSARIFLevelsStillMeanWhatTheyMeant(t *testing.T) {
 	for _, tc := range []struct {
 		ordinal int
@@ -159,19 +146,8 @@ func TestSARIFLevelsStillMeanWhatTheyMeant(t *testing.T) {
 	}
 }
 
-// TestEverySeverityCarriesASecurityScore is the other half of the SARIF
-// contract, and until now it had none.
-//
-// security-severity is what GitHub code scanning ranks and filters by, and
-// it is the only number in the export. Replacing the whole of
-// securitySeverity with a constant passed every test in the repository,
-// so a rename, a reordering, or a level added without a case would have
-// shipped a SARIF file where nothing sorts.
-//
-// It asserts the property: each level's score is
-// well-formed, inside the scale, and strictly greater than the level below
-// it. Pinning the exact numbers would fail the day somebody
-// retunes them, which is a choice; reordering them is a defect.
+// GitHub code scanning ranks by security-severity. This asserts the order, so
+// the numbers can be retuned.
 func TestEverySeverityCarriesASecurityScore(t *testing.T) {
 	prev := 11.0
 	for _, sev := range model.AllSeverities() {
@@ -193,10 +169,7 @@ func TestEverySeverityCarriesASecurityScore(t *testing.T) {
 	}
 }
 
-// And the top level has to land in the band that means act today. The
-// mapping from three levels onto code scanning's four bands is a judgement
-// (see securitySeverity's comment) and this is the part of it that is not
-// negotiable: a finding reachable right now must not arrive as "high".
+// A finding reachable now must land in the band that means "act today".
 func TestTheTopSeverityLandsInTheCriticalBand(t *testing.T) {
 	const criticalBand = 9.0
 	top := model.AllSeverities()[0]

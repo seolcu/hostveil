@@ -6,9 +6,7 @@ import (
 	"testing"
 )
 
-// One Hangul syllable is three bytes, one rune, and two columns. Every
-// assertion below is a case where at least two of those disagree, which is
-// the whole reason this package exists.
+// One Hangul syllable is three bytes, one rune, and two columns.
 const ko = "한글은 한 글자가 두 칸을 차지하고 세 바이트입니다"
 
 func TestOfCountsColumns(t *testing.T) {
@@ -34,9 +32,7 @@ func TestOfCountsColumns(t *testing.T) {
 	}
 }
 
-// The damaging half of the old behaviour: truncate measured runes, so a
-// cell budgeted 20 columns came back 34 wide and pushed the row past the
-// edge of the terminal.
+// A truncated cell over its budget pushes the row past the edge of the terminal.
 func TestTruncateNeverExceedsItsBudget(t *testing.T) {
 	for _, s := range []string{ko, "plain ascii text that is quite long indeed", "混合 mixed 텍스트 content", "…"} {
 		for _, max := range []int{0, 1, 2, 3, 4, 5, 10, 20, 40, 200} {
@@ -58,7 +54,6 @@ func TestTruncateKeepsWhatFits(t *testing.T) {
 	if got := Truncate("abc", 0); got != "" {
 		t.Errorf("Truncate(_, 0) = %q, want empty; no room means nothing to say", got)
 	}
-	// An ellipsis is only worth a column when there is room for it.
 	if got := Truncate("abcdefgh", 10); got != "abcdefgh" {
 		t.Errorf("Truncate = %q, want no ellipsis when nothing was cut", got)
 	}
@@ -67,36 +62,26 @@ func TestTruncateKeepsWhatFits(t *testing.T) {
 	}
 }
 
-// The wasteful half: wrap measured bytes, so Hangul wrapped at roughly
-// two-thirds of the width it was given.
+// Counting bytes would wrap Hangul at about two-thirds of the width.
 func TestWrapFillsTheWidthItIsGiven(t *testing.T) {
 	const width = 40
-	lines := strings.Split(Wrap(ko, width, ""), "\n")
-	if len(lines) < 2 {
-		t.Fatalf("fixture did not wrap at width %d: %q", width, lines)
-	}
-	for i, l := range lines {
-		if w := Of(l); w > width {
-			t.Errorf("line %d is %d columns, over the %d budget: %q", i, w, width, l)
+	for _, s := range []string{ko, "the quick brown fox jumps over the lazy dog and keeps going"} {
+		lines := strings.Split(Wrap(s, width, ""), "\n")
+		if len(lines) < 2 {
+			t.Fatalf("fixture did not wrap at width %d: %q", width, lines)
 		}
-	}
-	// Every line but the last must be within one word of full, or the
-	// wrapping is leaving the terminal empty, which is what counting bytes
-	// did.
-	for i, l := range lines[:len(lines)-1] {
-		next := strings.Fields(lines[i+1])[0]
-		if Of(l)+1+Of(next) <= width {
-			t.Errorf("line %d is only %d of %d columns and the next word would have fit: %q",
-				i, Of(l), width, l)
+		for i, l := range lines {
+			if w := Of(l); w > width {
+				t.Errorf("line %d is %d columns, over the %d budget: %q", i, w, width, l)
+			}
 		}
-	}
-}
-
-func TestWrapASCIIIsUnchangedInSpirit(t *testing.T) {
-	const width = 40
-	for _, l := range strings.Split(Wrap("the quick brown fox jumps over the lazy dog and keeps going", width, ""), "\n") {
-		if w := Of(l); w > width {
-			t.Errorf("line is %d columns, over %d: %q", w, width, l)
+		// Every line but the last must be within one word of full.
+		for i, l := range lines[:len(lines)-1] {
+			next := strings.Fields(lines[i+1])[0]
+			if Of(l)+1+Of(next) <= width {
+				t.Errorf("line %d is only %d of %d columns and the next word would have fit: %q",
+					i, Of(l), width, l)
+			}
 		}
 	}
 }
@@ -117,9 +102,7 @@ func TestWrapIndentsContinuationLines(t *testing.T) {
 	}
 }
 
-// A word wider than the whole budget takes a line of its own and overruns
-// it. Splitting it would be worse: a path or an identifier broken across
-// lines cannot be copied.
+// A path broken across lines cannot be copied.
 func TestWrapDoesNotSplitAWordTooWideToFit(t *testing.T) {
 	long := "/home/seolcu/프로젝트/hostveil/internal/textwidth/textwidth.go"
 	out := Wrap("see "+long+" now", 10, "")
@@ -136,8 +119,6 @@ func TestWrapEmptyInput(t *testing.T) {
 	}
 }
 
-// The floor keeps a caller that computed a negative or absurd width from
-// producing one word per line.
 func TestWrapHasAMinimumWidth(t *testing.T) {
 	for _, w := range []int{-10, 0, 3} {
 		out := Wrap("alpha beta gamma delta", w, "")
@@ -149,21 +130,8 @@ func TestWrapHasAMinimumWidth(t *testing.T) {
 	}
 }
 
-// The locale trap, pinned at the rule.
-//
-// runewidth picks its default condition from LANG and LC_ALL at init, so its
-// package-level StringWidth reports two columns for the ambiguous class under
-// ko_KR.UTF-8 and one under en_US.UTF-8. Every one of those glyphs is drawn by
-// Hostveil, so using that default would lay the same screen out differently
-// for two operators with the same terminal, and would disagree with lipgloss,
-// which the TUI already uses to measure and pad the same rows.
-//
-// RUNEWIDTH_EASTASIAN is a different thing and is honoured: it is the operator
-// saying their terminal draws that class wide, which is a fact about the
-// terminal. This is the distinction the
-// package doc argues for, and it is checked here directly: the seam exists
-// (eastAsianEnv, eastAsianWidth) so a test does not have to mutate a
-// process-wide setting that was read at init.
+// The locale must not change the layout, and the variable, which describes the
+// operator's terminal, must, because lipgloss reads it too.
 func TestOnlyTheVariableTurnsOnEastAsianWidth(t *testing.T) {
 	for _, v := range []string{"", "0", "false", "FALSE", "ko_KR.UTF-8", "ja_JP.UTF-8", "yes", "wide"} {
 		if eastAsianWidth(v) {
@@ -179,26 +147,20 @@ func TestOnlyTheVariableTurnsOnEastAsianWidth(t *testing.T) {
 	}
 }
 
-// And what Of does with the ambiguous class, in whichever mode this process is
-// running in. Written against the rule, so it asserts something real under
-// RUNEWIDTH_EASTASIAN=1,
-// which is how a whole class of layout defect stayed invisible until #711.
+// Written against the rule, so it holds with RUNEWIDTH_EASTASIAN=1 as well.
 func TestAmbiguousWidthFollowsTheVariable(t *testing.T) {
 	want := 1
 	if eastAsianWidth(os.Getenv(eastAsianEnv)) {
 		want = 2
 	}
-	// East Asian Ambiguous, and all four are drawn by hostveil: the
-	// ellipsis Truncate appends, the arrow in a delta, the ± in a score
-	// change, and the domain-status bullet.
+	// East Asian Ambiguous, and Hostveil draws all four.
 	for _, s := range []string{"…", "→", "±", "·"} {
 		if got := Of(s); got != want {
 			t.Errorf("Of(%q) = %d, want %d with %s=%q", s, got, want, eastAsianEnv, os.Getenv(eastAsianEnv))
 		}
 	}
-	// And these are not, which is worth pinning because they look like they
-	// should be. ✓ ⚠ ▚ are one column in both modes, and so is ░, while █ is
-	// two, which is why internal/ui/tui builds a meter in columns. A change here would move that layout.
+	// These are not ambiguous, while █ is, so the TUI builds a meter in
+	// columns.
 	for _, s := range []string{"✓", "⚠", "▚", "░"} {
 		if got := Of(s); got != 1 {
 			t.Errorf("Of(%q) = %d, want 1 in both modes", s, got)
@@ -208,8 +170,6 @@ func TestAmbiguousWidthFollowsTheVariable(t *testing.T) {
 		t.Errorf("Of(%q) = %d, want %d; the filled block is ambiguous and the empty one "+
 			"is not, which is the asymmetry the meter is laid out around", "█", got, want)
 	}
-	// Wide characters are still wide; the condition narrows only
-	// the ambiguous class.
 	for _, s := range []string{"한", "漢", "あ"} {
 		if got := Of(s); got != 2 {
 			t.Errorf("Of(%q) = %d, want 2", s, got)

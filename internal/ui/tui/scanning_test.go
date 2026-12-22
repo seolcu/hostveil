@@ -33,16 +33,8 @@ func scanningModel(w, h int) *appModel {
 	return m
 }
 
-// The screen's whole job is to answer two questions an operator has while
-// waiting, and neither of them could be answered from the event stream alone.
-//
-// "How far in?" needs a denominator. A checker announces itself when it starts
-// and again when it finishes, so a reader can count what has happened and
-// never what is left: the count came from the engine's plan.
-//
-// "Is it hung, and on what?" needs the domain still working to be named. On a
-// real host the answer is almost always the CVE scan, which shells out to
-// Trivy and can take minutes.
+// The scan screen answers "how far in?", which needs the plan's denominator, and
+// "is it hung, and on what?", which needs the working domain named.
 func TestTheScanScreenAnswersHowFarInAndOnWhat(t *testing.T) {
 	got := plain(scanningModel(96, 34).View().Content)
 
@@ -60,13 +52,8 @@ func TestTheScanScreenAnswersHowFarInAndOnWhat(t *testing.T) {
 	}
 }
 
-// Every domain the scan will run has a row from the first frame.
-//
-// Drawing only the domains that have reported would make the list grow as the
-// scan proceeds, which is a worse answer to "is this hung" than no list: the
-// screen would keep changing while the one slow domain sat there, and the
-// domains still queued (the ones the operator is waiting for) would be the
-// ones not shown.
+// Every domain the scan will run has a row from the first frame, including the
+// queued ones.
 func TestEveryPlannedDomainHasARowBeforeItStarts(t *testing.T) {
 	m := scanningModel(96, 34)
 	got := plain(m.View().Content)
@@ -77,17 +64,9 @@ func TestEveryPlannedDomainHasARowBeforeItStarts(t *testing.T) {
 	}
 }
 
-// No estimate of the time remaining.
-//
-// Eleven of the twelve domains together finish inside a second; the twelfth
-// shells out to Trivy, whose duration depends on the images on the host, their
-// size, and whether the vulnerability database has to be downloaded first.
-// Nearly the whole of the unknown sits in the one domain nothing can predict,
-// so a figure would be confidently wrong for most of the wait: the same
-// reason a skipped domain is scored N/A.
-//
-// Pinned because it is a decision, and an unwritten decision is one the
-// next person re-litigates by adding the feature.
+// The screen gives no estimate of the time remaining. Nearly all of it is Trivy,
+// whose duration depends on the images and on a database download, so any figure
+// would be wrong for most of the wait.
 func TestTheScanScreenDoesNotEstimateWhatItCannotKnow(t *testing.T) {
 	got := strings.ToLower(plain(scanningModel(96, 34).View().Content))
 	for _, phrase := range []string{"remaining", "eta", "left", "estimate", "about "} {
@@ -97,13 +76,8 @@ func TestTheScanScreenDoesNotEstimateWhatItCannotKnow(t *testing.T) {
 	}
 }
 
-// View must be a pure function of the model, so the elapsed figure is stored
-// by the ticker and never read from the clock while rendering.
-//
-// A clock read inside View would make two renders of one state differ, which
-// is the property TestScanProgressIsStablyOrdered holds for the status line,
-// and the reason that test exists is that a screen redrawing differently for
-// no reason is indistinguishable from one redrawing because something changed.
+// The elapsed figure is stored by the ticker. A clock read inside View would make
+// two renders of one state differ.
 func TestTheScanScreenReadsTheClockThroughTheModel(t *testing.T) {
 	m := scanningModel(96, 34)
 	first := m.View().Content
@@ -112,7 +86,6 @@ func TestTheScanScreenReadsTheClockThroughTheModel(t *testing.T) {
 		t.Error("two renders of one model differ, so something in the scanning screen is reading the clock")
 	}
 
-	// And the ticker is what moves it.
 	before := m.scanElapsed
 	m.scanStartedAt = time.Now().Add(-5 * time.Second)
 	next, _ := m.Update(elapsedTickMsg{})
@@ -121,9 +94,8 @@ func TestTheScanScreenReadsTheClockThroughTheModel(t *testing.T) {
 	}
 }
 
-// The clock stops with the screen. A tick that kept re-arming after the scan
-// finished would redraw the findings list once a second for as long as the
-// program ran.
+// A tick that kept re-arming after the scan would redraw the findings list once a
+// second for as long as the program ran.
 func TestTheScanClockStopsWhenTheScanDoes(t *testing.T) {
 	m := scanningModel(96, 34)
 	m.mode = modeList
@@ -132,9 +104,8 @@ func TestTheScanClockStopsWhenTheScanDoes(t *testing.T) {
 	}
 }
 
-// With no engine to ask there is no plan, and the screen falls back to what it
-// drew before. Every model built as a bare struct
-// literal in this package is in that state.
+// With no engine to ask there is no plan, and the screen falls back to the status
+// line.
 func TestTheScanScreenStillRendersWithNoPlan(t *testing.T) {
 	m := &appModel{mode: modeScanning, width: 96, height: 34, selected: map[string]bool{},
 		status: "Scanning…"}

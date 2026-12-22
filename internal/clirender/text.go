@@ -1,6 +1,4 @@
-// Package clirender renders a scan Report as text or JSON for the CLI.
-// Keeping rendering here lets the CLI, and later any
-// other text surface, share one formatting implementation.
+// Package clirender renders a scan Report as text, JSON or SARIF for the CLI.
 package clirender
 
 import (
@@ -17,9 +15,7 @@ import (
 type Options struct {
 	Color   bool
 	Verbose bool // include descriptions and fix guidance
-	// Glyphs is which symbol set to draw the status markers from. The zero
-	// value is glyph.Plain, so a caller that does not set it gets exactly
-	// what this renderer printed before the field existed.
+	// Glyphs is which symbol set to draw the status markers from.
 	Glyphs glyph.Set
 }
 
@@ -28,9 +24,7 @@ func Text(r model.Report, opts Options) string {
 	var b strings.Builder
 	c := palette(opts.Color)
 
-	// No axis ran, so there is nothing to average and the number would be
-	// arbitrary. Printing one anyway is the same lie the per-axis N/A exists
-	// to prevent, in the one place everybody reads.
+	// No domain ran, so the number would be arbitrary.
 	if !r.Score.Applicable {
 		fmt.Fprintf(&b, "%sSecurity score: %sN/A; no domain could be scanned%s\n\n", c.bold, c.dim, c.reset)
 	} else {
@@ -48,10 +42,7 @@ func Text(r model.Report, opts Options) string {
 			fmt.Fprintf(&b, "  %-22s %s%s%s\n", ax.Label, c.dim, "N/A (not run)", c.reset)
 			continue
 		}
-		// The CLI spells the partial marker out where the other interfaces
-		// use "~"; a report piped to a file has room for the word. What it
-		// must not do is omit it, which is why the decision itself lives on
-		// the axis: see model.ScoreAxis.ValueText.
+		// "(partial)" is the CLI's form of the "~" in model.ScoreAxis.ValueText.
 		partial := ""
 		if ax.Degraded {
 			partial = c.yellow + " (partial)" + c.reset
@@ -61,11 +52,6 @@ func Text(r model.Report, opts Options) string {
 	}
 	b.WriteString("\n")
 
-	// Domain status (skipped/degraded/errored checkers). All three markers
-	// come from the same set: they are printed as one block, and a patched
-	// glyph on the skipped line beside an ASCII one on the partial line
-	// reads as two different kinds of remark when there are three degrees of
-	// the same one.
 	for _, d := range r.Domains {
 		if d.Absent() {
 			continue
@@ -82,8 +68,8 @@ func Text(r model.Report, opts Options) string {
 
 	active := r.Select(model.Filter{})
 	if len(active) == 0 {
-		// "Clean" is a claim about the whole host, so it may only be made
-		// when the whole host was examined.
+		// "Clean" is a claim about the whole host, so it may only be made when the
+		// whole host was examined.
 		if n := r.IncompleteDomains(); n > 0 {
 			fmt.Fprintf(&b, "\n%sNo problems found in the domains that ran, but %d did not complete (see above).%s\n",
 				c.yellow, n, c.reset)
@@ -95,12 +81,8 @@ func Text(r model.Report, opts Options) string {
 
 	fmt.Fprintf(&b, "\n%sFindings (%d):%s\n\n", c.bold, len(active), c.reset)
 	for i, f := range active {
-		// A blank line between entries only earns its space when an entry is
-		// more than one line. Verbose adds a description and fix guidance
-		// under each headline, so there the separator is what keeps two
-		// findings from reading as one paragraph; the plain listing is a
-		// table, and double-spacing it made a routine 86-finding host four
-		// screens of scrollback instead of two.
+		// Verbose entries span several lines and need a separator; the plain
+		// listing is a table.
 		if opts.Verbose && i > 0 {
 			b.WriteString("\n")
 		}
@@ -110,9 +92,7 @@ func Text(r model.Report, opts Options) string {
 		if f.Service != "" {
 			fmt.Fprintf(&b, " %s(%s)%s", c.dim, f.Service, c.reset)
 		}
-		// A pending row reports what is outstanding. The fix has been applied; "Auto" there would
-		// point at a button that has already been pressed, on the one row
-		// where pressing it again achieves nothing.
+		// The fix is already applied, so "Auto" would offer it a second time.
 		if f.Pending {
 			fmt.Fprintf(&b, " %sapplied, waiting to take effect%s\n", c.yellow, c.reset)
 		} else {
@@ -120,10 +100,10 @@ func Text(r model.Report, opts Options) string {
 		}
 		if opts.Verbose {
 			if f.Description != "" {
-				fmt.Fprintf(&b, "      %s\n", wrap(f.Description, 72, "      "))
+				fmt.Fprintf(&b, "      %s\n", textwidth.Wrap(f.Description, 72, "      "))
 			}
 			if f.HowToFix != "" {
-				fmt.Fprintf(&b, "      %sFix:%s %s\n", c.green, c.reset, wrap(f.HowToFix, 72, "      "))
+				fmt.Fprintf(&b, "      %sFix:%s %s\n", c.green, c.reset, textwidth.Wrap(f.HowToFix, 72, "      "))
 			}
 		}
 	}
@@ -131,14 +111,7 @@ func Text(r model.Report, opts Options) string {
 	return b.String()
 }
 
-// nextSteps closes the report with the commands that act on what it just
-// listed.
-//
-// The report used to end at the last finding. It named a remediation kind
-// per finding: "Auto", "Review", "Manual", without ever naming the command
-// that acts on one, so a first-time user was shown a score, a list of
-// problems, and no way in. `fix --all` already closes with a next step; the
-// primary output path, the one everybody sees first, was the one without.
+// nextSteps closes the report with the commands that act on what it listed.
 func nextSteps(active []model.Finding, opts Options) string {
 	if len(active) == 0 {
 		return ""
@@ -150,9 +123,7 @@ func nextSteps(active []model.Finding, opts Options) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\n%sNext:%s\n", c.bold, c.reset)
 	if auto > 0 {
-		// Named before the per-finding commands because it is the one action
-		// that needs no decision: every Auto fix is reversible, cannot cut
-		// off access to the host, and has exactly one correct form.
+		// First because it needs no decision from the operator.
 		fmt.Fprintf(&b, "  %shostveil fix --all%s        apply the %d safe fix(es); each is previewed and reversible\n",
 			c.green, c.reset, auto)
 	}
@@ -164,18 +135,11 @@ func nextSteps(active []model.Finding, opts Options) string {
 	return b.String()
 }
 
-// maxDeltaLines bounds how many changed findings DeltaSummary names. A
-// "short summary" that lists every change is not short: bringing up one new
-// stack already produces hundreds of lines, and a release that changes how a
-// domain represents its findings can retire thousands of keys at once.
+// maxDeltaLines bounds how many findings DeltaSummary names per group. A new
+// stack or a release that renames findings can produce thousands.
 const maxDeltaLines = 10
 
-// DeltaSummary renders a short "since last scan" summary line.
-//
-// It takes the whole Options so it cannot
-// drift out of step with Text's: the two are printed one after the other and
-// a resolved-tick from a different table in the middle of one report would
-// be the only place Hostveil disagreed with itself about a symbol.
+// DeltaSummary renders the short "since last scan" summary.
 func DeltaSummary(d model.Delta, opts Options) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "\nSince last scan: %d resolved, %d new, %d changed, %d still present.\n",
@@ -187,12 +151,10 @@ func DeltaSummary(d model.Delta, opts Options) string {
 }
 
 // maxChangedValue bounds how long an evidence value may be before it is
-// summarised. An aggregate finding can carry thousands of IDs in one
-// value; the line reports what moved.
+// summarised. An aggregate finding can carry thousands of IDs in one value.
 const maxChangedValue = 40
 
-// changedLines names findings that persisted but moved, and says how. A bare
-// "changed" is not actionable: the useful part is "count 3627 → 3630".
+// changedLines names findings that persisted but moved, and says how.
 func changedLines(b *strings.Builder, cs []model.FindingChange) {
 	shown := cs
 	if len(shown) > maxDeltaLines {
@@ -210,7 +172,7 @@ func changeDetail(c model.FindingChange) string {
 	var parts []string
 	if c.Previous.Severity != c.Current.Severity {
 		parts = append(parts, fmt.Sprintf("severity %s → %s",
-			strings.ToLower(c.Previous.Severity.String()), strings.ToLower(c.Current.Severity.String())))
+			c.Previous.Severity, c.Current.Severity))
 	}
 	for _, k := range c.ChangedEvidence() {
 		before, after := c.Previous.Evidence[k], c.Current.Evidence[k]
@@ -218,9 +180,7 @@ func changeDetail(c model.FindingChange) string {
 			parts = append(parts, fmt.Sprintf("%s %s → %s", k, orNone(before), orNone(after)))
 			continue
 		}
-		// Too long to show whole; it is a list (the "a, b, c" convention
-		// checkers use for multi-item evidence), so report what entered and
-		// left it instead of the payload.
+		// Too long to show whole, so it is a list: report what entered and left.
 		parts = append(parts, k+" "+membership(c.EvidenceListDelta(k)))
 	}
 	if len(parts) == 0 {
@@ -242,8 +202,7 @@ func membership(added, removed []string) string {
 		parts = append(parts, fmt.Sprintf("-%d (%s)", len(removed), nameSome(removed)))
 	}
 	if len(parts) == 0 {
-		// The value moved without its membership doing so: reordered, or
-		// reformatted. Say exactly that.
+		// Reordered or reformatted, with the same members.
 		return "changed"
 	}
 	return strings.Join(parts, ", ")
@@ -263,8 +222,7 @@ func orNone(s string) string {
 	return s
 }
 
-// deltaLines names up to maxDeltaLines findings and always says how many it
-// left out. Silently truncating would read as "that was all of them".
+// deltaLines names up to maxDeltaLines findings and says how many it left out.
 func deltaLines(b *strings.Builder, prefix string, fs []model.Finding) {
 	shown := fs
 	if len(shown) > maxDeltaLines {
@@ -287,10 +245,7 @@ func JSON(r model.Report) (string, error) {
 	return string(out), nil
 }
 
-// severityCounts renders an axis's mix. It walks ScoreAxis.Counts, which is
-// ordered most-severe-first by the model: a
-// hand-written arm per level is what had to be edited in three renderers when
-// the scale changed.
+// severityCounts renders an axis's findings by severity, most severe first.
 func severityCounts(ax model.ScoreAxis) string {
 	var parts []string
 	for _, c := range ax.Counts {
@@ -323,10 +278,7 @@ func palette(on bool) colors {
 	}
 }
 
-// sevColor is the heat a severity is drawn in. Orange is not used: it is the
-// score band's colour (BandPoor), and it stopped being a severity's when the
-// top two levels merged. Three levels, three heats, and nothing has to invent
-// a fourth.
+// sevColor is the color a severity is drawn in. Orange belongs to a score band.
 func sevColor(c colors, s model.Severity) string {
 	switch s {
 	case model.SeverityHigh:
@@ -351,26 +303,8 @@ func scoreColor(c colors, score uint8) string {
 	}
 }
 
-// wrap reflows text to width columns, indenting continuation lines.
-// wrap reflows text to width display columns, indenting continuation lines.
-//
-// The count is columns. Counting bytes wrapped Hangul at
-// roughly two-thirds of the width it was given, and the TUI's copy of this
-// function had the same flaw, which is why there is now one of it.
-func wrap(s string, width int, indent string) string {
-	return textwidth.Wrap(s, width, indent)
-}
-
-// afterFixes renders the headroom note, or nothing.
-//
-// Nothing is the common case and it has to stay that way: an arrow pointing
-// at the number it starts from is noise on every clean host, and a number
-// beside an N/A axis is a claim about a domain the scan never looked at. The three
-// UIs each own their own formatting and all three answer these two questions
-// the same way: TestEveryUIHidesAfterFixesTheSameWay pins that.
-// headroom is anything that knows whether its own headroom is worth showing:
-// one axis, or the overall score. The rule itself lives in internal/model;
-// this only renders what it decided.
+// headroom is one axis or the overall score. Each decides whether its own
+// headroom is worth showing.
 type headroom interface{ Headroom() (uint8, bool) }
 
 func headroomNote(c colors, h headroom) string {
@@ -381,8 +315,7 @@ func headroomNote(c colors, h headroom) string {
 	return fmt.Sprintf("%s  → %d after safe fixes%s", c.dim, after, c.reset)
 }
 
-// pointsLeftLine says where the points short of 100 are, or nothing when
-// there are none to explain. See model.PointsLeft.
+// pointsLeftLine says where the points short of 100 are, or nothing.
 func pointsLeftLine(l model.PointsLeft) string {
 	var parts []string
 	if l.Pending > 0 {

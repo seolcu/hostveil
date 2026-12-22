@@ -8,10 +8,9 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// lastDrawnFrame returns the final line Progress rendered, ignoring
-// the blank frame and trailing return it uses to clear the line on the way
-// out. Output is "\r<frame>\r<frame>…\r<blanks>\r", so splitting leaves an
-// empty first and last element and the clearing frame second from the end.
+// lastDrawnFrame returns the final line Progress rendered. Output is
+// "\r<frame>\r<frame>…\r<blanks>\r", so the frame before the clearing one is third
+// from the end.
 func lastDrawnFrame(out string) string {
 	frames := strings.Split(out, "\r")
 	if len(frames) < 3 {
@@ -20,9 +19,6 @@ func lastDrawnFrame(out string) string {
 	return frames[len(frames)-3]
 }
 
-// The scan printed nothing until it was entirely finished, so a Trivy-enabled
-// host looked indistinguishable from a hang. Progress must name what is
-// still working.
 func TestProgressNamesRunningDomains(t *testing.T) {
 	events := make(chan model.ScanEvent, ProgressBufferSize)
 	events <- model.ScanEvent{Source: model.SourceCVE, State: model.ScanRunning}
@@ -37,8 +33,6 @@ func TestProgressNamesRunningDomains(t *testing.T) {
 	}
 }
 
-// A domain that has finished must leave the line, whatever it finished as:
-// a skipped or failed checker is no longer something the user is waiting on.
 func TestProgressDropsFinishedDomains(t *testing.T) {
 	for _, end := range []model.ScanState{
 		model.ScanDone, model.ScanSkipped, model.ScanDegraded, model.ScanError,
@@ -62,8 +56,7 @@ func TestProgressDropsFinishedDomains(t *testing.T) {
 	}
 }
 
-// The report is printed straight after this returns, so the progress line
-// must not still be on screen underneath it.
+// The report is printed straight after Progress returns.
 func TestProgressClearsItsLine(t *testing.T) {
 	events := make(chan model.ScanEvent, ProgressBufferSize)
 	events <- model.ScanEvent{Source: model.SourceCompose, State: model.ScanRunning}
@@ -82,8 +75,7 @@ func TestProgressClearsItsLine(t *testing.T) {
 	}
 }
 
-// A shrinking line must blank the tail of the longer one it replaces, or the
-// leftover characters read as domains still running.
+// Leftover characters would read as domains still running.
 func TestProgressBlanksTheTailOfALongerLine(t *testing.T) {
 	events := make(chan model.ScanEvent, ProgressBufferSize)
 	events <- model.ScanEvent{Source: model.SourceCompose, State: model.ScanRunning}
@@ -103,8 +95,6 @@ func TestProgressBlanksTheTailOfALongerLine(t *testing.T) {
 	}
 }
 
-// Nothing to report is not a reason to emit control characters into a
-// terminal that may be showing something else.
 func TestProgressWithNoEventsWritesNothing(t *testing.T) {
 	events := make(chan model.ScanEvent)
 	close(events)
