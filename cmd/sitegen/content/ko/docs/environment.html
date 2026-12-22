@@ -38,7 +38,7 @@
             <div class="code-block"><pre><code>HOSTVEIL_DEBUG=1 hostveil scan
 # 다시 실행되는 명령
 sudo --preserve-env=HOSTVEIL_DEBUG /usr/bin/hostveil scan</code></pre></div>
-            <p>전달하는 변수는 <code>HOSTVEIL_DEBUG</code>, <code>HOSTVEIL_THEME</code>, <code>HOSTVEIL_GLYPHS</code>, <code>HOSTVEIL_AI_PROVIDER</code>, <code>HOSTVEIL_OLLAMA_HOST</code>, <code>HOSTVEIL_OLLAMA_MODEL</code>, <code>ANTHROPIC_API_KEY</code>, <code>HOSTVEIL_ANTHROPIC_MODEL</code>, <code>HOSTVEIL_OPENAI_BASE_URL</code>, <code>HOSTVEIL_OPENAI_API_KEY</code>, <code>HOSTVEIL_OPENAI_MODEL</code>, <code>HOSTVEIL_NO_UPDATE_CHECK</code>, <code>SSH_CONNECTION</code>, <code>NO_COLOR</code>입니다. 이 밖의 변수가 필요하면 <code>sudo -E hostveil</code>로 실행하거나 sudoers의 <code>env_keep</code>에 추가합니다.</p>
+            <p>전달하는 변수는 <code>HOSTVEIL_DEBUG</code>, <code>HOSTVEIL_THEME</code>, <code>HOSTVEIL_GLYPHS</code>, <code>HOSTVEIL_AI_PROVIDER</code>, <code>HOSTVEIL_OLLAMA_HOST</code>, <code>HOSTVEIL_OLLAMA_MODEL</code>, <code>ANTHROPIC_API_KEY</code>, <code>HOSTVEIL_ANTHROPIC_MODEL</code>, <code>HOSTVEIL_OPENAI_BASE_URL</code>, <code>HOSTVEIL_OPENAI_API_KEY</code>, <code>HOSTVEIL_OPENAI_MODEL</code>, <code>HOSTVEIL_NO_UPDATE_CHECK</code>, <code>SSH_CONNECTION</code>, <code>NO_COLOR</code>입니다. <code>HOSTVEIL_ASSUME_HOST</code>처럼 여기에 없는 변수가 필요하면 <code>sudo -E hostveil</code>로 실행하거나 sudoers의 <code>env_keep</code>에 추가합니다.</p>
 
             <h2 id="honoured">시스템 환경 변수</h2>
             <p>Hostveil이나 TUI가 쓰는 터미널 라이브러리가 읽는 일반적인 변수입니다.</p>
