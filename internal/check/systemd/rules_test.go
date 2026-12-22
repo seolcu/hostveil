@@ -44,3 +44,14 @@ func TestTheInstructionNamesTheFileThatOutranksIt(t *testing.T) {
 		t.Errorf("the instruction does not name the drop-in that outranks it:\n%s", got)
 	}
 }
+
+// systemd prints the types that stay allowed for `RestrictNamespaces=mnt user`.
+func TestAPartialNamespaceRestrictionIsNotOff(t *testing.T) {
+	for value, want := range map[string]bool{"no": true, "yes": false, "mnt user": false, "": false} {
+		for _, r := range rules {
+			if r.id == "systemd.restrict-namespaces" && r.flagged(unit{RestrictNamespaces: value}) != want {
+				t.Errorf("RestrictNamespaces=%q: flagged = %v, want %v", value, !want, want)
+			}
+		}
+	}
+}

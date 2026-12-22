@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -656,5 +657,18 @@ func TestUnparseableDaemonJSONWithAUnitIsPartial(t *testing.T) {
 	}
 	if !strings.Contains(partial.Reason, "daemon.json") {
 		t.Errorf("reason = %q, want daemon.json mentioned", partial.Reason)
+	}
+}
+
+// pflag, which dockerd parses its flags with, takes a short flag's value attached.
+func TestTheAttachedHostFlagIsRead(t *testing.T) {
+	for argv, want := range map[string][]string{
+		"/usr/bin/dockerd -Htcp://0.0.0.0:2375 -Hfd://": {"tcp://0.0.0.0:2375", "fd://"},
+		"/usr/bin/dockerd -H=tcp://0.0.0.0:2375":        {"tcp://0.0.0.0:2375"},
+		"/usr/bin/dockerd -H tcp://0.0.0.0:2375":        {"tcp://0.0.0.0:2375"},
+	} {
+		if hosts, _, _ := parseDaemonFlags(argv); !slices.Equal(hosts, want) {
+			t.Errorf("%s: hosts = %q, want %q", argv, hosts, want)
+		}
 	}
 }

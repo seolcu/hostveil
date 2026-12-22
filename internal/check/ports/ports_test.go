@@ -354,3 +354,32 @@ LISTEN 0 128 0.0.0.0:5678 0.0.0.0:* users:(("node",pid=2,fd=6))`
 		t.Errorf("expected 2 exposed-admin findings for Ollama and n8n, got %d (%v)", count, fs)
 	}
 }
+
+func TestUnreadableServiceConfigsAreGaps(t *testing.T) {
+	dir := t.TempDir()
+	redis, tunnel := filepath.Join(dir, "redis.conf"), filepath.Join(dir, "config.yml")
+	c := &Checker{RedisConfigPath: redis, CloudflaredConfigPaths: []string{tunnel}}
+	env := checktest.New().Listeners("").Env()
+	if _, err := c.Check(context.Background(), env); err != nil {
+		t.Fatalf("files that do not exist are not a gap: %v", err)
+	}
+
+	checktest.Unreadable(t, redis)
+	if err := os.WriteFile(tunnel, []byte("ingress: [\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.Check(context.Background(), env)
+	checktest.WantGap(t, err, redis, tunnel)
+
+	if err := os.Remove(tunnel); err != nil {
+		t.Fatal(err)
+	}
+	checktest.Unreadable(t, tunnel)
+	_, err = c.Check(context.Background(), env)
+	checktest.WantGap(t, err, tunnel)
+
+	c.RedisConfigPath = ""
+	if _, err := c.Check(context.Background(), checktest.New().Without("cloudflared").Listeners("").Env()); err != nil {
+		t.Errorf("a host without cloudflared has no tunnel gap: %v", err)
+	}
+}

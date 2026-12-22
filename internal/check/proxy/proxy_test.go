@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -282,5 +283,19 @@ func TestImageBaseRegistryPortAndTraefikShellCommand(t *testing.T) {
 	fs, _, _ := auditCompose([]compose.Project{proj})
 	if len(fs) != 1 || fs[0].Metadata["files"] != "/srv/docker-compose.yml"+model.PathListSeparator+"/srv/docker-compose.override.yml" {
 		t.Errorf("traefik finding metadata files = %+v", fs)
+	}
+}
+
+// nginx has no nesting limit. The last file includes the first, and the cycle
+// must end.
+func TestDeeplyNestedIncludesAreRead(t *testing.T) {
+	files := map[string]string{"nginx.conf": "include n0.conf;\n"}
+	for i := range 20 {
+		files[fmt.Sprintf("n%d.conf", i)] = fmt.Sprintf("include n%d.conf;\n", i+1)
+	}
+	files["n20.conf"] = "autoindex on;\ninclude nginx.conf;\n"
+	_, listing, unread := auditNginx(nginxRoot(t, files))
+	if len(listing) != 1 || len(unread) != 0 {
+		t.Errorf("listing = %v, unread = %v; want n20.conf read", listing, unread)
 	}
 }

@@ -213,3 +213,29 @@ func TestCrowdSecWithAndWithoutBouncer(t *testing.T) {
 		t.Fatalf("expected proxy.crowdsec-no-bouncer, got %v", fs)
 	}
 }
+
+// Each case was checked against fail2ban 1.1's own `fail2ban-client -d`.
+func TestTheDefaultSectionEnablesTheJail(t *testing.T) {
+	for _, tc := range []struct {
+		name, local, dropIn string
+		want                bool
+	}{
+		{"DEFAULT alone", "", "[DEFAULT]\nenabled = true\n", true},
+		{"a later DEFAULT wins", "[DEFAULT]\nenabled = true\n", "[DEFAULT]\nenabled = false\n", false},
+		{"the jail's own section wins", "[nginx-botsearch]\nenabled = false\n", "[DEFAULT]\nenabled = true\n", false},
+	} {
+		dir := t.TempDir()
+		if err := os.Mkdir(filepath.Join(dir, "jail.d"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for p, body := range map[string]string{"jail.local": tc.local, "jail.d/z.local": tc.dropIn} {
+			if err := os.WriteFile(filepath.Join(dir, p), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		got, unread := (&Checker{Fail2banConfDir: dir}).nginxJailEnabled()
+		if got != tc.want || len(unread) != 0 {
+			t.Errorf("%s: enabled = %v, unread %v; want %v", tc.name, got, unread, tc.want)
+		}
+	}
+}

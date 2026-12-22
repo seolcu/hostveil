@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/seolcu/hostveil/internal/check"
 	"github.com/seolcu/hostveil/internal/model"
 	"github.com/seolcu/hostveil/internal/platform"
 )
@@ -33,14 +34,21 @@ func (c *Checker) auditLXC() ([]model.Finding, string) {
 	sort.Strings(names)
 
 	var out []model.Finding
+	var unread []string
 	for _, name := range names {
 		p := filepath.Join(dir, name)
 		data, err := platform.ReadFileBounded(p, 1<<20)
 		if err != nil {
+			if !check.Absent(err) { // a container destroyed since the listing is gone
+				unread = append(unread, name)
+			}
 			continue
 		}
 		ctid := strings.TrimSuffix(name, ".conf")
 		out = append(out, auditLXCConfig(ctid, p, data)...)
+	}
+	if len(unread) > 0 {
+		return out, "could not read " + check.ListPaths(unread) + " in " + pveLXCDir + "; those containers were not audited"
 	}
 	return out, ""
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"github.com/seolcu/hostveil/internal/platform"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -267,5 +268,25 @@ func TestProxmoxFirewall(t *testing.T) {
 				t.Errorf("findings = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// The rows are from OpenSSH 10.0 and 9.2 with one X11 and one `ssh -R` forward.
+func TestForwardedPortsAreNotSSHPorts(t *testing.T) {
+	for name, ss := range map[string]string{
+		"sshd-session": `LISTEN 0 128 127.0.0.1:6010 0.0.0.0:* users:(("sshd-session",pid=818,fd=13))
+LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=807,fd=6))
+LISTEN 0 128 0.0.0.0:9001 0.0.0.0:* users:(("sshd-session",pid=818,fd=11))
+LISTEN 0 128 [::1]:9000 [::]:* users:(("sshd-session",pid=818,fd=8))
+`,
+		"sshd": `LISTEN 0 128 127.0.0.1:6010 0.0.0.0:* users:(("sshd",pid=736,fd=9))
+LISTEN 0 128 0.0.0.0:2222 0.0.0.0:* users:(("sshd",pid=732,fd=3))
+LISTEN 0 128 [::1]:9000 [::]:* users:(("sshd",pid=736,fd=3))
+`,
+	} {
+		ports, ok := sshPorts(context.Background(), checktest.New().Listeners(ss))
+		if !ok || !slices.Equal(ports, []int{2222}) {
+			t.Errorf("%s: ports = %v, want only 2222", name, ports)
+		}
 	}
 }

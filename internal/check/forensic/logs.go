@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/seolcu/hostveil/internal/check"
 	"github.com/seolcu/hostveil/internal/model"
 	"github.com/seolcu/hostveil/internal/platform"
 )
@@ -141,11 +143,16 @@ func ParseLogrotate(src string) []LogrotateBlock {
 
 // logrotateDefaults reads the global rotate count and period from
 // /etc/logrotate.conf. Without them it assumes no copies kept and weekly rotation.
-func (c *Checker) logrotateDefaults() (int, string) {
-	rot, per := 0, "weekly"
-	src, ok := c.read("/etc/logrotate.conf")
+// When the file cannot be read the defaults are -1 and "", which Days reads as not
+// known.
+func (c *Checker) logrotateDefaults() (rot int, per string, ok bool) {
+	rot, per = 0, "weekly"
+	src, found, ok := c.read("/etc/logrotate.conf")
 	if !ok {
-		return rot, per
+		return -1, "", false
+	}
+	if !found {
+		return rot, per, true
 	}
 	depth := 0
 	for _, line := range strings.Split(src, "\n") {
@@ -164,7 +171,7 @@ func (c *Checker) logrotateDefaults() (int, string) {
 			per = t
 		}
 	}
-	return rot, per
+	return rot, per, true
 }
 
 // RotateFor is the rotate count that makes a period reach the retention target,
@@ -178,11 +185,12 @@ func RotateFor(period string) int {
 }
 
 func (c *Checker) checkLogrotate() ([]model.Finding, bool) {
-	defRot, defPer := c.logrotateDefaults()
+	defRot, defPer, complete := c.logrotateDefaults()
 	var findings []model.Finding
 	for _, p := range LogrotateFiles {
-		src, ok := c.read(p)
-		if !ok {
+		src, found, ok := c.read(p)
+		complete = complete && ok
+		if !found {
 			continue
 		}
 		shortest, paths := -1, []string(nil)
@@ -216,7 +224,7 @@ func (c *Checker) checkLogrotate() ([]model.Finding, bool) {
 			model.WithEvidence("kept for", strconv.Itoa(shortest)+" days"),
 		))
 	}
-	return findings, true
+	return findings, complete
 }
 
 // apacheConfGlobs and nginxConfGlobs cover Debian- and Red Hat-family hosts.
@@ -236,27 +244,37 @@ var (
 	nginxAccessLog  = regexp.MustCompile(`(?m)^\s*access_log\s+([^;\s]+)(?:\s+([^;\s]+))?[^;]*;`)
 )
 
-func (c *Checker) readGlobs(globs []string) (string, bool) {
+// readGlobs joins the files matching globs. complete is false when a file or a
+// directory could not be read.
+func (c *Checker) readGlobs(globs []string) (text string, found, complete bool) {
 	var b strings.Builder
-	found := false
+	complete = true
 	for _, g := range globs {
-		m, _ := filepath.Glob(c.path(g))
+		m, unread := check.Glob(c.path(g))
+		complete = complete && len(unread) == 0
 		for _, p := range m {
-			if s, ok := c.read(strings.TrimPrefix(p, filepath.Clean(c.Root))); ok {
+			if fi, err := os.Stat(p); err == nil && fi.IsDir() {
+				continue
+			}
+			s, exists, ok := c.read(strings.TrimPrefix(p, filepath.Clean(c.Root)))
+			complete = complete && ok
+			if exists {
 				b.WriteString(s + "\n")
 				found = true
 			}
 		}
 	}
-	return b.String(), found
+	return b.String(), found, complete
 }
 
 // checkWebLogs reports an access log that does not record request sizes. In a
 // "combined" log, an exploit in a request body looks like any other POST to the
-// same URL.
+// same URL. A server with an unreadable file is not judged, because the format a
+// log uses may be defined there.
 func (c *Checker) checkWebLogs() ([]model.Finding, bool) {
 	var findings []model.Finding
-	if conf, ok := c.readGlobs(apacheConfGlobs); ok {
+	conf, found, apacheOK := c.readGlobs(apacheConfGlobs)
+	if found && apacheOK {
 		formats := map[string]string{}
 		for _, m := range apacheLogFormat.FindAllStringSubmatch(conf, -1) {
 			formats[m[2]] = m[1]
@@ -277,7 +295,8 @@ func (c *Checker) checkWebLogs() ([]model.Finding, bool) {
 					"for example a copy of `combined` named `forensic` with ` %I %D` appended, and switch the CustomLog to it"))
 		}
 	}
-	if conf, ok := c.readGlobs(nginxConfGlobs); ok {
+	conf, found, nginxOK := c.readGlobs(nginxConfGlobs)
+	if found && nginxOK {
 		clean := stripNginxComments(conf)
 		formats := map[string]string{"combined": ""}
 		for _, m := range nginxLogFormat.FindAllStringSubmatch(clean, -1) {
@@ -305,7 +324,7 @@ func (c *Checker) checkWebLogs() ([]model.Finding, bool) {
 				"define a `log_format` that adds `$request_length` and `$request_time` to the combined fields and name it in each `access_log`"))
 		}
 	}
-	return findings, true
+	return findings, apacheOK && nginxOK
 }
 
 // stripNginxComments removes # comments outside quoted strings, so commented-out
@@ -364,7 +383,8 @@ var journalUploadArgv = []string{"systemctl", "show", "systemd-journal-upload.se
 // checkRemoteLog reports that no log leaves the host. An intruder with root can
 // delete every local log.
 func (c *Checker) checkRemoteLog(ctx context.Context, env platform.Env) ([]model.Finding, bool) {
-	if conf, ok := c.readGlobs([]string{"/etc/rsyslog.conf", "/etc/rsyslog.d/*.conf"}); ok && rsyslogForward.MatchString(conf) {
+	conf, _, complete := c.readGlobs([]string{"/etc/rsyslog.conf", "/etc/rsyslog.d/*.conf"})
+	if rsyslogForward.MatchString(conf) {
 		return nil, true
 	}
 	if env.ServiceManager == platform.SMSystemd {
@@ -372,6 +392,9 @@ func (c *Checker) checkRemoteLog(ctx context.Context, env platform.Env) ([]model
 			platform.ShowProperty(string(out), "ActiveState") == "active" {
 			return nil, true
 		}
+	}
+	if !complete {
+		return nil, false
 	}
 	return []model.Finding{model.NewFinding("forensic.no-remote-log",
 		"Every log is kept only on this host",
@@ -387,9 +410,9 @@ func (c *Checker) checkRemoteLog(ctx context.Context, env platform.Env) ([]model
 // checkDockerLog reports a daemon.json with "log-driver": "none", which leaves no
 // record of what happened inside containers.
 func (c *Checker) checkDockerLog() ([]model.Finding, bool) {
-	raw, ok := c.read("/etc/docker/daemon.json")
-	if !ok {
-		return nil, true
+	raw, found, ok := c.read("/etc/docker/daemon.json")
+	if !found {
+		return nil, ok
 	}
 	var cfg struct {
 		LogDriver string `json:"log-driver"`

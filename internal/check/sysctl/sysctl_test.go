@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -489,5 +490,28 @@ func TestModuleFindingsDemotedInContainerAndEarlierOriginWording(t *testing.T) {
 				t.Errorf("10-early.conf does not outrank 60-hostveil-*: %s", f.HowToFix)
 			}
 		}
+	}
+}
+
+// The cases match what `modprobe -c` prints for the same files.
+func TestAModuleBlockedByTheDistributionIsNotReported(t *testing.T) {
+	etc, lib := t.TempDir(), t.TempDir()
+	write := func(dir, name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dirs := []string{etc, lib}
+	write(lib, "dist.conf", "install dccp /bin/false\n")
+	if !moduleBlocked(modprobeConfig(dirs), "dccp") {
+		t.Error("dccp is blocked in the distribution's directory")
+	}
+	write(etc, "dist.conf", "")
+	if moduleBlocked(modprobeConfig(dirs), "dccp") {
+		t.Error("the file of the same name in /etc hides the distribution's")
+	}
+	if !slices.Contains(New().ModprobeDirs, "/usr/lib/modprobe.d") {
+		t.Error("the shipped checker does not read /usr/lib/modprobe.d")
 	}
 }

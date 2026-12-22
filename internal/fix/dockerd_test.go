@@ -175,3 +175,19 @@ func TestLiveRestoreRollsBackWithARestart(t *testing.T) {
 		t.Errorf("the warning does not say the rollback restarts Docker: %s", a.Warning)
 	}
 }
+
+func TestTheAttachedHostFlagIsRemoved(t *testing.T) {
+	a, err := unitWithoutEndpoints(dockerdFinding("dockerd.api-unauthenticated", map[string]string{
+		"unit": "docker.service", "execstart": "/usr/bin/dockerd -Hfd:// -Htcp://0.0.0.0:2375 --debug",
+	}, nil), []string{"tcp://0.0.0.0:2375"}, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := a.Transform(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "[Service]\nExecStart=\nExecStart=/usr/bin/dockerd -Hfd:// --debug\n"; string(out) != want {
+		t.Errorf("got %q, want %q", out, want)
+	}
+}

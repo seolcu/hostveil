@@ -13,9 +13,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
+	"testing"
 
+	"github.com/seolcu/hostveil/internal/check"
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
@@ -188,3 +192,30 @@ func (e ExitStatus) Error() string { return fmt.Sprintf("exit status %d", int(e)
 
 // ExitCode is what platform.ExitCode reads.
 func (e ExitStatus) ExitCode() int { return int(e) }
+
+// Unreadable puts something at path that exists and that nobody can read, root
+// included: a symlink to itself, which fails with ELOOP.
+func Unreadable(t testing.TB, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(path, path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// WantGap fails the test unless err is a partial result whose reason names every
+// word.
+func WantGap(t testing.TB, err error, words ...string) {
+	t.Helper()
+	var pe *check.PartialError
+	if !errors.As(err, &pe) {
+		t.Fatalf("want a coverage gap naming %q, got %v", words, err)
+	}
+	for _, w := range words {
+		if !strings.Contains(pe.Reason, w) {
+			t.Errorf("the gap %q does not name %q", pe.Reason, w)
+		}
+	}
+}

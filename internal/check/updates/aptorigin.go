@@ -10,9 +10,10 @@ import (
 )
 
 // This file finds the periodic option's effective value and the file that sets it.
-// apt reads every file in /etc/apt/apt.conf.d in lexical order and the last
-// assignment wins. Some cloud images ship a 99-disable-auto-upgrades, so
-// 20auto-upgrades alone does not answer either question.
+// apt reads every file in /etc/apt/apt.conf.d in lexical order, then
+// /etc/apt/apt.conf, and the last assignment wins. Some cloud images ship a
+// 99-disable-auto-upgrades, so 20auto-upgrades alone does not answer either
+// question.
 
 const aptConfDir = "/etc/apt/apt.conf.d"
 
@@ -44,16 +45,18 @@ func aptEffective(ctx context.Context, r platform.CommandRunner) (value string, 
 // aptOrigin names the file whose assignment apt reads last, which is the file a fix
 // has to edit. It returns "" when no fragment assigns the key.
 func aptOrigin(dir string) string {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return ""
-	}
-	winner := ""
+	var paths []string
+	entries, _ := os.ReadDir(dir)
 	for _, e := range entries { // ReadDir sorts by name, which is apt's order
 		if e.IsDir() || !aptReadsFragment(e.Name()) {
 			continue
 		}
-		path := filepath.Join(dir, e.Name())
+		paths = append(paths, filepath.Join(dir, e.Name()))
+	}
+	paths = append(paths, filepath.Join(filepath.Dir(dir), "apt.conf"))
+
+	winner := ""
+	for _, path := range paths {
 		data, err := os.ReadFile(path) //nolint:gosec // a path under apt's own config directory
 		if err != nil {
 			continue

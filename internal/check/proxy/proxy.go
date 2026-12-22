@@ -398,12 +398,13 @@ func nginxFiles(root string) (files, unread []string) {
 }
 
 // includedFiles returns every file reachable from entry, plus the paths it could
-// not read. includes returns the glob patterns one file's body includes.
+// not read. includes returns the glob patterns one file's body includes. There is
+// no nesting limit, because nginx has none; seen ends a cycle.
 func includedFiles(entry string, includes func(file, body string) []string) (files, unread []string) {
 	seen := map[string]bool{}
-	var walk func(p string, depth int)
-	walk = func(p string, depth int) {
-		if depth > 10 || seen[p] {
+	var walk func(p string)
+	walk = func(p string) {
+		if seen[p] {
 			return
 		}
 		seen[p] = true
@@ -433,12 +434,12 @@ func includedFiles(entry string, includes func(file, body string) []string) (fil
 					continue
 				}
 				if !fi.IsDir() {
-					walk(m, depth+1)
+					walk(m)
 				}
 			}
 		}
 	}
-	walk(entry, 0)
+	walk(entry)
 	sort.Strings(files)
 	sort.Strings(unread)
 	return files, unread

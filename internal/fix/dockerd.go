@@ -175,6 +175,9 @@ func unitWithoutEndpoints(f model.Finding, eps []string, benefit, risk string) (
 	var kept []string
 	fields := strings.Fields(argv)
 	for i := 0; i < len(fields); i++ {
+		if v, ok := strings.CutPrefix(fields[i], "-H"); ok && slices.Contains(eps, v) {
+			continue
+		}
 		name, val, attached := strings.Cut(fields[i], "=")
 		if name == "-H" || name == "--host" {
 			if !attached && i+1 < len(fields) {

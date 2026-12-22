@@ -11,6 +11,7 @@ package kube
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -56,6 +57,8 @@ const (
 	k0sData    = "/var/lib/k0s"
 	k3sEnvFile = "/etc/systemd/system/k3s.service.env"
 	k3sOpenRC  = "/etc/init.d/k3s"
+	// The install script appends "-agent" to the service name on an agent node.
+	k3sAgentOpenRC = "/etc/init.d/k3s-agent"
 	// k3sUnitCmdline names the systemd unit's ExecStart as a setting's origin.
 	k3sUnitCmdline = "the k3s.service command line"
 	// k3sOpenRCEnv holds the K3S_* variables on a host without systemd.
@@ -182,16 +185,20 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 			continue
 		}
 		var m map[string]any
-		if err := yaml.Unmarshal(b, &m); err != nil {
+		var doc yaml.Node
+		if err := errors.Join(yaml.Unmarshal(b, &m), yaml.Unmarshal(b, &doc)); err != nil {
 			gaps = append(gaps, "could not parse "+f+"; the k3s settings in it were not audited")
 			continue
 		}
-		cfg.apply(m, f)
+		cfg.apply(m, keyOrder(&doc), f)
 	}
 
 	for _, envFile := range []string{k3sEnvFile, k3sOpenRCEnv} {
 		b, err := platform.ReadFileBounded(c.path(envFile), 1<<20)
 		if err != nil {
+			if !os.IsNotExist(err) {
+				gaps = append(gaps, "could not read "+envFile+"; the k3s settings in it were not audited")
+			}
 			continue
 		}
 		for _, line := range strings.Split(string(b), "\n") {
@@ -220,9 +227,11 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 }
 
 // apply folds one config file into the effective settings. A key with a `+`
-// suffix appends to what earlier files set.
-func (cfg *k3sConfig) apply(m map[string]any, from string) {
-	for rawKey, v := range m {
+// suffix appends to what is already set, by an earlier file or an earlier line, so
+// keys are applied in the order the file has them, as k3s does.
+func (cfg *k3sConfig) apply(m map[string]any, keys []string, from string) {
+	for _, rawKey := range keys {
+		v := m[rawKey]
 		key, appendTo := strings.CutSuffix(rawKey, "+")
 		switch key {
 		case "write-kubeconfig-mode":
@@ -239,6 +248,18 @@ func (cfg *k3sConfig) apply(m map[string]any, from string) {
 			cfg.argsFrom["kubelet-arg"] = from
 		}
 	}
+}
+
+// keyOrder returns a document's top-level keys in the order they are written.
+func keyOrder(doc *yaml.Node) []string {
+	if len(doc.Content) == 0 {
+		return nil
+	}
+	var keys []string
+	for i := 0; i+1 < len(doc.Content[0].Content); i += 2 {
+		keys = append(keys, doc.Content[0].Content[i].Value)
+	}
+	return keys
 }
 
 // applyFlags folds the command line in. A repeatable flag there replaces the
@@ -295,24 +316,32 @@ func (cfg *k3sConfig) applyFlags(argv []string, from string) {
 }
 
 // k3sCommandLine returns the argv k3s is started with, from the systemd unit's
-// ExecStart or the openrc script's command_args.
+// ExecStart or the openrc script's command_args. An agent node has the -agent
+// service in place of the server's.
 func (c *Checker) k3sCommandLine(ctx context.Context, env platform.Env) ([]string, string, string) {
 	if platform.Has(env.Runner, "systemctl") {
-		out, err := env.Runner.Run(ctx, "systemctl", "show", "k3s.service", "--property=LoadState,ExecStart", "--no-pager")
-		if err == nil && platform.ShowProperty(string(out), "LoadState") == "loaded" {
-			var argv []string
-			for _, a := range platform.ExecStartArgv(string(out)) {
-				argv = append(argv, strings.Fields(a)...)
+		for _, s := range []struct{ unit, from string }{
+			{"k3s.service", k3sUnitCmdline},
+			{"k3s-agent.service", "the k3s-agent.service command line"},
+		} {
+			out, err := env.Runner.Run(ctx, "systemctl", "show", s.unit, "--property=LoadState,ExecStart", "--no-pager")
+			if err == nil && platform.ShowProperty(string(out), "LoadState") == "loaded" {
+				var argv []string
+				for _, a := range platform.ExecStartArgv(string(out)) {
+					argv = append(argv, strings.Fields(a)...)
+				}
+				return trimBinary(argv), s.from, ""
 			}
-			return trimBinary(argv), k3sUnitCmdline, ""
 		}
 	}
-	if b, err := platform.ReadFileBounded(c.path(k3sOpenRC), 1<<20); err == nil {
-		if argv, ok := openrcArgs(string(b)); ok {
-			return argv, k3sOpenRC, ""
+	for _, script := range []string{k3sOpenRC, k3sAgentOpenRC} {
+		if b, err := platform.ReadFileBounded(c.path(script), 1<<20); err == nil {
+			if argv, ok := openrcArgs(string(b)); ok {
+				return argv, script, ""
+			}
 		}
 	}
-	return nil, "", "neither a loaded k3s.service nor " + k3sOpenRC + " says how k3s is started; flags given on its command line were not audited"
+	return nil, "", "neither a loaded k3s.service or k3s-agent.service nor " + k3sOpenRC + " or " + k3sAgentOpenRC + " says how k3s is started; flags given on its command line were not audited"
 }
 
 // openrcArgs reads command_args from the openrc script the k3s installer writes.

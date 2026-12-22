@@ -126,7 +126,7 @@ func (c *Checker) auditApt(ctx context.Context, env platform.Env) ([]model.Findi
 				f.Evidence["config"] = origin
 			}
 			f.HowToFix = "unattended-upgrades is installed but switched off. Set both periodic keys in " +
-				c.AptConfigPath + ": `APT::Periodic::Update-Package-Lists \"1\";` and " +
+				f.Evidence["config"] + ": `APT::Periodic::Update-Package-Lists \"1\";` and " +
 				"`APT::Periodic::Unattended-Upgrade \"1\";`."
 			f.Remediation = model.RemediationAuto
 		}
@@ -324,7 +324,7 @@ func (c *Checker) auditDnf(ctx context.Context, env platform.Env) ([]model.Findi
 
 // aptUnattendedEnabled reports whether the apt periodic config enables unattended
 // upgrades. An absent file is a real "no"; ok is false when the file exists and
-// cannot be read.
+// cannot be read. An empty value is on: apt.systemd.daily skips the run only for 0.
 func aptUnattendedEnabled(path string) (enabled, ok bool) {
 	data, err := os.ReadFile(path) //nolint:gosec // G304: fixed system path
 	switch {
@@ -334,7 +334,7 @@ func aptUnattendedEnabled(path string) (enabled, ok bool) {
 		return false, false
 	}
 	val, set := aptPeriodicUnattendedValue(data)
-	return set && val != "" && val != "0", true
+	return set && val != "0", true
 }
 
 func sysstatEnabled(data []byte) bool {

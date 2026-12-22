@@ -134,10 +134,14 @@ func withSSHPortEvidence(f model.Finding, ctx context.Context, r platform.Comman
 	return f
 }
 
-// sshPorts finds every port sshd is listening on, sorted and deduplicated. All of
-// them matter: an operator changing the SSH port runs two at once, and the fix
-// must not cut off the one in use. The kernel's socket table is read because the
-// config may differ from the running daemon.
+// sshPorts finds every port sshd accepts logins on from the network, sorted and
+// deduplicated. All of them matter: an operator changing the SSH port runs two at
+// once, and the fix must not cut off the one in use. The kernel's socket table is
+// read because the config may differ from the running daemon.
+//
+// A login session also listens, for X11 and `ssh -R` forwards. Those are on
+// loopback unless GatewayPorts is on, and since OpenSSH 9.8 the process is named
+// sshd-session. An older sshd with GatewayPorts on cannot be told apart here.
 func sshPorts(ctx context.Context, r platform.CommandRunner) ([]int, bool) {
 	ls, err := platform.Listeners(ctx, r)
 	if err != nil {
@@ -146,6 +150,9 @@ func sshPorts(ctx context.Context, r platform.CommandRunner) ([]int, bool) {
 	seen := map[int]bool{}
 	var ports []int
 	for _, l := range ls {
+		if l.Loopback() || strings.HasPrefix(l.Proc, "sshd-session") {
+			continue
+		}
 		if strings.Contains(l.Proc, "sshd") && !seen[l.Port] {
 			seen[l.Port] = true
 			ports = append(ports, l.Port)

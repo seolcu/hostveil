@@ -588,4 +588,12 @@ func TestAptUnattendedEnabledNonZeroInterval(t *testing.T) {
 	if !ok || enabled {
 		t.Errorf("aptUnattendedEnabled(\"0\") = (%v, %v), want (false, true)", enabled, ok)
 	}
+	// apt.systemd.daily runs on every timer with an empty interval.
+	if err := os.WriteFile(p, []byte("APT::Periodic::Unattended-Upgrade \"\";\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	enabled, ok = aptUnattendedEnabled(p)
+	if !ok || !enabled {
+		t.Errorf("aptUnattendedEnabled(\"\") = (%v, %v), want (true, true)", enabled, ok)
+	}
 }

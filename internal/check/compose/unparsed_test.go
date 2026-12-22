@@ -31,7 +31,7 @@ func TestAnUnparseableProjectDegradesTheDomain(t *testing.T) {
 	bad := writeCompose(t, dir, "bad.yml", "services:\n  app:\n    ports: [ {{{ ]\n")
 
 	r := checktest.ComposeProjects(map[string]string{"good": good, "bad": bad})
-	findings, err := (&Checker{}).Check(context.Background(), platform.Env{Runner: r})
+	findings, err := hermetic().Check(context.Background(), platform.Env{Runner: r})
 
 	var partial *check.PartialError
 	if !errors.As(err, &partial) {
@@ -59,7 +59,7 @@ func TestAllProjectsParsingIsNotDegraded(t *testing.T) {
 	good := writeCompose(t, dir, "good.yml", goodStack)
 
 	r := checktest.ComposeProjects(map[string]string{"good": good})
-	if _, err := (&Checker{}).Check(context.Background(), platform.Env{Runner: r}); err != nil {
+	if _, err := hermetic().Check(context.Background(), platform.Env{Runner: r}); err != nil {
 		t.Errorf("a fully parseable host must not degrade: %v", err)
 	}
 }
@@ -67,7 +67,7 @@ func TestAllProjectsParsingIsNotDegraded(t *testing.T) {
 // docker sometimes lists a project with no config file. Nothing was left unread.
 func TestAProjectWithNoConfigFileIsNotPartialCoverage(t *testing.T) {
 	r := checktest.ComposeProjects(map[string]string{"orphan": ""})
-	if _, err := (&Checker{}).Check(context.Background(), platform.Env{Runner: r}); err != nil {
+	if _, err := hermetic().Check(context.Background(), platform.Env{Runner: r}); err != nil {
 		t.Errorf("a project with no config file must not degrade: %v", err)
 	}
 }
