@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Fixing &amp; rollback; Hostveil docs</title>
-    <meta name="description" content="How Hostveil fixes findings: Auto, Review, and Manual classifications; preview-first, checkpoint backups, history, and one-command rollback.">
+    <title>Fixing &amp; rollback | Hostveil docs</title>
+    <meta name="description" content="Auto, Review and Manual fixes, how to preview and apply them, and how to roll them back.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-    <meta property="og:title" content="Fixing &amp; rollback; Hostveil docs">
-    <meta property="og:description" content="Auto, Review, and Manual fixes; preview, backup, history, and one-command rollback.">
+    <meta property="og:title" content="Fixing &amp; rollback | Hostveil docs">
+    <meta property="og:description" content="Auto, Review and Manual fixes, how to preview and apply them, and how to roll them back.">
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://hostveil.seolcu.com/docs/fixing">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -29,17 +29,8 @@
     <script src="../docs.js" defer></script>
     <script src="../lang-suggest.js" defer></script>
     <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
+      // Send a reader whose browser prefers Korean to the Korean page, unless
+      // they have already chosen a language with the switcher.
       (function () {
         try {
           if (localStorage.getItem("hostveil.lang")) return;
@@ -50,9 +41,9 @@
               location.replace("/ko/docs/fixing" + location.search + location.hash);
               return;
             }
-            if (tag.indexOf("en") === 0) return; // English first: stay
+            if (tag.indexOf("en") === 0) return;
           }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
+        } catch (e) { /* no storage: stay on the English page */ }
       })();
     </script>
   </head>
@@ -127,124 +118,98 @@
           <article class="docs-prose">
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">Docs</a> / Fixing &amp; rollback</p>
             <h1>Fixing &amp; rollback</h1>
-            <p class="lead">Hostveil never mutates blindly. Every fix is classified by how safely it can be automated, always shows the exact change first, backs up the original to a checkpoint, and can be undone with one command.</p>
+            <p class="lead">How to apply a fix, what Hostveil will and will not do by itself, and how to undo a change.</p>
 
-            <h2>How a finding is classified</h2>
-            <p>Each finding is tagged with a remediation kind that decides how much automation is appropriate:</p>
+            <h2>Fix kinds</h2>
             <div class="docs-table-wrap">
               <table>
-                <thead><tr><th>Kind</th><th>Meaning</th><th>Fixable?</th></tr></thead>
+                <thead><tr><th>Kind</th><th>Meaning</th><th>Hostveil can apply it</th></tr></thead>
                 <tbody>
-                  <tr><td><strong>Auto</strong></td><td>One clearly-correct change. You still see it before it applies.</td><td>Yes</td></tr>
-                  <tr><td><strong>Review</strong></td><td>Needs a human check first: independent alternatives to choose between, an irreversible command, or a single edit carrying a warning about what it can break.</td><td>Yes</td></tr>
-                  <tr><td><strong>Manual</strong></td><td>No safe automation. Hostveil explains what to do.</td><td>No</td></tr>
-                  <tr><td><strong>Unavailable</strong></td><td>Known issue with no fix yet (e.g. a CVE with no patch).</td><td>No</td></tr>
+                  <tr><td><strong>Auto</strong></td><td>There is one correct change, and it is safe to apply without a decision from you.</td><td>Yes</td></tr>
+                  <tr><td><strong>Review</strong></td><td>The fix has alternatives, cannot be undone, or can break something. You decide.</td><td>Yes</td></tr>
+                  <tr><td><strong>Manual</strong></td><td>There is no safe way to automate it. Hostveil tells you what to do.</td><td>No</td></tr>
+                  <tr><td><strong>Unavailable</strong></td><td>No fix exists yet, such as a CVE without a patch.</td><td>No</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Only <strong>Auto</strong> and <strong>Review</strong> findings can be applied by Hostveil. <code>fix --all</code> applies only the Auto ones, leaving anything that needs a decision to you; <code>fix --all --review</code> also applies batch-eligible Review fixes (their recommended action) while skipping individual-only Review fixes that must be chosen one finding at a time.</p>
 
-            <h3 id="auto-standard">What Auto has to be</h3>
-            <p>Auto is the only kind <code>fix --all</code> applies unless you add <code>--review</code>, so the bar is what makes a change defensible when it is applied without being read first. Three things have to hold at once.</p>
-            <p><strong>Reversible.</strong> The action has to leave something a rollback can restore: an edit stores the original bytes, a mode or ownership change stores the original permissions and owner. A fix that runs a command has nothing to store (<code>hostveil history</code> records that it ran and marks the entry <em>not reversible</em>), so a fix that runs a command is never Auto, and Hostveil applies that floor to the fix itself, so no check has to remember to declare it. <code>updates.disabled</code> is the shape the floor exists for: its whole remediation is a single action (install <code>unattended-upgrades</code>, enable the service), and because it runs a command you get Review. <code>fileperms.shadow</code> and <code>fileperms.owner</code> are both reversible (checkpoints store mode and owner), yet they land on opposite sides of the risk bar: tightening <code>/etc/shadow</code>&rsquo;s mode is Auto, while restoring root ownership with <code>fileperms.owner</code> is an individual-only Review because unexpected ownership can break a service that relies on it or point to a wider restore error.</p>
-            <p><strong>Recoverable in practice.</strong> If the change is wrong, you have to still be able to reach the machine to undo it. Anything that can cut off your own access fails this even when the edit reverts cleanly. That is why several SSH findings are Review despite being a one-line change to <code>sshd_config</code>. <code>ssh.passwordauth</code> writes <code>PasswordAuthentication no</code>, which is byte-for-byte reversible and no help at all if key-based login was not already working, because rolling it back needs the session it just ended. <code>ssh.gatewayports</code>, <code>ssh.hostbasedauth</code> and <code>ssh.kbdinteractive</code> each close a route that may be the one you are on. <code>firewall.inactive</code> is Review for the same reason: the fix allows the detected SSH port first and then enables a default-deny policy, closing every other inbound port with no rollback checkpoint.</p>
-            <p><strong>Unambiguous.</strong> There has to be exactly one correct value, and applying it must not break a legitimate configuration. In <code>sysctl.</code>, unambiguous kernel parameters such as <code>sysctl.ptrace-scope</code> are Auto: Hostveil writes a reversible <code>sysctl.d</code> drop-in (or updates a higher-precedence operator-owned file) and loads it immediately into the running kernel with <code>sysctl -p</code>, while rollback restores both the file and the recorded runtime value. Topology-dependent parameters stay Review: <code>sysctl.rp-filter</code> is <code>1</code> on a single-homed server and <code>2</code> on a VPN or multi-homed host, so Hostveil lets you review before writing. What passes Auto looks like <code>fileperms.shadow</code>, whose fix only ever <em>removes</em> permission bits (<code>0604</code> becomes <code>0600</code>, never <code>0640</code>, so it cannot grant access the file did not have), or <code>agent.config-perms</code>, where the mode it sets is the one the runtime&rsquo;s own hardening guide ships.</p>
+            <h3 id="auto-standard">Requirements for Auto</h3>
+            <p>A fix is Auto only if all three of these are true:</p>
+            <ul>
+              <li>It is reversible. A checkpoint can restore what changed, so a fix that runs a command is never Auto.</li>
+              <li>It cannot cut off your access. <code>ssh.passwordauth</code> changes one line and can be rolled back, but it is Review because you could not log in to roll it back if your SSH key does not work.</li>
+              <li>It has one correct value for every server. <code>sysctl.rp-filter</code> is Review because the right value depends on your network.</li>
+            </ul>
 
-            <h4>When a failing criterion means Review or Manual</h4>
-            <p>Failing one of the three makes a finding <strong>Review</strong> when Hostveil still has a mechanical fix to offer: either two or more independent alternatives, an exec command, or a single edit carrying a <code>Warning</code> that names what it can break. Risky single-action edits such as <code>compose.ds016</code> (removing a Docker socket mount that Portainer or Traefik may depend on) and <code>compose.ds017</code> (marking a host mount read-only) are Review and marked individual-only, so <code>fix --all --review</code> skips them and you apply them only when you pick the finding yourself. Each is still checkpointed, so rolling back restores the file if a service breaks.</p>
-            <p>A finding stays <strong>Manual</strong> when no mechanical action is safe or possible at all: <code>compose.dr005</code> needs a leaked secret rotated by whoever issued it, <code>compose.ds012</code> needs an application-specific healthcheck, <code>proxmox.root-no-tfa</code> requires enrolling a physical second factor, and <code>forensic.no-remote-log</code> requires a second machine to receive logs.</p>
-            <p>Every Manual finding carries one sentence saying what stopped the fix, next to the finding itself: in <code>hostveil explain</code>, in the terminal&rsquo;s detail pane, and in the dashboard. The reasons on <a href="checks">What it checks</a> are a decision someone made about each finding, and you should be able to read it where you meet it.</p>
+            <h4>Review or Manual</h4>
+            <p>A fix that misses one of these requirements is Review if Hostveil can still make the change. It then offers alternatives or warns you about what can break. Some Review fixes are likely to affect a running service, such as removing a Docker socket mount (<code>compose.ds016</code>). These are <em>individual-only</em>: you apply them one at a time, and no batch includes them.</p>
+            <p>A finding is Manual when Hostveil cannot make the change for you. A leaked secret has to be replaced where it was issued (<code>compose.dr005</code>), and a second factor needs your device (<code>proxmox.root-no-tfa</code>). <code>hostveil explain</code>, the TUI and the dashboard show the reason next to each Manual finding.</p>
 
-            <h3 id="kind-decided">How the kind is decided</h3>
-            <p>Two sources settle the kind on your scan output, and the more cautious of the two wins.</p>
-            <p><strong>The fix registry decides whether a fix exists at all.</strong> A finding whose check asked for a fix but has none registered is shown as <strong>Manual</strong>, so a fix button never leads nowhere. (A finding the check marked <strong>Unavailable</strong>, such as <code>cve.unpatched-image</code> for vulnerabilities with no published fix, stays Unavailable.) <code>compose.dr005</code>, a hardcoded secret in a Compose environment block, is a clear example: moving the secret without rotating it leaves the leaked credential valid, so the registry declines to register a fix.</p>
-            <p><strong>The check decides how much judgement applying it needs.</strong> A fix registered as Auto is a statement about its shape: one reversible file or mode action. Whether resolving the finding is safe to do unattended is the check's call, and the fix cannot talk a check down. Where the check asked for Review, you get Review. <code>ssh.passwordauth</code> is where you can watch this happen: its fix is a single edit setting a single directive, and the SSH check asks for Review because of what disabling password login can do to your own access. You are shown <strong>Review</strong>, and <code>fix --all</code> leaves it alone.</p>
-            <p>The rule runs in both directions: a check that says Manual is not overruled by a fix that happens to match the finding ID. <code>compose.ds018</code> shows it. A datastore published on all interfaces is <strong>Auto</strong> when it comes from a Compose service, because there is a file to edit, and <strong>Manual</strong> for the same rule on a container started with <code>docker run</code>, because there is not. Only the check knows which it is looking at. Findings such as <code>proxmox.root-no-tfa</code> and <code>forensic.no-remote-log</code> are Manual the same way: the check declares them Manual and no fix is registered. By contrast, <code>accounts.uid0</code> (locking/expiring or removing a second UID-0 account) and the <code>dockerd.</code> findings carry fixes (<code>dockerd.live-restore</code> is Auto; the others are individual-only Review).</p>
-            <p>Preview, <code>fix</code>, the TUI and the dashboard all resolve the kind through the same code, so the kind you read in a report is the one that decides what <code>fix --all</code> will touch.</p>
-            <h4>The procedure, in four steps</h4>
-            <p>You can work out any finding's kind yourself. Hostveil applies these in order:</p>
-            <ol>
-              <li>The check declares how much judgement it thinks the finding needs.</li>
-              <li>Is a fix registered for this ID, and does it build for <em>this</em> finding? If not, the answer is <strong>Manual</strong>, and nothing below can change that.</li>
-              <li>The registered fix has a shape: <strong>Auto has exactly one reversible file or mode action; Review has either multiple independent alternatives, a single action carrying a Warning, or any command action.</strong> A fix that executes a command always floors to Review here, because a command leaves no checkpoint.</li>
-              <li>You are shown whichever of step 1 and step 3 asks for more human involvement, on the order Auto &lt; Review &lt; Manual &lt; Unavailable.</li>
-            </ol>
-            <p>Single-action Review fixes always carry an explicit warning explaining what can break, and risky ones are flagged individual-only so <code>fix --all --review</code> skips them unless you invoke that finding directly.</p>
-            <div class="callout">
-              <span class="callout-label">Review is not a weaker fix</span>
-              <p>A Review finding is one Hostveil can fix completely, and it will only do so while you are looking. Applying one takes the same command plus the alternative you want, which is the next section.</p>
-            </div>
+            <h3 id="kind-decided">Different kinds for one finding ID</h3>
+            <p>The check and the registered fix each have a say in the kind, and Hostveil shows the more cautious one, in the order Auto, Review, Manual, Unavailable. The same ID can therefore have a different kind depending on where it was found. <code>compose.ds018</code> is Auto for a Compose service, and Manual for a container started with <code>docker run</code>, because there is no file to edit.</p>
 
             <h2 id="verify">Applying a fix</h2>
-            <p>In the dashboard, a fix opens with what it gets you and what it can break, followed by two facts: whether you can undo it from History, and what has to happen before it takes effect. Fixes that can cut off your access or take a service down add one thing to check first, and Apply stays off until you tick it. The exact diff or commands are under <em>Show the exact change</em>.</p>
-            <p>From the command line, preview and apply a single finding by its ID:</p>
             <div class="command-box">
               <button class="copy-btn" type="button" data-copy="hostveil fix ssh.rootlogin">Copy</button>
               <pre><code>hostveil fix ssh.rootlogin</code></pre>
             </div>
-            <p>Applying always: <strong>1)</strong> shows the exact diff or command, <strong>2)</strong> backs up the original file to a checkpoint, <strong>3)</strong> applies the change, then <strong>4)</strong> re-runs that finding's own domain to see whether it is gone. You confirm at a <code>[y/N]</code> prompt unless you pass <code>--yes</code>.</p>
-            <p>That last step exists because <em>"Hostveil wrote the file"</em> and <em>"the finding is gone"</em> are different claims, and only the first used to be established. The result is reported, never guessed at:</p>
+            <p>Hostveil shows the diff or command and waits for you to confirm. It then saves the original file, applies the change and checks the domain again. With <code>--yes</code> it does not ask.</p>
+            <p>In the dashboard, a fix opens with its benefit, what it can break, whether it can be undone and when it takes effect. If a fix could lock you out or stop a service, there is a box to tick before you can apply it. The diff is under <em>Show the exact change</em>.</p>
+            <p>The second check has one of these results:</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Result</th><th>What it means</th></tr></thead>
                 <tbody>
-                  <tr><td><strong>Gone</strong> <code>gone</code></td><td>The domain was re-checked and no longer reports it.</td></tr>
-                  <tr><td><strong>Not in force yet</strong> <code>pending</code></td><td>The file is correct and the running host has not changed. A Compose file is what Docker was told when the container was created, so the container keeps its old configuration until <code>docker compose up -d</code> recreates it. The re-check reads the file, so all it can establish is that the file is right. The message names the command that puts the change into force.</td></tr>
-                  <tr><td><strong>Still reported</strong> <code>still-present</code></td><td>The change landed and the finding persists, usually because it is not yet in force. A Review sysctl drop-in (or an Auto one on a read-only <code>/proc/sys</code>) applies at <code>sysctl --system</code> or the next boot; sshd serves from the config it already loaded until it reloads or restarts. <strong>Not a failure</strong>, and the fix stays rollbackable.</td></tr>
-                  <tr><td><strong>Unconfirmed</strong> <code>unavailable</code></td><td>The re-check could not run or could not cover its ground, for example no Docker or no root. &ldquo;Couldn't look&rdquo; is not &ldquo;still broken&rdquo;, and it is not &ldquo;fixed&rdquo; either.</td></tr>
-                  <tr><td><strong>Not checked</strong> <code>not-run</code></td><td>No re-check was attempted. This is what <code>fix --all</code> reports, for the reason below.</td></tr>
+                  <tr><td>Gone</td><td>The finding is no longer reported.</td></tr>
+                  <tr><td>Not in force yet</td><td>The file is correct, but the running system still uses the old setting. A container, for example, keeps its configuration until <code>docker compose up -d</code> recreates it. The message names the command to run.</td></tr>
+                  <tr><td>Still reported</td><td>The change was made and the finding is still there, usually because a service has to restart. You can still roll it back.</td></tr>
+                  <tr><td>Unconfirmed</td><td>The check could not run, for example without root.</td></tr>
+                  <tr><td>Not checked</td><td>Batches skip the check after each fix. Scan again to see the result.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>The middle two rows are worth telling apart. <em>Still reported</em> means the checker can see the old state; <em>not in force yet</em> means it cannot, because the checker reads the file the fix just wrote. The second is the more dangerous one to get wrong, so Hostveil reports it separately and keeps the finding standing until the host has changed.</p>
-            <p>Verification does <em>not</em> change whether the finding is marked fixed. What it can change is the <strong>score</strong>: a fix that is not in force has changed nothing an attacker can see, so the finding stays charged until it is. That does not depend on the re-check. A fix that needs a restart declares so itself, which is how <code>fix --all</code> reaches the same answer without re-checking anything, and reports how many of the fixes it applied are still waiting.</p>
-            <p><code>fix --all</code> skips the per-fix re-check for a different reason: running a checker after each of twenty fixes would run it twenty times, and a batch ends with a rescan anyway.</p>
-            <p>The names in <code>--json</code> are the ones in the second column.</p>
+            <p>A fix that is not in force yet still <a href="scoring#limits">counts against the score</a>.</p>
 
-            <h3 id="alternatives">Choosing a Review alternative</h3>
-            <p>Review findings offer independent alternatives. Pass the 0-based index with <code>--action</code>:</p>
-            <div class="code-block"><pre><code>hostveil fix ssh.passwordauth --action 0</code></pre></div>
-            <p><strong>Index 0 is the recommendation.</strong> The alternatives are listed in recommended order in every interface, the TUI and the dashboard preselect the first, and <code>fix --all --review</code> applies it without asking for batch-eligible Review fixes (individual-only Review fixes are skipped by <code>fix --all --review</code>). So it is also what you get if you never read the list.</p>
-            <p>Recommended here means <em>recommended for applying unattended</em>, which is not always what a person would pick first. The Review kernel-hardening findings are the case: persisting the setting to a drop-in and applying it to the running kernel with <code>sysctl -w</code> are independent choices, and neither is better in general. For a batch there is no choice, because only the drop-in leaves a checkpoint and survives a reboot, so that is index 0 and the other sits behind it.</p>
-
-            <h3>Disambiguating by service</h3>
-            <p>When the same Compose rule fires for more than one service, narrow it with <code>--service</code>:</p>
+            <h3>Several services with the same finding</h3>
+            <p>Name the service with <code>--service</code>:</p>
             <div class="code-block"><pre><code>hostveil fix compose.ds018 --service db</code></pre></div>
 
-            <h3>Applying every safe fix</h3>
+            <h3>Every Auto fix at once</h3>
             <div class="code-block"><pre><code>hostveil fix --all</code></pre></div>
-            <p>Applies each Auto finding, each with its own checkpoint so any of them can be rolled back individually.</p>
+            <p>Each fix gets its own checkpoint, so you can roll back any one of them. If containers have to be recreated afterwards, Hostveil offers to do it. With <code>--yes</code> it prints the commands and leaves the containers running.</p>
 
-            <h2>History &amp; rollback</h2>
-            <p>Every applied fix is recorded as a checkpoint. List them newest-first:</p>
-            <div class="code-block"><pre><code>hostveil history</code></pre></div>
-            <p>Each entry shows a timestamp, the finding ID, a label, and the exact rollback command. Undo one by its checkpoint ID:</p>
-            <div class="code-block"><pre><code>hostveil rollback &lt;checkpoint-id&gt;</code></pre></div>
-            <div class="callout">
-              <span class="callout-label">Reversible everywhere</span>
-              <p>Rollback restores the backed-up file byte-for-byte. Because the TUI, web dashboard, and CLI all go through one shared engine, a fix applied in any of them is listed in <code>history</code> and reversible from any of them. (A few actions are inherently not reversible; <code>history</code> marks those <em>not reversible</em>.)</p>
+            <h3 id="alternatives">Choosing a Review alternative</h3>
+            <p>The preview numbers the alternatives from 0. Pass the one you want with <code>--action</code>:</p>
+            <div class="code-block"><pre><code>hostveil fix ssh.rootlogin --action 1</code></pre></div>
+            <p>Without <code>--action</code>, Hostveil asks. Alternative 0 is the recommended one. With <code>--yes</code> you have to pass <code>--action</code> if there is more than one.</p>
+            <div class="callout warn">
+              <span class="callout-label">Before you use --review</span>
+              <p><code>hostveil fix --all --review</code> applies Review fixes too, each through alternative 0. It skips only the individual-only ones. The batch can turn off SSH password login and turn on a firewall that blocks every port except SSH, so make sure your SSH key works and read the printed list before you confirm. Some of these fixes run commands and cannot be rolled back.</p>
             </div>
 
-            <h3 id="retention">How long a checkpoint is kept</h3>
-            <p>Hostveil keeps the most recent <strong>200</strong> checkpoints, and never discards one written in the last <strong>hour</strong> however many arrive at once.</p>
-            <p>The second rule is the one that matters. Pruning runs on every save, so a count cap on its own would let a single large <code>fix --all</code> delete its own earliest checkpoints: on a host with a hundred Compose services, the fixes applied first would stop being rollbackable the moment they were applied. The hour covers any one run plus the time it takes to notice the host misbehaving and reach for <code>rollback</code>.</p>
-            <p>Scan snapshots are pruned far more aggressively, because losing one loses a point on a trend line, and nothing that could be undone.</p>
+            <h2>History &amp; rollback</h2>
+            <p>List the applied fixes, then undo one by its checkpoint ID:</p>
+            <div class="code-block"><pre><code>hostveil history
+hostveil rollback &lt;checkpoint-id&gt;</code></pre></div>
+            <p>Rollback restores the file, or the owner and permissions, that the fix changed. If a service has already read the changed file, restart it after the rollback too.</p>
+
+            <h3>Fixes that cannot be rolled back</h3>
+            <p>A fix that runs a command, such as installing a package or pulling an image, has no file to restore. The preview says so before you apply it, and <code>history</code> marks it <em>not reversible</em>.</p>
+
+            <h3 id="retention">How long checkpoints are kept</h3>
+            <p>Hostveil keeps the latest 200 checkpoints. It never deletes one that is less than an hour old, so a large batch does not remove its own backups.</p>
 
             <h3 id="declined">When rollback declines</h3>
-            <p>A checkpoint records the checksum of what the fix wrote. If the file no longer matches it (because you edited it yourself afterwards) rollback stops without restoring anything:</p>
+            <p>If a file has changed since the fix, restoring the backup would discard the later edits. Rollback stops and changes nothing:</p>
             <div class="code-block"><pre><code>hostveil: /etc/ssh/sshd_config changed after the fix was applied
   Rolling back would overwrite it with the pre-fix backup and discard those edits.
   Rollback keeps no backup of its own, so this cannot be undone.
   Save a copy first, then: hostveil rollback cp-3f9a --force</code></pre></div>
-            <p>This is a refusal: nothing was touched. Rollback writes no checkpoint of its own, so restoring over an hour of your own edits would be unrecoverable, and that is the one outcome a recovery feature must never produce. Save a copy of the current file, then pass <code>--force</code> if you still want the backup back.</p>
-            <p>The dashboard asks the same question in a confirmation dialog. Fixing the same file twice is <em>not</em> treated as an external edit, so <code>fix --all</code> over one Compose file leaves every one of its checkpoints rollback-able.</p>
-
-            <h3>Fixes that leave nothing to restore</h3>
-            <p>A fix that runs a command (pulling a new image, restarting a service) has no file to back up, so it gets a history record but no restore point. Hostveil says so in the preview, before you apply it, and <code>history</code> marks the entry <em>not reversible</em>. Undoing one is a manual job.</p>
+            <p>Save a copy of the file before you use <code>--force</code>. The dashboard asks the same question in a dialog. Several Hostveil fixes to one file do not count as an outside edit.</p>
 
             <div class="docs-pager">
-              <a class="button secondary" href="measurements">← Measured results</a>
-              <a class="button primary" href="interfaces">Interfaces →</a>
+              <a class="button secondary" href="measurements">Previous: Measured results</a>
+              <a class="button primary" href="interfaces">Next: Interfaces</a>
             </div>
           </article>
         </main>

@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Contributing; Hostveil docs</title>
-    <meta name="description" content="Build Hostveil from source, run the checks CI runs, learn the repository layout and architecture rule, add a new check, and use the demo VM.">
+    <title>Contributing | Hostveil docs</title>
+    <meta name="description" content="Build Hostveil from source, run the tests, find your way around the repository and add a check.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-    <meta property="og:title" content="Contributing; Hostveil docs">
-    <meta property="og:description" content="Build from source, run the checks, the repo layout, adding a check, and the demo VM.">
+    <meta property="og:title" content="Contributing | Hostveil docs">
+    <meta property="og:description" content="Build Hostveil from source, run the tests, find your way around the repository and add a check.">
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://hostveil.seolcu.com/docs/contributing">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -29,17 +29,8 @@
     <script src="../docs.js" defer></script>
     <script src="../lang-suggest.js" defer></script>
     <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
+      // Send a reader whose browser prefers Korean to the Korean page, unless
+      // they have already chosen a language with the switcher.
       (function () {
         try {
           if (localStorage.getItem("hostveil.lang")) return;
@@ -50,9 +41,9 @@
               location.replace("/ko/docs/contributing" + location.search + location.hash);
               return;
             }
-            if (tag.indexOf("en") === 0) return; // English first: stay
+            if (tag.indexOf("en") === 0) return;
           }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
+        } catch (e) { /* no storage: stay on the English page */ }
       })();
     </script>
   </head>
@@ -127,53 +118,50 @@
           <article class="docs-prose">
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">Docs</a> / Contributing</p>
             <h1>Contributing</h1>
-            <p class="lead">Hostveil is Go, with a small dependency tree and a strict architecture. This page is a quick orientation. The canonical developer guide is <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>docs/DEVELOPMENT.md</code></a>, and the demo VM is documented in <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>.</p>
+            <p class="lead">Hostveil is written in Go. This page is an overview. The full guide is <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>docs/DEVELOPMENT.md</code></a>.</p>
 
-            <h2>Start here</h2>
+            <h2>Build and test</h2>
             <div class="code-block"><pre><code>git clone https://github.com/seolcu/hostveil.git
 cd hostveil
 go build ./cmd/hostveil     # produces ./hostveil
 go test ./...</code></pre></div>
-            <p>Before opening a PR, run <code>scripts/gate.sh</code> (the full CI gate, step by step: formatting, build, vet, lint, tidy, tests with <code>-race</code>, and cross-compile; pass <code>-fast</code> to skip race and cross-compile while iterating). The pinned Go version and developer setup are in <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>.</p>
-            <div class="callout">
-              <span class="callout-label">Linux tool, portable tests</span>
-              <p>Hostveil <strong>builds and its tests pass on any OS</strong>, but running the binary meaningfully needs Linux with the relevant tools present. Use the demo VM, and keep it off your own machine.</p>
+            <p>Before you open a pull request, run <code>scripts/gate.sh</code>, which runs the same checks as CI. While you are still working, <code>-fast</code> skips the race detector and cross-compiling.</p>
+            <div class="callout warn">
+              <span class="callout-label">Do not test on your own machine</span>
+              <p>Hostveil builds and its tests pass on any OS, but the binary changes system files. Run it in the demo VM.</p>
             </div>
 
-            <h2>How it's built</h2>
-            <p>The engine lives in <code>internal/core</code>; the CLI, TUI, and web UIs are thin layers over it. An import-lint <strong>test</strong> enforces that <code>ui/*</code> never imports <code>fix</code>, <code>history</code>, <code>check</code>, or <code>compose</code>. That is what keeps the three interfaces behaving identically. The full repository layout and architecture notes are in <a href="https://github.com/seolcu/hostveil/blob/main/docs/DEVELOPMENT.md"><code>DEVELOPMENT.md</code></a>.</p>
+            <h2>Demo VM</h2>
+            <p><code>demo/</code> builds an Ubuntu VM with weak settings for Hostveil to find. <code>./run.sh up</code> starts it with a binary built from your working tree, and <code>./run.sh scan</code> scans it. Setup and troubleshooting are in <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>.</p>
 
-            <h2 id="extending">Extending it</h2>
-            <p>There is no plugin system, no rule file and no config file, and that is deliberate. The axis weights have to sum to 100 for the score to mean anything; every finding has to carry a remediation someone argued about, and the register of findings left unfixed is <em>prose in a doc comment</em> that tests parse; and the distribution story is one signed static binary. A rule format would put all three behind an unsigned file.</p>
-            <p>So extending Hostveil means writing Go and rebuilding, and the three things you might want to add differ in size by an order of magnitude.</p>
+            <h2>Architecture</h2>
+            <p>The engine in <code>internal/core</code> does the scanning, scoring, fixing and rollback. The CLI, the TUI and the dashboard only display it. A test fails if a UI package imports <code>fix</code>, <code>history</code>, <code>check</code>, <code>compose</code> or <code>report</code>.</p>
+
+            <h2 id="extending">Adding a check</h2>
+            <p>There is no plugin system or rule file, so adding a check means writing Go and rebuilding.</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>What you are adding</th><th>What it takes</th></tr></thead>
                 <tbody>
-                  <tr><td><strong>A rule in an existing domain</strong></td><td>A function returning a finding, a row in its domain&rsquo;s rule table, a test built through <code>internal/check/checktest</code>, and a row in the checks table in <em>both</em> languages. Small.</td></tr>
-                  <tr><td><strong>A fix for an existing finding</strong></td><td>A builder, a registration, and a decision: if it is not registered it must be named in the register in <code>fix.Default()</code>&rsquo;s doc comment with the reason, and given a one-sentence decline reason a user will see. Tests hold all three together. Small.</td></tr>
-                  <tr><td><strong>A whole detection domain</strong></td><td>A real change. Below.</td></tr>
+                  <tr><td>A rule in an existing domain</td><td>A function that returns a finding, an entry in the domain's rule table, a test that uses <code>internal/check/checktest</code>, and a row in the checks table in both languages.</td></tr>
+                  <tr><td>A fix for an existing finding</td><td>A builder and a registration in <code>internal/fix</code>. A finding without a fix needs the reason in the doc comment on <code>fix.Default()</code> and one sentence for users in <code>decline.go</code>.</td></tr>
+                  <tr><td>A whole detection domain</td><td>The steps below.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>A new domain is one package implementing <code>Checker</code>, and then:</p>
+            <p>A new domain is a package that implements <code>Checker</code>, plus:</p>
             <ul>
-              <li>a row in <code>sourceDefs</code>, which carries the domain&rsquo;s name, label, axis and <strong>weight</strong>;</li>
-              <li>a <strong>rebalance</strong>: the weights sum to exactly 100 and a test enforces it, so a new domain is always funded by taking points from existing ones, and each transfer wants an argument;</li>
-              <li>registration in <code>cmd/hostveil/app.go</code>, in the order the domain table declares;</li>
-              <li>rows in the checks table in both languages, with a severity and a fix kind for every finding, plus the weight column;</li>
-              <li>the weight in the <a href="scoring">scoring page&rsquo;s</a> table, in both languages;</li>
-              <li>a decline reason for every finding you do not register a fix for;</li>
-              <li>and, if the domain would give a wrong answer on a non-Linux host where it should skip, an entry in the OS-gate list with the reason.</li>
+              <li>a row in <code>sourceDefs</code> with the domain's name, label and weight. The weights must sum to 100, so the points come from other domains;</li>
+              <li>a registration in <code>cmd/hostveil/app.go</code>, in the same order as the domain table;</li>
+              <li>rows in the checks and <a href="scoring">scoring</a> pages in both languages;</li>
+              <li>a reason for every finding that has no fix;</li>
+              <li>an entry in the OS gate list if the domain would give a wrong answer outside Linux.</li>
             </ul>
-            <p>Around eleven tests fail until each of those is done, most of them in the documentation guards. That is the intended experience: the tests are the checklist, and they are the reason the docs describe the tool that exists.</p>
-
-            <h2>Running it for real: the demo VM</h2>
-            <p><code>demo/</code> is a code-defined Ubuntu server, vulnerable by design; Hostveil is built from your working tree <em>inside</em> the VM, so it always reflects your current code. Bring it up with <code>./run.sh up</code> and scan with <code>./run.sh scan</code>. Per-platform provider setup, the 5-minute demo script, the reset workflow, and troubleshooting all live in <a href="https://github.com/seolcu/hostveil/blob/main/demo/README.md"><code>demo/README.md</code></a>.</p>
+            <p>Tests fail until each of these is done, and their messages say what is missing.</p>
 
             <div class="docs-pager">
-              <a class="button secondary" href="troubleshooting">← Troubleshooting</a>
-              <a class="button primary" href="changelog">Changelog →</a>
+              <a class="button secondary" href="troubleshooting">Previous: Troubleshooting</a>
+              <a class="button primary" href="changelog">Next: Changelog</a>
             </div>
           </article>
         </main>

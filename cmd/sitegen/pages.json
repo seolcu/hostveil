@@ -2,10 +2,10 @@
   "landing": {
     "ogType": "website",
     "en": {
-      "title": "Hostveil; guided security hardening for self-hosted Linux servers",
-      "description": "Hostveil scans your Linux home server for the security mistakes that get self-hosters hacked (Docker Compose, SSH, firewall, auto-updates), explains them in plain language, and fixes them with preview, backup, and one-command rollback.",
-      "ogTitle": "Hostveil; guided hardening for self-hosters",
-      "ogDescription": "One local binary that finds the security mistakes on your Linux home server, explains them in plain language, and fixes them safely with preview, backup, and rollback. Optional CVE scan and local AI."
+      "title": "Hostveil: security checks and fixes for self-hosted Linux servers",
+      "description": "Hostveil finds insecure settings on a Linux home server (Docker Compose, SSH, firewall, updates), explains them, and fixes them with a preview, a backup and rollback.",
+      "ogTitle": "Hostveil: security checks for self-hosted servers",
+      "ogDescription": "A local program that finds insecure settings on your Linux home server, explains them, and fixes them with a preview, a backup and rollback."
     },
     "ko": {
       "title": "Hostveil; 셀프호스팅 리눅스 서버를 위한 보안 강화",
@@ -20,10 +20,10 @@
       "group": "getting-started",
       "ogType": "website",
       "en": {
-        "title": "Hostveil docs; guided security hardening for self-hosted Linux",
-        "description": "Official documentation for Hostveil: install it, run a scan, understand the findings, and fix them safely with preview, backup, and one-command rollback.",
+        "title": "Hostveil docs",
+        "description": "How to install Hostveil, scan a Linux server, read the findings and fix them.",
         "ogTitle": "Hostveil documentation",
-        "ogDescription": "Install, scan, understand, and safely fix the security misconfigurations on your self-hosted Linux server.",
+        "ogDescription": "How to install Hostveil, scan a Linux server, read the findings and fix them.",
         "nav": "Introduction"
       },
       "ko": {
@@ -39,10 +39,10 @@
       "group": "getting-started",
       "ogType": "article",
       "en": {
-        "title": "Installation; Hostveil docs",
-        "description": "Install Hostveil with one command, a .deb or .rpm, or go install, and verify what you downloaded against the release's checksums and its signed build provenance.",
-        "ogTitle": "Installation; Hostveil docs",
-        "ogDescription": "Install Hostveil with one command, or build from source. Optional Docker, Trivy, and Ollama integrations.",
+        "title": "Installation | Hostveil docs",
+        "description": "Install Hostveil with one command, a .deb or .rpm package, or go install, and verify the download.",
+        "ogTitle": "Installation | Hostveil docs",
+        "ogDescription": "Install Hostveil with one command, a package or from source, and add Docker, Trivy or Ollama.",
         "nav": "Installation"
       },
       "ko": {
@@ -58,10 +58,10 @@
       "group": "getting-started",
       "ogType": "article",
       "en": {
-        "title": "Quick start; Hostveil docs",
-        "description": "Scan your server, understand a finding, apply a fix with preview and backup, then roll it back. The full Hostveil loop takes a few minutes.",
-        "ogTitle": "Quick start; Hostveil docs",
-        "ogDescription": "Scan, understand, apply, and roll back. The full Hostveil loop takes a few minutes.",
+        "title": "Quick start | Hostveil docs",
+        "description": "Scan a server, read a finding, apply a fix and roll it back.",
+        "ogTitle": "Quick start | Hostveil docs",
+        "ogDescription": "Scan a server, read a finding, apply a fix and roll it back.",
         "nav": "Quick start"
       },
       "ko": {
@@ -77,10 +77,10 @@
       "group": "guide",
       "ogType": "article",
       "en": {
-        "title": "What it checks; Hostveil docs",
-        "description": "All 16 domains Hostveil audits (Docker/Compose, SSH, firewall, auto-updates, ports, accounts, file permissions, AI agents, sysctl, Docker daemon, systemd, reverse proxy, Proxmox VE, Kubernetes, forensic readiness, and CVEs), with finding IDs, severities, and the 0–100 score.",
-        "ogTitle": "What it checks; Hostveil docs",
-        "ogDescription": "All 16 domains Hostveil audits, with every finding ID, severity, fix kind, and the 0–100 score model.",
+        "title": "What it checks | Hostveil docs",
+        "description": "Every finding Hostveil can report in its 17 domains, with IDs, severities and fix kinds.",
+        "ogTitle": "What it checks | Hostveil docs",
+        "ogDescription": "Every finding Hostveil can report in its 17 domains, with IDs, severities and fix kinds.",
         "nav": "What it checks"
       },
       "ko": {
@@ -96,10 +96,10 @@
       "group": "guide",
       "ogType": "article",
       "en": {
-        "title": "Scoring; Hostveil docs",
-        "description": "How Hostveil turns findings into one 0-100 score: each domain is an axis eroded multiplicatively by severity, the axis weights sum to 100, a domain that could not run is renormalized out instead of scored perfect, and a finding with no upstream fix still counts.",
-        "ogTitle": "Scoring; Hostveil docs",
-        "ogDescription": "The 0-100 score, exactly: multiplicative erosion per axis, what each domain is worth, renormalization when a domain does not run, and what the number cannot tell you.",
+        "title": "Scoring | Hostveil docs",
+        "description": "How Hostveil calculates the 0-100 score, how much each domain counts, and what the score does not tell you.",
+        "ogTitle": "Scoring | Hostveil docs",
+        "ogDescription": "How Hostveil calculates the 0-100 score, how much each domain counts, and what the score does not tell you.",
         "nav": "Scoring"
       },
       "ko": {
@@ -115,10 +115,10 @@
       "group": "guide",
       "ogType": "article",
       "en": {
-        "title": "Measured results; Hostveil docs",
-        "description": "The September 2026 rerun: Hostveil, Lynis, CIS Docker checks and a Docker-bridge TCP scan across fixes, restarts and rollback, plus a separate control experiment and its unresolved discrepancies.",
-        "ogTitle": "Measured results; Hostveil docs",
-        "ogDescription": "September 2026 measurements on freshly seeded VMs: Auto and Review fixes, independent hardening, rollback residue and measurement limits.",
+        "title": "Measured results | Hostveil docs",
+        "description": "Results of Hostveil's fixes and rollback on a test server, measured with Lynis, the CIS Docker benchmark and a port scan in September 2026.",
+        "ogTitle": "Measured results | Hostveil docs",
+        "ogDescription": "Results of Hostveil's fixes and rollback on a test server, measured with Lynis, the CIS Docker benchmark and a port scan in September 2026.",
         "nav": "Measured results"
       },
       "ko": {
@@ -134,10 +134,10 @@
       "group": "guide",
       "ogType": "article",
       "en": {
-        "title": "Fixing & rollback; Hostveil docs",
-        "description": "How Hostveil fixes findings: Auto, Review, and Manual classifications; preview-first, checkpoint backups, history, and one-command rollback.",
-        "ogTitle": "Fixing & rollback; Hostveil docs",
-        "ogDescription": "Auto, Review, and Manual fixes; preview, backup, history, and one-command rollback.",
+        "title": "Fixing & rollback | Hostveil docs",
+        "description": "Auto, Review and Manual fixes, how to preview and apply them, and how to roll them back.",
+        "ogTitle": "Fixing & rollback | Hostveil docs",
+        "ogDescription": "Auto, Review and Manual fixes, how to preview and apply them, and how to roll them back.",
         "nav": "Fixing & rollback"
       },
       "ko": {
@@ -153,10 +153,10 @@
       "group": "guide",
       "ogType": "article",
       "en": {
-        "title": "Interfaces; Hostveil docs",
-        "description": "Hostveil's three interfaces (the keyboard-driven TUI, the localhost web dashboard, and the scriptable CLI) all drive one shared fix-and-rollback engine.",
-        "ogTitle": "Interfaces; Hostveil docs",
-        "ogDescription": "The TUI, the localhost web dashboard, and the scriptable CLI, all on one shared engine.",
+        "title": "Interfaces | Hostveil docs",
+        "description": "How to use Hostveil in the terminal, in a browser and from scripts.",
+        "ogTitle": "Interfaces | Hostveil docs",
+        "ogDescription": "How to use Hostveil in the terminal, in a browser and from scripts.",
         "nav": "Interfaces"
       },
       "ko": {
@@ -172,10 +172,10 @@
       "group": "guide",
       "ogType": "article",
       "en": {
-        "title": "AI explanations; Hostveil docs",
-        "description": "Hostveil's optional, advisory-only AI: local Ollama by default, never applies changes, and sends only human-readable fields. Raw secrets and paths are never sent.",
-        "ogTitle": "AI explanations; Hostveil docs",
-        "ogDescription": "Optional, advisory-only, local-first AI second opinions with explain --ai.",
+        "title": "AI explanations | Hostveil docs",
+        "description": "How to get an optional AI explanation of a finding, which fields are sent, and how to use a local or external model.",
+        "ogTitle": "AI explanations | Hostveil docs",
+        "ogDescription": "How to get an optional AI explanation of a finding, which fields are sent, and how to use a local or external model.",
         "nav": "AI explanations"
       },
       "ko": {
@@ -191,10 +191,10 @@
       "group": "guide",
       "ogType": "article",
       "en": {
-        "title": "Roadmap; Hostveil docs",
-        "description": "Where Hostveil's detection coverage is headed, and what stays out of scope: no plugin system, no AI that applies fixes on its own, no hosted dashboard or account.",
-        "ogTitle": "Roadmap; Hostveil docs",
-        "ogDescription": "How detection coverage has grown so far, what's next, what's under exploration, and what's not planned.",
+        "title": "Roadmap | Hostveil docs",
+        "description": "Which checks Hostveil has added, what is planned, and what is out of scope.",
+        "ogTitle": "Roadmap | Hostveil docs",
+        "ogDescription": "Which checks Hostveil has added, what is planned, and what is out of scope.",
         "nav": "Roadmap"
       },
       "ko": {
@@ -210,10 +210,10 @@
       "group": "reference",
       "ogType": "article",
       "en": {
-        "title": "CLI reference; Hostveil docs",
-        "description": "Complete Hostveil command-line reference: scan, fix, rollback, history, addon, triage, diagnostics, explain, export, ai-context, serve, tui, update, and uninstall, with every flag, default, and exit code.",
-        "ogTitle": "CLI reference; Hostveil docs",
-        "ogDescription": "Every Hostveil subcommand, flag, default, and exit code: scan, fix, rollback, history, addon, triage, diagnostics, explain, export, serve, tui, update, uninstall.",
+        "title": "CLI reference | Hostveil docs",
+        "description": "Every Hostveil command, flag, default and exit code.",
+        "ogTitle": "CLI reference | Hostveil docs",
+        "ogDescription": "Every Hostveil command, flag, default and exit code.",
         "nav": "CLI reference"
       },
       "ko": {
@@ -229,10 +229,10 @@
       "group": "reference",
       "ogType": "article",
       "en": {
-        "title": "Environment variables; Hostveil docs",
-        "description": "Every environment variable Hostveil reads, honours from your shell, or sets for the commands it runs: its own settings, the sudo behaviour, colour and terminal detection, the LC_ALL pin, and the proxy variables for outbound update checks and AI requests.",
-        "ogTitle": "Environment variables; Hostveil docs",
-        "ogDescription": "One place for every variable: Hostveil's own settings, what it honours from your shell, what it sets for child commands, and what it reads from the tooling around it.",
+        "title": "Environment variables | Hostveil docs",
+        "description": "Every environment variable Hostveil reads or sets.",
+        "ogTitle": "Environment variables | Hostveil docs",
+        "ogDescription": "Every environment variable Hostveil reads or sets.",
         "nav": "Environment variables"
       },
       "ko": {
@@ -248,10 +248,10 @@
       "group": "reference",
       "ogType": "article",
       "en": {
-        "title": "FAQ; Hostveil docs",
-        "description": "Common questions about Hostveil: what it uploads, whether a fix can break a server, and how it differs from Lynis or a CIS benchmark.",
-        "ogTitle": "FAQ; Hostveil docs",
-        "ogDescription": "Common questions about Hostveil: privacy, safety, tradeoffs, sudo, and optional tooling.",
+        "title": "FAQ | Hostveil docs",
+        "description": "Common questions about privacy, broken services, sudo and how Hostveil differs from Lynis and CIS benchmarks.",
+        "ogTitle": "FAQ | Hostveil docs",
+        "ogDescription": "Common questions about privacy, broken services, sudo and how Hostveil differs from Lynis and CIS benchmarks.",
         "nav": "FAQ"
       },
       "ko": {
@@ -267,10 +267,10 @@
       "group": "reference",
       "ogType": "article",
       "en": {
-        "title": "Troubleshooting; Hostveil docs",
-        "description": "What Hostveil's less obvious messages mean and how to diagnose them: HOSTVEIL_DEBUG command tracing, Degraded domains, declined rollbacks, an empty history, exit code 3, and command timeouts.",
-        "ogTitle": "Troubleshooting; Hostveil docs",
-        "ogDescription": "Diagnose a Hostveil result: trace every command it runs, and read Degraded, declined rollback, empty history, and exit code 3.",
+        "title": "Troubleshooting | Hostveil docs",
+        "description": "What Hostveil's messages mean and what to do about them: partial domains, refused rollbacks, empty history and timeouts.",
+        "ogTitle": "Troubleshooting | Hostveil docs",
+        "ogDescription": "What Hostveil's messages mean and what to do about them: partial domains, refused rollbacks, empty history and timeouts.",
         "nav": "Troubleshooting"
       },
       "ko": {
@@ -286,10 +286,10 @@
       "group": "reference",
       "ogType": "article",
       "en": {
-        "title": "Contributing; Hostveil docs",
-        "description": "Build Hostveil from source, run the checks CI runs, learn the repository layout and architecture rule, add a new check, and use the demo VM.",
-        "ogTitle": "Contributing; Hostveil docs",
-        "ogDescription": "Build from source, run the checks, the repo layout, adding a check, and the demo VM.",
+        "title": "Contributing | Hostveil docs",
+        "description": "Build Hostveil from source, run the tests, find your way around the repository and add a check.",
+        "ogTitle": "Contributing | Hostveil docs",
+        "ogDescription": "Build Hostveil from source, run the tests, find your way around the repository and add a check.",
         "nav": "Contributing"
       },
       "ko": {
@@ -305,8 +305,8 @@
       "group": "reference",
       "ogType": "article",
       "en": {
-        "title": "Changelog; Hostveil docs",
-        "description": "Every Hostveil release and what changed in it, generated from the repository's own CHANGELOG so the page and the file cannot disagree.",
+        "title": "Changelog | Hostveil docs",
+        "description": "Every Hostveil release and what changed in it.",
         "ogTitle": "Hostveil changelog",
         "ogDescription": "Every Hostveil release and what changed in it.",
         "nav": "Changelog"

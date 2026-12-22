@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Hostveil docs; guided security hardening for self-hosted Linux</title>
-    <meta name="description" content="Official documentation for Hostveil: install it, run a scan, understand the findings, and fix them safely with preview, backup, and one-command rollback.">
+    <title>Hostveil docs</title>
+    <meta name="description" content="How to install Hostveil, scan a Linux server, read the findings and fix them.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
     <meta property="og:title" content="Hostveil documentation">
-    <meta property="og:description" content="Install, scan, understand, and safely fix the security misconfigurations on your self-hosted Linux server.">
+    <meta property="og:description" content="How to install Hostveil, scan a Linux server, read the findings and fix them.">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://hostveil.seolcu.com/docs/">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -29,17 +29,8 @@
     <script src="../docs.js" defer></script>
     <script src="../lang-suggest.js" defer></script>
     <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
+      // Send a reader whose browser prefers Korean to the Korean page, unless
+      // they have already chosen a language with the switcher.
       (function () {
         try {
           if (localStorage.getItem("hostveil.lang")) return;
@@ -50,9 +41,9 @@
               location.replace("/ko/docs/" + location.search + location.hash);
               return;
             }
-            if (tag.indexOf("en") === 0) return; // English first: stay
+            if (tag.indexOf("en") === 0) return;
           }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
+        } catch (e) { /* no storage: stay on the English page */ }
       })();
     </script>
   </head>
@@ -127,60 +118,59 @@
           <article class="docs-prose">
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / Docs</p>
             <h1>Hostveil documentation</h1>
-            <p class="lead">Hostveil finds the security mistakes on your self-hosted Linux server, explains them in plain language, and fixes them safely, with a preview, a backup, and one-command rollback. One binary, no config file, no cloud account.</p>
+            <p class="lead">Hostveil checks a self-hosted Linux server for security mistakes, explains each one in plain language and fixes the ones it can. It is one binary with no config file and no cloud account.</p>
 
-            <p>Self-hosting is booming, and a single misconfiguration on a home server (Jellyfin, Nextcloud, a game server, a self-hosted AI agent like OpenClaw or Hermes Agent) can turn into a serious breach. Hostveil is a <strong>guided hardening tool</strong> for exactly those hosts. Point it at a Linux server: it scans the highest-impact areas, merges everything into one 0–100 score, explains each finding without jargon, and walks you through fixing it: it shows the exact change, backs up the original first, and lets you undo any fix with one command.</p>
+            <p>A scan reads the server's configuration and gives it a score from 0 to 100. Each finding says what is wrong, who could use it and what to do about it. If Hostveil has a fix, you see the exact change before it runs.</p>
 
             <div class="callout">
-              <span class="callout-label">The safety model</span>
-              <p>Nothing is changed blindly. Every fix is <strong>previewed</strong> before it runs, the original file is <strong>backed up to a checkpoint</strong>, and <code>hostveil rollback</code> restores it byte-for-byte. Every interface drives the same engine, so a fix applied anywhere is reversible everywhere.</p>
+              <span class="callout-label">What a fix does to your server</span>
+              <p>Hostveil saves the original file in a checkpoint before it edits anything, and <code>hostveil rollback</code> restores it. Fixes that run a command, such as installing a package, have nothing to restore. They are marked <em>not reversible</em> before you apply them.</p>
             </div>
 
             <div class="callout">
-              <span class="callout-label">Where the criteria are</span>
-              <p>Every judgement Hostveil makes is written down somewhere you can check it.</p>
-              <p><a href="fixing#auto-standard">Auto, Review and Manual</a>: the three tests a fix has to pass, and the four steps that settle which kind you are shown.<br>
-              <a href="checks#severity">HIGH, MEDIUM and LOW</a>: the three definitions, and what each domain is worth.<br>
-              <a href="scoring">The score</a>: the arithmetic in full, a worked example from a real scan, and <a href="scoring#bands">what a given score is called</a>.<br>
-              <a href="cli#scan">The names in <code>--json</code> and SARIF</a>: every value a machine reads.</p>
+              <span class="callout-label">Definitions</span>
+              <p><a href="fixing#auto-standard">Auto, Review and Manual</a>: when Hostveil applies a fix by itself, when it asks you, and when it leaves the change to you.<br>
+              <a href="checks#severity">HIGH, MEDIUM and LOW</a>: what each severity means.<br>
+              <a href="scoring">The score</a>: how it is calculated, and <a href="scoring#bands">what a given score is called</a>.<br>
+              <a href="cli#scan">JSON and SARIF values</a>: the names used in machine-readable output.</p>
             </div>
 
             <h2>Getting started</h2>
             <ul class="docs-cards">
               <li>
                 <a href="installation">
-                  <strong>Installation →</strong>
-                  <span>One command to install, plus optional tools (Docker, Trivy, Ollama) and what each adds.</span>
+                  <strong>Installation</strong>
+                  <span>The install command, packages, optional tools, and how to verify a download.</span>
                 </a>
               </li>
               <li>
                 <a href="quickstart">
-                  <strong>Quick start →</strong>
-                  <span>Scan, understand a finding, apply a fix, and roll it back. The full loop takes a few minutes.</span>
+                  <strong>Quick start</strong>
+                  <span>Scan, read a finding, apply a fix and roll it back.</span>
                 </a>
               </li>
               <li>
                 <a href="checks">
-                  <strong>What it checks →</strong>
-                  <span>What each domain looks at: Docker/Compose, SSH, firewall, auto-updates, and optional image CVEs.</span>
+                  <strong>What it checks</strong>
+                  <span>Every domain and finding ID, with its severity and fix kind.</span>
                 </a>
               </li>
               <li>
                 <a href="scoring">
-                  <strong>Scoring →</strong>
-                  <span>How findings become one 0&ndash;100 number, what each domain is worth, and what the score cannot tell you.</span>
+                  <strong>Scoring</strong>
+                  <span>How findings become a number from 0 to 100, and what each domain is worth.</span>
                 </a>
               </li>
               <li>
                 <a href="measurements">
-                  <strong>Measured results →</strong>
-                  <span>What Lynis, Docker’s CIS benchmark and an off-host TCP scan saw before and after Hostveil’s fixes.</span>
+                  <strong>Measured results</strong>
+                  <span>What Lynis, Docker's CIS benchmark and a TCP scan reported before and after the fixes.</span>
                 </a>
               </li>
               <li>
                 <a href="fixing">
-                  <strong>Fixing &amp; rollback →</strong>
-                  <span>Auto, Review, and Manual fixes; how preview, backup, history, and rollback work.</span>
+                  <strong>Fixing &amp; rollback</strong>
+                  <span>Fix kinds, previews, checkpoints and rollback.</span>
                 </a>
               </li>
             </ul>
@@ -189,56 +179,56 @@
             <ul class="docs-cards">
               <li>
                 <a href="interfaces">
-                  <strong>Interfaces →</strong>
-                  <span>The TUI, the localhost web dashboard, and the scriptable CLI, all on one shared engine.</span>
+                  <strong>Interfaces</strong>
+                  <span>The terminal UI, the web dashboard and the command line.</span>
                 </a>
               </li>
               <li>
                 <a href="environment">
-                  <strong>Environment variables →</strong>
-                  <span>Every variable Hostveil reads, honours from your shell, or sets for the commands it runs.</span>
+                  <strong>Environment variables</strong>
+                  <span>Settings, and the variables that change what Hostveil can see.</span>
                 </a>
               </li>
               <li>
                 <a href="cli">
-                  <strong>CLI reference →</strong>
-                  <span>Every subcommand and flag: scan, fix, rollback, history, addon, triage, diagnostics, explain, export, serve, tui, update, and uninstall.</span>
+                  <strong>CLI reference</strong>
+                  <span>Every command, flag, default and exit code.</span>
                 </a>
               </li>
               <li>
                 <a href="ai">
-                  <strong>AI explanations →</strong>
-                  <span>Optional, advisory-only, local-first second opinions with <code>explain --ai</code>.</span>
+                  <strong>AI explanations</strong>
+                  <span>Optional explanations from a local model or an external API.</span>
                 </a>
               </li>
               <li>
                 <a href="roadmap">
-                  <strong>Roadmap →</strong>
-                  <span>How detection coverage has grown, what's next, what's under exploration, and what's not planned.</span>
+                  <strong>Roadmap</strong>
+                  <span>Which domains have shipped, what is planned and what is not.</span>
                 </a>
               </li>
               <li>
                 <a href="faq">
-                  <strong>FAQ →</strong>
-                  <span>Privacy, safety, tradeoffs, sudo, optional tooling, and how Hostveil compares to Lynis and CIS.</span>
+                  <strong>FAQ</strong>
+                  <span>Privacy, safety, sudo, and how Hostveil compares to Lynis.</span>
                 </a>
               </li>
               <li>
                 <a href="troubleshooting">
-                  <strong>Troubleshooting →</strong>
-                  <span>Command tracing with <code>HOSTVEIL_DEBUG</code>, Degraded domains, pending fixes, declined rollbacks, and exit code 3.</span>
+                  <strong>Troubleshooting</strong>
+                  <span>Degraded domains, a score that did not move, declined rollbacks and exit code 3.</span>
                 </a>
               </li>
               <li>
                 <a href="contributing">
-                  <strong>Contributing →</strong>
-                  <span>Build from source, run <code>scripts/gate.sh</code>, the repo layout, and how to add a new check.</span>
+                  <strong>Contributing</strong>
+                  <span>Building from source, running the checks and adding a rule.</span>
                 </a>
               </li>
               <li>
                 <a href="changelog">
-                  <strong>Changelog →</strong>
-                  <span>Every Hostveil release and what changed in it, generated directly from the repository changelog.</span>
+                  <strong>Changelog</strong>
+                  <span>Every release and what changed in it.</span>
                 </a>
               </li>
             </ul>

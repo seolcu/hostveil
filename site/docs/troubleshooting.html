@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Troubleshooting; Hostveil docs</title>
-    <meta name="description" content="What Hostveil's less obvious messages mean and how to diagnose them: HOSTVEIL_DEBUG command tracing, Degraded domains, declined rollbacks, an empty history, exit code 3, and command timeouts.">
+    <title>Troubleshooting | Hostveil docs</title>
+    <meta name="description" content="What Hostveil's messages mean and what to do about them: partial domains, refused rollbacks, empty history and timeouts.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-    <meta property="og:title" content="Troubleshooting; Hostveil docs">
-    <meta property="og:description" content="Diagnose a Hostveil result: trace every command it runs, and read Degraded, declined rollback, empty history, and exit code 3.">
+    <meta property="og:title" content="Troubleshooting | Hostveil docs">
+    <meta property="og:description" content="What Hostveil's messages mean and what to do about them: partial domains, refused rollbacks, empty history and timeouts.">
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://hostveil.seolcu.com/docs/troubleshooting">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -29,17 +29,8 @@
     <script src="../docs.js" defer></script>
     <script src="../lang-suggest.js" defer></script>
     <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
+      // Send a reader whose browser prefers Korean to the Korean page, unless
+      // they have already chosen a language with the switcher.
       (function () {
         try {
           if (localStorage.getItem("hostveil.lang")) return;
@@ -50,9 +41,9 @@
               location.replace("/ko/docs/troubleshooting" + location.search + location.hash);
               return;
             }
-            if (tag.indexOf("en") === 0) return; // English first: stay
+            if (tag.indexOf("en") === 0) return;
           }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
+        } catch (e) { /* no storage: stay on the English page */ }
       })();
     </script>
   </head>
@@ -127,47 +118,44 @@
           <article class="docs-prose">
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">Docs</a> / Troubleshooting</p>
             <h1>Troubleshooting</h1>
-            <p class="lead">What the less obvious messages mean, and how to find out what Hostveil did.</p>
+            <p class="lead">What Hostveil's less obvious messages mean and what to do about them.</p>
 
-            <h2 id="debug">See every command Hostveil runs</h2>
-            <p>Most questions about a wrong-looking result come down to one command answering differently than expected. Set <code>HOSTVEIL_DEBUG=1</code> to trace them:</p>
+            <h2 id="debug">Tracing the commands Hostveil runs</h2>
+            <p>If a result looks wrong, start with a trace:</p>
             <div class="code-block"><pre><code>HOSTVEIL_DEBUG=1 hostveil scan</code></pre></div>
-            <p>Each line names the command, how long it took, and whether it failed, including the binary lookups that decide whether a domain runs at all. The trace goes to <strong>stderr</strong>, so <code>--json</code> and redirects are unaffected, and it is the right thing to attach to a bug report.</p>
-            <p>Command <em>output</em> is never logged. <code>docker inspect</code> reports the resolved environment of every container, so a trace that included it would routinely be a credential leak.</p>
+            <p>Each line names a command, how long it took and whether it failed. The trace goes to stderr, so it does not mix with <code>--json</code> output. Command output is left out because it can contain passwords from container environments, so you can attach the trace to a bug report.</p>
 
-            <h2 id="degraded">A domain says “Degraded”</h2>
-            <p>The checker ran and covered <em>part</em> of its ground. The findings it reported are real and are scored; what it could not examine is named in the reason. Common causes: a <code>Match</code> block in <code>sshd_config</code>, an <code>Include</code>d sshd config it cannot read, a compose file it cannot parse, images Trivy could not pull, or containers it could not enumerate.</p>
-            <p><strong>A <code>Match</code> block is the newest of those and the one most hosts hit.</strong> Hostveil stops reading <code>sshd_config</code> at the first <code>Match</code>, because sshd applies what follows only to connections that match. A directive there does not describe the host the way a global one does. So <code>Match User git</code> or <code>Match Address</code> sends the SSH domain to Degraded, and the reason names the file. The findings above the block are real and are scored; what is inside it was not read. This is deliberate: <code>Match Address 0.0.0.0/0</code> followed by <code>PasswordAuthentication yes</code> re-enables passwords for every connection there is, and a scan that reported that host as fully audited would be saying something it had not checked.</p>
-            <p>Degraded is kept apart from <strong>Skipped</strong> (a dependency is absent, and the domain is excluded from scoring entirely) and from <strong>Error</strong> (the checker failed completely).</p>
+            <h2 id="degraded">A domain is partial or "degraded"</h2>
+            <p>The report calls a domain partial, and JSON calls it <code>degraded</code>, when Hostveil could check only some of it. The findings it shows are real and count toward the score, and the reason names what it could not read. Common causes are an unreadable config file, a Compose file that does not parse and an image Trivy could not pull.</p>
+            <p>For SSH, the usual cause is a <code>Match</code> block in <code>sshd_config</code>. Settings after <code>Match</code> apply only to some connections, so Hostveil stops reading there. Check the block yourself: <code>Match Address 0.0.0.0/0</code> followed by <code>PasswordAuthentication yes</code>, for example, turns password login back on for everyone.</p>
+            <p>A <strong>Skipped</strong> domain did not run because something it needs is missing. A domain with an <strong>Error</strong> failed completely. Neither counts toward the score.</p>
 
-            <h2 id="score-did-not-move">I applied fixes and the score did not move</h2>
-            <p>On a host with containers this is the expected outcome of <code>fix --all</code>.</p>
-            <p>A fix Hostveil applies is not always a change the host has seen. A Compose file is read when the container is recreated; a systemd drop-in when the unit is reloaded; a Review sysctl drop-in (or an Auto sysctl drop-in on a read-only <code>/proc/sys</code>, where live <code>sysctl -p</code> cannot apply) at the next boot or at <code>sysctl --system</code>. Until then the file on disk is correct and the running system is exactly as it was, so the finding stays charged in the score, and the row stays on the list marked <code>PEND</code> in the terminal and <em>Applied, waiting to take effect</em> on the dashboard.</p>
-            <p><code>fix --all</code> says how many are waiting, and each fix names the command that puts it in force. Run it, scan again, and the number moves. The score describes the host, and the host had not changed yet.</p>
-            <p>See <a href="scoring#limits">Scoring</a> for the rule, and <a href="fixing#verify">Fixing</a> for what the re-check after a fix can and cannot establish.</p>
+            <h2 id="score-did-not-move">The score did not move after a fix</h2>
+            <p>Some fixes change a file that the running system has not read again yet. A container has to be recreated, a systemd service restarted, and some kernel settings wait for <code>sysctl --system</code> or a reboot. Until then the finding still counts, and it is marked <code>PEND</code> in the terminal or <em>Applied, waiting to take effect</em> in the dashboard.</p>
+            <p>Each fix names the command that puts it into effect. Run it and scan again.</p>
 
             <h2 id="declined">Rollback says the file was edited externally</h2>
-            <p>The file no longer matches anything Hostveil recorded writing, so someone changed it after the fix ran. Rollback keeps no backup of its own, so restoring would discard those edits irreversibly, so it declines.</p>
-            <p>If you are sure you want the backup back, <code>hostveil rollback &lt;id&gt; --force</code> overwrites. Note that <code>--force</code> will <em>not</em> push through a backup whose checksum does not match what was stored: there is nothing correct on the other side of a damaged backup.</p>
+            <p>The file has changed since the fix, so restoring the backup would discard those edits. Save a copy of the file, then run <code>hostveil rollback &lt;id&gt; --force</code> if you still want the backup.</p>
+            <p><code>--force</code> does not restore a backup that fails its own checksum, because that backup is damaged.</p>
 
-            <h2 id="empty-history">“No fixes have been applied yet” after applying fixes</h2>
-            <p>Almost always the state directory. Hostveil stores checkpoints in <code>/var/lib/hostveil</code> when running as root and <code>~/.local/share/hostveil</code> otherwise, so a fix applied under <code>sudo</code> is invisible to an unprivileged <code>hostveil history</code>. Re-run with <code>sudo</code>. This most often bites when <code>HOSTVEIL_NO_SUDO=1</code> is set, or on a host with no <code>sudo</code> installed.</p>
+            <h2 id="empty-history">"No fixes have been applied yet" after applying fixes</h2>
+            <p>Hostveil keeps its history in <code>/var/lib/hostveil</code> when it runs as root and in <code>~/.local/share/hostveil</code> otherwise. If you applied the fixes as root, run <code>sudo hostveil history</code>. This usually happens when <code>HOSTVEIL_NO_SUDO=1</code> is set or <code>sudo</code> is not installed.</p>
 
             <h2 id="exit-codes">A scheduled scan exits 3</h2>
-            <p>A detection domain failed completely, so the scan covered less of the host than it should have. The result may look clean, and it cannot be trusted. An unreachable Docker socket is the usual cause. A domain merely <em>skipped</em> for a missing dependency, or <em>degraded</em> to partial coverage, does not produce this. See <a href="cli#exit-codes">exit codes</a>.</p>
+            <p>A domain failed completely, so the scan missed part of the host even if the result looks clean. The usual cause is a Docker socket that Hostveil cannot reach. A skipped or degraded domain does not cause exit code 3. See <a href="cli#exit-codes">exit codes</a>.</p>
 
-            <h2 id="timeouts">A check reports that a command “did not respond”</h2>
-            <p>Hostveil bounds every command it runs, so a daemon that accepts a connection and never answers (a wedged Docker is the everyday case) fails that check and the scan moves on. The affected domain is reported as unchecked. Check the daemon named in the message; <code>HOSTVEIL_DEBUG=1</code> shows exactly which call stalled.</p>
+            <h2 id="timeouts">A check reports that a command "did not respond"</h2>
+            <p>Every command has a time limit, so one that hangs fails its check and the scan continues. Look at the service named in the message, which is often Docker. <code>HOSTVEIL_DEBUG=1</code> shows which command timed out.</p>
 
             <h2 id="ssh-fix">An SSH fix refuses to apply</h2>
-            <p>Before writing, Hostveil runs the config it would produce through <code>sshd -t</code>. If sshd rejects it, the fix is abandoned and your file is left untouched. Nothing was written, so there is nothing to roll back. This exists because sshd keeps serving from the config it already loaded: a broken file would look like nothing at all until the next restart, when sshd refuses to start and repairing it needs the SSH access it just removed.</p>
+            <p>Hostveil tests the new configuration with <code>sshd -t</code> before writing it. If sshd rejects it, the fix stops and your file is unchanged. A broken file would otherwise go unnoticed until the next restart, when sshd would fail to start and lock you out.</p>
 
-            <h2 id="interrupt">Ctrl-C does not seem to stop it</h2>
-            <p>The first interrupt cancels the work in progress and lets it wind down cleanly: it stops the commands a scan has running and drains the dashboard's in-flight requests. Press it a second time to exit immediately. A batch fix stops between two fixes, and tells you how many were never attempted; whatever did apply is in <code>hostveil history</code>.</p>
+            <h2 id="interrupt">Ctrl-C does not stop it</h2>
+            <p>The first Ctrl-C finishes the current step and then stops. Press it again to exit immediately. If you interrupt <code>fix --all</code>, it tells you how many fixes it did not attempt, and the ones it applied are in <code>hostveil history</code>.</p>
 
             <div class="docs-pager">
-              <a class="button secondary" href="faq">← FAQ</a>
-              <a class="button primary" href="contributing">Contributing →</a>
+              <a class="button secondary" href="faq">Previous: FAQ</a>
+              <a class="button primary" href="contributing">Next: Contributing</a>
             </div>
           </article>
         </main>

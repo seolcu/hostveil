@@ -1,37 +1,36 @@
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">Docs</a> / CLI reference</p>
             <h1>CLI reference</h1>
-            <p class="lead">Every subcommand, flag, and default. Commands that read root-owned files (SSH, firewall) or write to protected paths need root, so <code>hostveil</code> re-runs itself under <code>sudo</code> automatically (except <code>version</code>/<code>help</code>); set <code>HOSTVEIL_NO_SUDO=1</code> to opt out.</p>
+            <p class="lead">Every command, flag, default and exit code. Commands that need root re-run themselves under <code>sudo</code>. Set <code>HOSTVEIL_NO_SUDO=1</code> to prevent that.</p>
 
             <h2>Synopsis</h2>
             <div class="code-block"><pre><code>hostveil &lt;command&gt; [flags]</code></pre></div>
-            <p>With no command on an interactive terminal, Hostveil opens the <a href="interfaces">TUI</a>; when stdin/stdout are not a terminal, it runs <code>scan</code> instead. <code>hostveil version</code> (or <code>--version</code>) prints the version; <code>hostveil help</code> (or <code>--help</code>) prints usage.</p>
+            <p>Without a command, Hostveil opens the <a href="interfaces">TUI</a> in a terminal and runs <code>scan</code> otherwise. <code>hostveil version</code> prints the version and <code>hostveil help</code> prints the built-in help.</p>
 
             <h2 id="scan">scan</h2>
-            <p>Scan the host and report security findings.</p>
+            <p>Scan the host and report findings.</p>
             <div class="code-block"><pre><code>hostveil scan [flags]</code></pre></div>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--json</code></td><td><code>false</code></td><td>Output the report as JSON.</td></tr>
-                  <tr><td><code>--sarif</code></td><td><code>false</code></td><td>Output the report as SARIF 2.1.0, the format CI systems and GitHub code scanning ingest. Mutually exclusive with <code>--json</code>. Per-domain coverage rides in the run's properties, so a degraded scan is visible in the export too.</td></tr>
-                  <tr><td><code>--output FILE</code></td><td>—</td><td>Write the report to a file (default: stdout), in whichever format was chosen. The exit status is unchanged, so a CI gate keeps working.</td></tr>
-                  <tr><td><code>--only LIST</code></td><td>—</td><td>Scan only these domains, comma-separated (e.g. <code>--only ssh,firewall</code>). Domains not scanned show as N/A and are left out of the score. A partial scan is not saved as the last-scan baseline and reports no delta. Otherwise the next full scan would announce every finding from the skipped domains as new.</td></tr>
-                  <tr><td><code>--skip LIST</code></td><td>—</td><td>Scan every domain except these, comma-separated. Mutually exclusive with <code>--only</code>; the same partial-scan rules apply.</td></tr>
-                  <tr><td><code>--ssh TARGET</code></td><td>—</td><td>Run <code>hostveil scan --json</code> on a remote host over SSH (e.g. <code>user@host</code>) and render the report locally.</td></tr>
-                  <tr><td><code>--notify URL</code></td><td>—</td><td>Send a webhook alert (Discord, Slack, Gotify, ntfy, or generic JSON) when <code>--notify-on</code> matches.</td></tr>
-                  <tr><td><code>--notify-on MODE</code></td><td><code>drift</code></td><td>Controls when <code>--notify</code> fires: <code>drift</code> (new or changed findings), <code>high</code> (any active HIGH finding), or <code>always</code>.</td></tr>
-                  <tr><td><code>--with LIST</code></td><td>&mdash;</td><td>Also run these opt-in domains, comma-separated. The only one today is <code>forensic</code>.</td></tr>
-                  <tr><td><code>--glyphs NAME</code></td><td><code>plain</code></td><td>Symbol set for status markers: <code>plain</code> or <code>nerd</code>. <code>nerd</code> draws them from a patched Nerd Font: install one and set <code>HOSTVEIL_GLYPHS=nerd</code> once. A terminal cannot be asked what font it has, so this is opt-in and the default changes nothing.</td></tr>
+                  <tr><td><code>--json</code></td><td><code>false</code></td><td>Print the report as JSON.</td></tr>
+                  <tr><td><code>--sarif</code></td><td><code>false</code></td><td>Print the report as SARIF 2.1.0, for GitHub code scanning and other CI systems. Cannot be combined with <code>--json</code>.</td></tr>
+                  <tr><td><code>--output FILE</code></td><td>—</td><td>Write the report to a file. The exit code stays the same.</td></tr>
+                  <tr><td><code>--only LIST</code></td><td>—</td><td>Scan only these domains, for example <code>--only ssh,firewall</code>. The others show as N/A and are left out of the score. The scan is not saved and not compared with the last one.</td></tr>
+                  <tr><td><code>--skip LIST</code></td><td>—</td><td>Scan every domain except these. Cannot be combined with <code>--only</code> and is not saved either.</td></tr>
+                  <tr><td><code>--ssh TARGET</code></td><td>—</td><td>Scan a remote host, for example <code>user@host</code>, and show the report here. The host needs Hostveil installed and must accept your SSH key.</td></tr>
+                  <tr><td><code>--notify URL</code></td><td>—</td><td>Send a summary to a webhook (Discord, Slack, Gotify, ntfy or plain JSON) when <code>--notify-on</code> matches.</td></tr>
+                  <tr><td><code>--notify-on MODE</code></td><td><code>drift</code></td><td><code>drift</code> for new or changed findings, <code>high</code> for any active HIGH finding, or <code>always</code>. With <code>--ssh</code>, use <code>high</code> or <code>always</code>, because <code>drift</code> has no earlier scan to compare with and sends nothing.</td></tr>
+                  <tr><td><code>--with LIST</code></td><td>—</td><td>Include opt-in domains. The only one is <code>forensic</code>.</td></tr>
+                  <tr><td><code>--glyphs NAME</code></td><td><code>plain</code></td><td>Status symbols: <code>plain</code> or <code>nerd</code>, which needs a <a href="interfaces#symbols">Nerd Font</a>.</td></tr>
                   <tr><td><code>--verbose</code>, <code>-v</code></td><td><code>false</code></td><td>Show descriptions and fix guidance.</td></tr>
-                  <tr><td><code>--no-color</code></td><td><code>false</code></td><td>Disable colored output.</td></tr>
+                  <tr><td><code>--no-color</code></td><td><code>false</code></td><td>Turn off color. Color is also off when the output is not a terminal or <code>NO_COLOR</code> is set.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Exit code: <code>1</code> if any unfixed finding is HIGH, <code>3</code> if a detection domain failed completely, otherwise <code>0</code>. See <a href="#exit-codes">exit codes</a>. Color is emitted only to a terminal and is suppressed when <code>NO_COLOR</code> is set.</p>
+            <p>The <a href="#exit-codes">exit code</a> is <code>1</code> if there is an unfixed HIGH finding, <code>3</code> if a domain failed completely and <code>0</code> otherwise.</p>
 
-            <h3 id="json-shape">What <code>--json</code> looks like</h3>
-            <p>Every enumerated field is a lowercase name:</p>
+            <h3 id="json-shape">JSON output</h3>
             <div class="code-block"><pre><code>{
   "findings": [
     {
@@ -47,15 +46,21 @@
     {"source": "cve", "state": "skipped", "reason": "trivy is not installed"}
   ]
 }</code></pre></div>
-            <p><code>severity</code> is one of <code>high</code>, <code>medium</code>, <code>low</code>. <code>remediation</code> is one of <code>auto</code>, <code>review</code>, <code>manual</code>, <code>unavailable</code>. <code>source</code> is the domain name, which is also the finding ID's prefix. <code>state</code> is one of <code>done</code>, <code>degraded</code>, <code>skipped</code>, <code>error</code>. A domain that is not <code>done</code> is the difference between "nothing there" and "could not look", so read it before treating an empty result as a clean host.</p>
-            <p>A finding also carries <code>fixed</code> and, once something has been applied in the same run, <code>pending</code>. <code>fixed</code> means Hostveil applied a fix for it; <code>pending</code> means the host has not read that fix yet, so the finding is still charged in the score and still counts toward the exit status. A consumer deciding whether a risk is standing should read <code>fixed &amp;&amp; !pending</code>. <code>fixed</code> alone is also true while the change waits to take effect. Both are omitted when false, and neither survives a fresh scan, because a scan re-derives everything from the checkers.</p>
-            <div class="callout">
-              <span class="callout-label">Changed in 3.11</span>
-              <p>These fields used to be integers, so every consumer had to keep its own copy of the ordering. Hostveil still <em>reads</em> the integer form, so a scan snapshot written by an older version still loads; new output writes only names.</p>
+            <div class="docs-table-wrap">
+              <table>
+                <thead><tr><th>Field</th><th>Values</th></tr></thead>
+                <tbody>
+                  <tr><td><code>severity</code></td><td><code>high</code>, <code>medium</code>, <code>low</code></td></tr>
+                  <tr><td><code>remediation</code></td><td><code>auto</code>, <code>review</code>, <code>manual</code>, <code>unavailable</code></td></tr>
+                  <tr><td><code>source</code></td><td>The domain name, which is also the prefix of the finding ID</td></tr>
+                  <tr><td><code>state</code></td><td><code>done</code>, <code>degraded</code>, <code>skipped</code>, <code>error</code></td></tr>
+                </tbody>
+              </table>
             </div>
+            <p>Check <code>state</code> before you treat an empty list as a clean host. Only <code>done</code> means that the whole domain was checked.</p>
+            <p>A finding can also have <code>fixed</code> and <code>pending</code>. <code>pending</code> means that a fix was applied but is not in effect yet, so the finding still counts. The risk is gone only when <code>fixed</code> is true and <code>pending</code> is not. Both are left out when false.</p>
 
-            <h3 id="sarif-levels">What SARIF export does with severity</h3>
-            <p>SARIF has three levels where Hostveil has three, so the mapping is one to one:</p>
+            <h3 id="sarif-levels">SARIF severity</h3>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Hostveil</th><th>SARIF <code>level</code></th><th>GitHub <code>security-severity</code></th></tr></thead>
@@ -66,57 +71,55 @@
                 </tbody>
               </table>
             </div>
-            <p>The second number is the 0 to 10 scale GitHub code scanning sorts and filters by. Its buckets start at 9.0 for critical, 7.0 for high and 4.0 for medium, so <strong>a Hostveil HIGH appears in GitHub's <em>critical</em> band.</strong></p>
-            <p>The mismatched words are deliberate. Hostveil's top level means the problem is reachable right now, from off the host, by someone holding nothing, and the band that means act today in code scanning is critical. Mapping the word to the word would have put those findings in a band people triage next sprint.</p>
+            <p>GitHub labels anything from 9.0 up as critical, so a Hostveil HIGH appears there as critical.</p>
 
             <h2 id="fix">fix</h2>
-            <p>Preview and apply the fix for a finding.</p>
+            <p>Preview and apply a fix. Hostveil shows the diff or command, saves the original file and then applies the change.</p>
             <div class="code-block"><pre><code>hostveil fix &lt;finding-id&gt; [flags]
 hostveil fix --all [flags]</code></pre></div>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--all</code></td><td><code>false</code></td><td>Apply every safe (Auto) finding at once.</td></tr>
-                  <tr><td><code>--review</code></td><td><code>false</code></td><td>With <code>--all</code>, apply batch-eligible Review fixes too, each through its first alternative. Individual-only Review fixes (which can disconnect tools or stop services) are skipped and must be applied by naming the finding ID directly.</td></tr>
-                  <tr><td><code>--action N</code></td><td><code>-1</code></td><td>For a Review fix, the 0-based alternative to apply.</td></tr>
-                  <tr><td><code>--service NAME</code></td><td><code>""</code></td><td>Disambiguate a finding by service name.</td></tr>
-                  <tr><td><code>--yes</code></td><td><code>false</code></td><td>Apply without the interactive confirmation.</td></tr>
-                  <tr><td><code>--with LIST</code></td><td>&mdash;</td><td>Also run these opt-in domains, comma-separated. The only one today is <code>forensic</code>.</td></tr>
+                  <tr><td><code>--all</code></td><td><code>false</code></td><td>Apply every Auto fix.</td></tr>
+                  <tr><td><code>--review</code></td><td><code>false</code></td><td>With <code>--all</code>, also apply Review fixes, each through its first alternative. This can turn off SSH password login and close ports, so read <a href="fixing#alternatives">what it applies</a> first.</td></tr>
+                  <tr><td><code>--action N</code></td><td><code>-1</code></td><td>The alternative of a Review fix to apply, counted from 0.</td></tr>
+                  <tr><td><code>--service NAME</code></td><td><code>""</code></td><td>The service to fix, when several have the same finding.</td></tr>
+                  <tr><td><code>--yes</code></td><td><code>false</code></td><td>Apply without asking.</td></tr>
+                  <tr><td><code>--with LIST</code></td><td>—</td><td>Include opt-in domains. The only one is <code>forensic</code>.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Applying always shows the diff/command, backs up the original to a checkpoint, then applies. See <a href="fixing">Fixing &amp; rollback</a>.</p>
+            <p>See <a href="fixing">Fixing &amp; rollback</a>.</p>
 
             <h2 id="rollback">rollback</h2>
-            <p>Undo a previously applied fix.</p>
+            <p>Restore the file a fix changed. The checkpoint ID comes from <code>hostveil history</code>.</p>
             <div class="code-block"><pre><code>hostveil rollback &lt;checkpoint-id&gt; [--force]</code></pre></div>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--force</code></td><td><code>false</code></td><td>Restore even if the file changed after the fix was applied.</td></tr>
+                  <tr><td><code>--force</code></td><td><code>false</code></td><td>Restore even if the file has changed since the fix. This discards the later edits.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Takes one checkpoint ID (from <code>hostveil history</code>) and restores the backed-up file byte-for-byte. If the file no longer matches what the fix wrote, rollback <strong>declines</strong> and exits <code>1</code>, leaving your later edits in place. See <a href="fixing#declined">when rollback declines</a>.</p>
+            <p>Without <code>--force</code>, a file that has changed since the fix is left alone and the exit code is <code>1</code>. See <a href="fixing#declined">when rollback declines</a>.</p>
 
             <h2 id="history">history</h2>
-            <p>List applied fixes and their rollback IDs.</p>
+            <p>List applied fixes, newest first, with the rollback command for each one or <em>not reversible</em>.</p>
             <div class="code-block"><pre><code>hostveil history
 hostveil history --scans</code></pre></div>
-            <p>Lists checkpoints newest-first with a timestamp, the finding ID, a label, and either the exact <code>hostveil rollback &lt;id&gt;</code> command or <em>not reversible</em>.</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>What it does</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--scans</code></td><td>Show the score of every retained scan, oldest first, with the change from the one before it. Hostveil keeps the last 30 scans. A scan where no domain could be examined shows <code>N/A</code>, and no change is reported against it. A run that cannot be scored tells you nothing about the host.</td></tr>
+                  <tr><td><code>--scans</code></td><td>Show the score of each saved scan and the change from the one before. Hostveil keeps the last 30 scans.</td></tr>
                 </tbody>
               </table>
             </div>
 
             <h2 id="addon">addon</h2>
-            <p>List, install or remove add-ons. An add-on is a separate program that Hostveil runs as one of its own commands. There is one so far, <a href="https://github.com/seolcu/hostveil-triage">triage</a>.</p>
+            <p>List, install or remove add-ons, which are separate programs that run as Hostveil commands. The only one so far is <a href="https://github.com/seolcu/hostveil-triage">triage</a>.</p>
             <div class="code-block"><pre><code>hostveil addon list
 hostveil addon install triage
 hostveil addon remove triage</code></pre></div>
@@ -128,67 +131,65 @@ hostveil addon remove triage</code></pre></div>
                 </tbody>
               </table>
             </div>
-            <p>Downloads get the same checksum and build provenance checks as <a href="#update">update</a>. Add-ons are installed in <code>/usr/local/libexec/hostveil</code>, and Hostveil refuses to run one that an account other than root could change. <code>hostveil update</code> updates installed add-ons, and <code>hostveil uninstall</code> removes them.</p>
+            <p>Downloads are verified in the same way as an <a href="#update">update</a>. Add-ons are installed in <code>/usr/local/libexec/hostveil</code>, updated by <code>hostveil update</code> and removed by <code>hostveil uninstall</code>. Hostveil does not run an add-on that an account other than root could change.</p>
 
             <h2 id="triage">triage</h2>
-            <p>Check whether this host has already been broken into. <code>triage</code> collects evidence into one directory without changing the host, then reports what it shows. It needs the triage add-on:</p>
+            <p>Check whether this host has already been broken into. The command collects evidence into one directory without changing the host, then reports what it found. It needs the triage add-on:</p>
             <div class="code-block"><pre><code>hostveil addon install triage
 hostveil triage</code></pre></div>
-            <p>Its flags, its subcommands and the meaning of its verdicts are in the <a href="https://github.com/seolcu/hostveil-triage#readme">add-on's documentation</a>.</p>
+            <p>The <a href="https://github.com/seolcu/hostveil-triage#readme">add-on's documentation</a> covers its flags and verdicts.</p>
 
             <h2 id="diagnostics">diagnostics</h2>
-            <p>Collect the pieces a bug report needs into one file. It never touches the network. There is no send step, only local collection you attach to an issue by hand.</p>
+            <p>Collect information for a bug report. Nothing is sent; you attach the output to an issue yourself.</p>
             <div class="code-block"><pre><code>hostveil diagnostics [flags]</code></pre></div>
-            <p>The report carries Hostveil's version, the host's distro and platform, any recorded crash traces, and the last saved scan's score, domain states, and finding IDs and severities. It never carries a finding's description, remediation text, or evidence, which can quote the very configuration an operator is asking about.</p>
+            <p>The report has the Hostveil version, the distribution, recent crash traces, and the score, domain states, finding IDs and severities of the last scan. It leaves out descriptions and evidence, which can quote your configuration.</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--trace FILE</code></td><td><code>""</code></td><td>Attach a command trace produced with <code>HOSTVEIL_DEBUG=1</code>.</td></tr>
-                  <tr><td><code>--unredacted</code></td><td><code>false</code></td><td>Skip redacting IP addresses and home-directory usernames. Local use only.</td></tr>
+                  <tr><td><code>--trace FILE</code></td><td><code>""</code></td><td>Attach a trace made with <code>HOSTVEIL_DEBUG=1</code>.</td></tr>
+                  <tr><td><code>--unredacted</code></td><td><code>false</code></td><td>Keep IP addresses and usernames, which are hidden by default. Do not post this version.</td></tr>
                   <tr><td><code>--output FILE</code></td><td><code>""</code></td><td>Write the report to a file.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Printing the report also names where to paste it: <code>https://github.com/seolcu/hostveil/issues/new</code>. Nothing here reaches the network on its own. See <a href="environment">Environment variables</a> for what does.</p>
 
             <h2 id="explain">explain</h2>
-            <p>Explain a finding in plain language. With no finding ID, scan the host and list every finding with a registered fix, alongside what applying it would get you and cost you. With <code>--ai</code> that list gains a verdict per finding (Apply, Skip, or Depends) weighed against the host description saved with <a href="#ai-context">ai-context</a>, if one is set.</p>
+            <p>Explain a finding in plain language. Without a finding ID, scan the host and list every finding that has a fix, with the benefit and side effect of each.</p>
             <div class="code-block"><pre><code>hostveil explain &lt;finding-id&gt; [flags]
 hostveil explain [--ai] [--only LIST | --skip LIST] [--with LIST]</code></pre></div>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--ai</code></td><td><code>false</code></td><td>Append an advisory AI explanation. Ollama (local) by default; set <code>HOSTVEIL_AI_PROVIDER</code> for an external API.</td></tr>
-                  <tr><td><code>--service NAME</code></td><td><code>""</code></td><td>Disambiguate a finding by service name.</td></tr>
-                  <tr><td><code>--only LIST</code></td><td>&mdash;</td><td>With no finding ID: scan only these domains, comma-separated.</td></tr>
-                  <tr><td><code>--skip LIST</code></td><td>&mdash;</td><td>With no finding ID: scan every domain except these, comma-separated. Mutually exclusive with <code>--only</code>.</td></tr>
-                  <tr><td><code>--with LIST</code></td><td>&mdash;</td><td>Also run these opt-in domains, comma-separated. The only one today is <code>forensic</code>.</td></tr>
+                  <tr><td><code>--ai</code></td><td><code>false</code></td><td>Add an <a href="ai">AI explanation</a>, or a verdict for each finding in the list.</td></tr>
+                  <tr><td><code>--service NAME</code></td><td><code>""</code></td><td>The service, when several have the same finding.</td></tr>
+                  <tr><td><code>--only LIST</code></td><td>—</td><td>Without a finding ID: scan only these domains.</td></tr>
+                  <tr><td><code>--skip LIST</code></td><td>—</td><td>Without a finding ID: scan every domain except these.</td></tr>
+                  <tr><td><code>--with LIST</code></td><td>—</td><td>Include opt-in domains. The only one is <code>forensic</code>.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>The built-in plain explanation always prints; <code>--ai</code> adds an advisory section. See <a href="ai">AI explanations</a>.</p>
 
             <h2 id="export">export</h2>
-            <p>Scan the host and export the report in one of three formats. <code>json</code> and <code>sarif</code> are byte-identical to <code>scan --json</code>/<code>--sarif</code>, for another program to read. <code>markdown</code> explains each finding and its fix in plain language, for a person reading the result or handing it to a colleague.</p>
+            <p>Scan the host and export the report. <code>json</code> and <code>sarif</code> are the same as <code>scan --json</code> and <code>scan --sarif</code>. <code>markdown</code> is a report for people to read.</p>
             <div class="code-block"><pre><code>hostveil export --format FMT [flags]</code></pre></div>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--format FMT</code></td><td>&mdash;</td><td>Required. One of <code>json</code>, <code>sarif</code>, <code>markdown</code>.</td></tr>
-                  <tr><td><code>--output FILE</code></td><td>&mdash;</td><td>Write to FILE (default: stdout).</td></tr>
-                  <tr><td><code>--only LIST</code></td><td>&mdash;</td><td>Scan only these domains, comma-separated. Domains not scanned show as N/A and are left out of the score.</td></tr>
-                  <tr><td><code>--skip LIST</code></td><td>&mdash;</td><td>Scan every domain except these, comma-separated. Mutually exclusive with <code>--only</code>.</td></tr>
-                  <tr><td><code>--with LIST</code></td><td>&mdash;</td><td>Also run these opt-in domains, comma-separated. The only one today is <code>forensic</code>.</td></tr>
+                  <tr><td><code>--format FMT</code></td><td>—</td><td>Required: <code>json</code>, <code>sarif</code> or <code>markdown</code>.</td></tr>
+                  <tr><td><code>--output FILE</code></td><td>—</td><td>Write to a file.</td></tr>
+                  <tr><td><code>--only LIST</code></td><td>—</td><td>Scan only these domains.</td></tr>
+                  <tr><td><code>--skip LIST</code></td><td>—</td><td>Scan every domain except these. Cannot be combined with <code>--only</code>.</td></tr>
+                  <tr><td><code>--with LIST</code></td><td>—</td><td>Include opt-in domains. The only one is <code>forensic</code>.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Exit code is the same gate as <code>scan</code>. See <a href="#exit-codes">exit codes</a>.</p>
+            <p>The exit code is the same as for <code>scan</code>.</p>
 
             <h2 id="ai-context">ai-context</h2>
-            <p>Show, set, or clear the saved one-line description of this host ("a personal media server, want fast security patches more than stability") that <code>explain --ai</code> uses to judge a fix for this host specifically. Remembered in the same state directory as everything else Hostveil keeps, until changed or cleared.</p>
+            <p>Save a one-line description of this host, which <a href="ai#context">AI answers</a> then take into account.</p>
             <div class="code-block"><pre><code>hostveil ai-context               # show the current description
 hostveil ai-context "TEXT"        # set it
 hostveil ai-context --clear       # remove it</code></pre></div>
@@ -202,93 +203,87 @@ hostveil ai-context --clear       # remove it</code></pre></div>
             </div>
 
             <h2 id="serve">serve</h2>
-            <p>Run the localhost web dashboard. <code>hostveil web</code> is an alias.</p>
+            <p>Run the web dashboard. <code>hostveil web</code> is an alias.</p>
             <div class="code-block"><pre><code>hostveil serve [--addr ADDR] [--theme NAME] [--with LIST]</code></pre></div>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--addr ADDR</code></td><td><code>127.0.0.1:8787</code></td><td>Address to bind the dashboard to.</td></tr>
-                  <tr><td><code>--theme NAME</code></td><td>remembered, else <code>hostveil</code></td><td>Color theme the dashboard opens in.</td></tr>
-                  <tr><td><code>--with LIST</code></td><td>&mdash;</td><td>Also run these opt-in domains, comma-separated. The only one today is <code>forensic</code>.</td></tr>
+                  <tr><td><code>--addr ADDR</code></td><td><code>127.0.0.1:8787</code></td><td>Address and port to listen on.</td></tr>
+                  <tr><td><code>--theme NAME</code></td><td>the remembered theme, or <code>hostveil</code></td><td>Color theme.</td></tr>
+                  <tr><td><code>--with LIST</code></td><td>—</td><td>Include opt-in domains. The only one is <code>forensic</code>.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>The command prints a URL containing a one-off access token; open that URL. The bare address without the token is refused. Every route requires the token, because loopback does not separate the operator from other local accounts and the dashboard runs as root.</p>
-            <p>The dashboard only answers requests addressed to localhost, so <code>--addr</code> cannot publish it to the network. A non-loopback address binds, then refuses anything that reaches this machine by IP or hostname, and Hostveil says so. A forwarded port keeps working, because the browser says localhost either way. Use <code>ssh -L 8787:127.0.0.1:8787 you@server</code> to reach it remotely.</p>
+            <p>Open the URL it prints, which contains an access token that is new on every start. The dashboard answers only requests addressed to localhost, so <code>--addr</code> cannot publish it to your network.</p>
 
             <h3 id="serve-ssh">Over SSH</h3>
-            <p>The dashboard listens on the loopback interface, so the address it prints is that address <em>on the server</em>. Typing it into the browser on your laptop reaches your laptop. When <code>hostveil serve</code> sees it is running in an SSH session it prints the forwarding command to run on your own machine, using the address your client reached:</p>
+            <p>If you are logged in over SSH, the printed URL is an address on the server. Hostveil also prints a port forwarding command, which you run on your own computer:</p>
             <div class="code-block"><pre><code>ssh -N -L 8787:127.0.0.1:8787 you@10.0.0.2</code></pre></div>
-            <p>Leave that open, then open the printed URL on your own machine. Hostveil does not offer to bind the dashboard to a routable address instead: every route on it applies fixes or reads a scan of <code>/etc/shadow</code>, as root, and a forwarded port is the same access with the authentication already done.</p>
+            <p>Leave it running and open the printed URL in your browser.</p>
 
             <h2 id="tui">tui</h2>
-            <p>Open the interactive terminal UI (also the default with no command on a terminal).</p>
+            <p>Open the terminal UI. This is the default in a terminal.</p>
             <div class="code-block"><pre><code>hostveil tui [--theme NAME] [--glyphs NAME] [--with LIST]</code></pre></div>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>Default</th><th>Description</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--theme NAME</code></td><td>remembered, else <code>hostveil</code></td><td>Color theme: <code>hostveil</code>, <code>onedark</code>, <code>gruvbox</code>, <code>nord</code>, <code>catppuccin</code>, <code>tokyonight</code>.</td></tr>
-                  <tr><td><code>--glyphs NAME</code></td><td><code>plain</code></td><td>Symbol set for status markers: <code>plain</code> or <code>nerd</code>. <code>nerd</code> draws them from a patched Nerd Font: install one and set <code>HOSTVEIL_GLYPHS=nerd</code> once. A terminal cannot be asked what font it has, so this is opt-in and the default changes nothing.</td></tr>
-                  <tr><td><code>--with LIST</code></td><td>&mdash;</td><td>Also run these opt-in domains, comma-separated. The only one today is <code>forensic</code>.</td></tr>
+                  <tr><td><code>--theme NAME</code></td><td>the remembered theme, or <code>hostveil</code></td><td>Color theme: <code>hostveil</code>, <code>onedark</code>, <code>gruvbox</code>, <code>nord</code>, <code>catppuccin</code>, <code>tokyonight</code>.</td></tr>
+                  <tr><td><code>--glyphs NAME</code></td><td><code>plain</code></td><td>Status symbols: <code>plain</code> or <code>nerd</code>, which needs a <a href="interfaces#symbols">Nerd Font</a>.</td></tr>
+                  <tr><td><code>--with LIST</code></td><td>—</td><td>Include opt-in domains. The only one is <code>forensic</code>.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Requires an interactive terminal; otherwise it tells you to use <code>hostveil scan</code>. Press <code>t</code> inside the TUI to pick a theme and have it remembered. See <a href="interfaces#themes">Interfaces</a>.</p>
 
             <h2 id="exit-codes">Exit codes</h2>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Code</th><th>Meaning</th></tr></thead>
                 <tbody>
-                  <tr><td><code>0</code></td><td>Success (for <code>scan</code>, no unfixed HIGH findings; for <code>update --check</code>, already up to date).</td></tr>
-                  <tr><td><code>1</code></td><td><code>scan</code> found unfixed HIGH findings, or a command failed.</td></tr>
-                  <tr><td><code>2</code></td><td>Usage error: unknown command or missing required argument.</td></tr>
-                  <tr><td><code>3</code></td><td><code>scan</code> had a detection domain fail completely (skipped or partial domains do <em>not</em> produce this; both are reported in the output). The <code>triage</code> add-on uses it for a sign of compromise.</td></tr>
-                  <tr><td><code>10</code></td><td><code>update --check</code> found a newer published release available.</td></tr>
+                  <tr><td><code>0</code></td><td>Success. For <code>scan</code>, there is no unfixed HIGH finding. For <code>update --check</code>, nothing newer is available.</td></tr>
+                  <tr><td><code>1</code></td><td><code>scan</code> found an unfixed HIGH finding, or a command failed. <code>fix --all</code> also uses it if any fix failed or you interrupted it.</td></tr>
+                  <tr><td><code>2</code></td><td>Usage error, such as an unknown command or flag.</td></tr>
+                  <tr><td><code>3</code></td><td>A domain failed completely during <code>scan</code>. Skipped and partly checked domains do not cause this. The <code>triage</code> add-on uses <code>3</code> for a sign of compromise.</td></tr>
+                  <tr><td><code>10</code></td><td><code>update --check</code> found a newer release.</td></tr>
                 </tbody>
               </table>
             </div>
 
             <h2 id="update">update</h2>
-            <p>Update Hostveil, and any installed add-ons, to the latest published release.</p>
+            <p>Update Hostveil and its installed add-ons to the latest release.</p>
             <div class="code-block"><pre><code>hostveil update
 hostveil update --check</code></pre></div>
-            <p>Hostveil works out how this binary was installed and updates it the same way, so nothing ends up disagreeing about what is on the host:</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Installed by</th><th>What update does</th></tr></thead>
                 <tbody>
-                  <tr><td>the install script</td><td>Downloads the release archive and replaces the binary in place.</td></tr>
-                  <tr><td>a <code>.deb</code></td><td>Downloads the release's own <code>.deb</code> and installs it with <code>apt-get</code>, so dpkg keeps describing the filesystem correctly.</td></tr>
-                  <tr><td>an <code>.rpm</code></td><td>The same through <code>dnf</code>.</td></tr>
-                  <tr><td><code>go install</code></td><td>Rebuilds from source with the Go toolchain. Replacing a binary you built with a published one would discard your build without saying so.</td></tr>
+                  <tr><td>the install script</td><td>Downloads the release archive and replaces the binary.</td></tr>
+                  <tr><td>a <code>.deb</code></td><td>Downloads the new <code>.deb</code> and installs it with <code>apt-get</code>.</td></tr>
+                  <tr><td>an <code>.rpm</code></td><td>Downloads the new <code>.rpm</code> and installs it with <code>dnf</code>.</td></tr>
+                  <tr><td><code>go install</code></td><td>Rebuilds from source with your Go toolchain.</td></tr>
                 </tbody>
               </table>
             </div>
-            <p>Verification is not optional. The download is checked against the release's own checksums file and discarded if it does not match, and where the GitHub CLI is present the signed build provenance is verified too. A provenance check that <em>fails</em> stops the update; one that cannot run because <code>gh</code> is not installed is a note, because a checksum proves the bytes arrived intact and nothing about who produced them.</p>
-            <p>If Hostveil cannot tell how the binary was installed, it does nothing and says so. Guessing there means overwriting a file some other tool believes it owns.</p>
+            <p>If Hostveil cannot tell how it was installed, it changes nothing and says so. Downloads are checked against the release's checksums and, if the GitHub CLI is installed, its <a href="installation#verify">build provenance</a>. A failed check stops the update.</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>What it does</th></tr></thead>
                 <tbody>
-                  <tr><td><code>--check</code></td><td>Report whether a newer version exists and exit without installing. Exit status <code>10</code> means an update is available, <code>0</code> means this is the latest, so a cron job can branch on it without reading the sentence.</td></tr>
+                  <tr><td><code>--check</code></td><td>Report whether a newer version exists without installing it. The exit code is <code>10</code> if there is one and <code>0</code> if not.</td></tr>
                   <tr><td><code>--yes</code></td><td>Do not ask before installing.</td></tr>
                 </tbody>
               </table>
             </div>
 
-            <h3 id="update-check">The daily check</h3>
-            <p>A scan, a dashboard and the TUI each ask GitHub once a day whether a newer release exists, and print one line about it if there is. The request runs in the background, so nothing waits for it, and a run that fails is silent: a host behind a proxy is not a host with a problem Hostveil should be reporting.</p>
-            <p>The line never appears in <code>--json</code>, in SARIF, or in a report written to a file with <code>--output</code>. Those are read by machines and read later.</p>
-            <p>Hostveil never installs anything on its own. Set <code>HOSTVEIL_NO_UPDATE_CHECK=1</code> and it stops contacting GitHub entirely, except when you type <code>hostveil update</code>.</p>
+            <h3 id="update-check">Daily check</h3>
+            <p>Once a day, a scan, the dashboard or the TUI asks GitHub in the background whether a newer release exists. If there is one, you see a one-line notice. The notice is never added to JSON, SARIF or a report written to a file, and nothing is installed.</p>
+            <p>Set <code>HOSTVEIL_NO_UPDATE_CHECK=1</code> to turn the check off. <code>hostveil update</code> still works.</p>
 
             <h2 id="uninstall">uninstall</h2>
-            <p>Remove Hostveil, through whichever tool installed it.</p>
+            <p>Remove Hostveil and its add-ons. A package is removed with <code>apt-get</code> or <code>dnf</code>.</p>
             <div class="code-block"><pre><code>hostveil uninstall</code></pre></div>
-            <p>A packaged install is removed with <code>apt-get remove</code> or <code>dnf remove</code>; anything else deletes the binary.</p>
-            <p><strong>Your saved scans and rollback checkpoints are left alone</strong>, and Hostveil prints where they are before it asks. Those checkpoints are the backups of every file it edited on this host, so removing the program is not a reason to throw away the ability to undo its work. Delete them yourself when you are sure.</p>
+            <p>Your saved scans and checkpoints are kept, and Hostveil prints where they are. The checkpoints are the backups of every file it has edited, so delete them only when you no longer need to undo a fix.</p>
             <div class="docs-table-wrap">
               <table>
                 <thead><tr><th>Flag</th><th>What it does</th></tr></thead>
@@ -298,8 +293,7 @@ hostveil update --check</code></pre></div>
               </table>
             </div>
 
-
             <div class="docs-pager">
-              <a class="button secondary" href="roadmap">← Roadmap</a>
-              <a class="button primary" href="environment">Environment variables →</a>
+              <a class="button secondary" href="roadmap">Previous: Roadmap</a>
+              <a class="button primary" href="environment">Next: Environment variables</a>
             </div>

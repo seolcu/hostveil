@@ -3,12 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>FAQ; Hostveil docs</title>
-    <meta name="description" content="Common questions about Hostveil: what it uploads, whether a fix can break a server, and how it differs from Lynis or a CIS benchmark.">
+    <title>FAQ | Hostveil docs</title>
+    <meta name="description" content="Common questions about privacy, broken services, sudo and how Hostveil differs from Lynis and CIS benchmarks.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
-    <meta property="og:title" content="FAQ; Hostveil docs">
-    <meta property="og:description" content="Common questions about Hostveil: privacy, safety, tradeoffs, sudo, and optional tooling.">
+    <meta property="og:title" content="FAQ | Hostveil docs">
+    <meta property="og:description" content="Common questions about privacy, broken services, sudo and how Hostveil differs from Lynis and CIS benchmarks.">
     <meta property="og:type" content="article">
     <meta property="og:url" content="https://hostveil.seolcu.com/docs/faq">
     <meta property="og:image" content="https://hostveil.seolcu.com/assets/social-preview.png">
@@ -29,17 +29,8 @@
     <script src="../docs.js" defer></script>
     <script src="../lang-suggest.js" defer></script>
     <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
+      // Send a reader whose browser prefers Korean to the Korean page, unless
+      // they have already chosen a language with the switcher.
       (function () {
         try {
           if (localStorage.getItem("hostveil.lang")) return;
@@ -50,9 +41,9 @@
               location.replace("/ko/docs/faq" + location.search + location.hash);
               return;
             }
-            if (tag.indexOf("en") === 0) return; // English first: stay
+            if (tag.indexOf("en") === 0) return;
           }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
+        } catch (e) { /* no storage: stay on the English page */ }
       })();
     </script>
   </head>
@@ -127,50 +118,45 @@
           <article class="docs-prose">
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">Docs</a> / FAQ</p>
             <h1>Frequently asked questions</h1>
-            <p class="lead">The questions self-hosters ask most before trusting a tool with their server.</p>
 
             <h2>Does it upload my data?</h2>
-            <p>No. Hostveil runs entirely locally: no SaaS, no database, no account. Even the optional AI explanations default to a model on your own machine, and only human-readable fields (never raw secrets or paths) are ever sent to it. See <a href="ai">AI explanations</a>.</p>
+            <p>No. Scans and fixes run on your server, and there is no account. Hostveil asks GitHub once a day whether a newer release exists, which you can <a href="cli#update-check">turn off</a>. The other connections happen only when you ask for them: an update, an add-on, a CVE scan with Trivy, a <code>--notify</code> webhook, a remote scan with <code>--ssh</code>, or an <a href="ai">AI explanation</a>.</p>
 
             <h2>Will a fix break my server?</h2>
-            <p>You see the exact change before it applies, the original file is backed up to a checkpoint first, and <code>hostveil rollback</code> restores it byte-for-byte. Fixes that can't be automated safely are classified <strong>Manual</strong> and only explained, never applied. See <a href="fixing">Fixing &amp; rollback</a>.</p>
+            <p>You see the exact change before it applies, and the original file is saved so that <code>hostveil rollback</code> can restore it. <code>fix --all</code> applies only Auto fixes, which are reversible and cannot lock you out. Review fixes can stop something that depends on the old setting, so read the warning before you accept one. See <a href="fixing">Fixing &amp; rollback</a>.</p>
 
             <h2>How is Hostveil itself tested?</h2>
-            <p>It runs as root and edits configuration files on servers people depend on, so the question is fair. <strong data-counted="fuzz.targets">5</strong> fuzz targets run nightly, five minutes each, over the YAML and JSON5 editors that rewrite your config files. Every pull request drives the real binary end to end (scan, fix, history, rollback, rescan) inside a seeded Debian container, which is the only place the apply and rollback machinery meets a real filesystem.</p>
-            <p>This site is held to the program the same way. A package whose only job is to fail the build when a published page drifts from the code checks every domain table, every finding ID in a screenshot, every figure on <a href="measurements">Measured results</a>, and the counts on <a href="checks">What it checks</a>. A stale number on this site fails the build, so you never have to catch one yourself.</p>
-            <p>And if you would rather see it than read about it, the repository carries a <strong>Vagrant VM seeded to be vulnerable</strong>. You can watch a hardening tool edit a server, roll the changes back, and rescan, all before you let it near one of yours. See <a href="contributing">Contributing</a>.</p>
+            <p>Every pull request runs the real binary through a scan, fixes, a rollback and a second scan in a weakened Debian container. <strong data-counted="fuzz.targets">5</strong> fuzz targets run every night against the code that rewrites your config files. The tables and figures on this site are checked against the program at build time.</p>
+            <p>To watch it work before you run it on your own server, use the <a href="contributing">demo VM</a>.</p>
 
             <h2>What if a fix has tradeoffs?</h2>
-            <p>Then it's a <strong>Review</strong> fix. Depending on the finding, Hostveil presents independent alternatives you choose with <code>--action</code>, an irreversible command, or a single edit carrying a warning about what it can break. <code>fix --all</code> touches only Auto findings; adding <code>--review</code> applies batch-eligible Review fixes through their recommended first alternative while skipping individual-only Review fixes that must be invoked directly.</p>
+            <p>It is then a <strong>Review</strong> fix. Hostveil shows the alternatives, or a warning about what the change can break, and applies it only after you confirm. <a href="fixing#alternatives">Choosing a Review alternative</a> shows how.</p>
 
             <h2>Do I need Docker or Trivy?</h2>
-            <p>No. The SSH, firewall, and auto-update checks run natively with no extra tooling. The Docker/Compose and Docker daemon audits need Docker, and CVE scanning needs Trivy (scanning container images when Docker is present, and host OS packages even without Docker). Each is used when present and skipped cleanly when not, with the score renormalized so a skipped domain doesn't inflate your result.</p>
+            <p>No. The SSH, firewall and update checks need no extra tools. The container and Docker daemon checks need Docker, and CVE scanning needs Trivy. A domain that cannot run is skipped and left out of the score.</p>
 
             <h2>Why does it ask for sudo?</h2>
-            <p>Some checks read root-owned files such as <code>sshd_config</code>, and applying a fix writes to protected paths. So <code>hostveil</code> elevates itself with <code>sudo</code> automatically. The prompt you see is sudo's own, identical to running <code>sudo hostveil</code>, and it continues in the same terminal once you authenticate. <code>version</code> and <code>help</code> never prompt. To run unprivileged (scripts/CI), set <code>HOSTVEIL_NO_SUDO=1</code>; the root-owned domains are then skipped with a clear message.</p>
+            <p>Some checks read files that belong to root, such as <code>/etc/shadow</code>, and fixes write to protected paths. The prompt comes from sudo itself. To run without root, set <code>HOSTVEIL_NO_SUDO=1</code>. The checks that need root are then skipped.</p>
 
             <h2>Is the web dashboard exposed to my network?</h2>
-            <p>No. <code>hostveil serve</code> binds to <code>127.0.0.1:8787</code> (loopback only), and every route requires the one-off access token printed in the startup URL. The dashboard rejects any request not addressed to localhost, so <code>--addr</code> cannot publish it to the network either. Use SSH port forwarding for remote access. See <a href="interfaces">Interfaces</a>.</p>
+            <p>No. <code>hostveil serve</code> listens on <code>127.0.0.1:8787</code>, answers only requests addressed to localhost and requires the access token in the URL it prints. Use SSH port forwarding to <a href="cli#serve-ssh">open it from another machine</a>.</p>
 
             <h2>What does the 0–100 score mean?</h2>
-            <p>Each domain is scored on its own axis, and the axes are combined by weight. Every unfixed finding takes a share of what its axis still has: a <strong>HIGH</strong> finding (one reachable right now) takes half of the remainder, and the two lesser levels proportionally less. A vulnerability with no upstream patch costs exactly the same as one you could act on; not being able to fix it yet does not make the risk smaller. Because the shares compound, an axis never bottoms out after two findings. A host with nothing to flag shows <strong>Clean</strong>, and <code>scan</code> exits non-zero when any unfixed finding is HIGH. See <a href="scoring">Scoring</a> for the whole model.</p>
+            <p>It measures how well the parts of the host that Hostveil could check are configured. A HIGH finding costs a domain half of what it has left, and MEDIUM and LOW findings cost less. The overall score combines the domains by weight. <a href="scoring">Scoring</a> has the details.</p>
 
             <h2 id="vs-lynis">How is this different from Lynis or a CIS benchmark?</h2>
-            <p>They audit. Hostveil audits and then offers to fix, with a preview, a backup, and one-command rollback. If you just want the server running well, that is the whole difference. A report that tells someone running Jellyfin, or a self-hosted AI agent like OpenClaw, that their SSH configuration is weak has only moved the problem.</p>
-            <p>Lynis is broader and deeper than Hostveil and will stay that way: it runs hundreds of tests across territory Hostveil does not cover, and it is the better tool if what you want is a thorough audit you will read yourself. A CIS benchmark is a standard: a document to be complied with, usually in an organisation that has someone to do it.</p>
-            <p><strong>You can check the claim.</strong> Hostveil&rsquo;s own score going up after Hostveil&rsquo;s own fixes proves nothing, so the repository carries a harness that measures a host weakened intentionally with Lynis, Docker&rsquo;s CIS benchmark, a TCP scan from off the host, and the kernel&rsquo;s own socket table: before the fixes, after them, after the services restart, after the Review fixes are accepted, and after everything is rolled back. Every figure is committed as JSON and every number on the page is pinned to it. <a href="measurements">The results, including what did not improve</a>, are published in full.</p>
+            <p>Lynis audits a host in more depth than Hostveil and covers more of it, but it leaves the fixes to you. It is the better choice if you want a thorough report and know how to act on it. A CIS benchmark is a written standard, mostly used by organisations that have to show compliance.</p>
+            <p>Hostveil covers fewer settings, explains them for people who are not security specialists, and applies the fixes with a preview and rollback. <a href="measurements">Measured results</a> shows what Lynis and Docker's CIS benchmark reported before and after those fixes.</p>
 
             <h2>Which platforms are supported?</h2>
-            <p><strong>Hostveil audits Linux hosts.</strong> Prebuilt binaries target Linux and macOS on <code>amd64</code> and <code>arm64</code>, and the macOS build runs, but every detection rule in it is about Linux. On a Mac without Docker or Trivy, fourteen of the sixteen domains (fifteen default plus opt-in <code>forensic</code>) report N/A, two run (SSH and file permissions), and the score is an average over 14 of 100 points of weight. <a href="installation#macos">Running it on macOS</a> is the detail.</p>
+            <p>Hostveil audits Linux hosts on <code>amd64</code> and <code>arm64</code>. It also runs on macOS, where only the SSH and file permission checks apply. See <a href="installation#macos">Running it on macOS</a>.</p>
 
             <h2 id="extending">Can I add my own checks?</h2>
-            <p>Not without recompiling. There is <strong>no plugin system, no rule file, and no config file</strong>. Hostveil is one static binary and its checks are Go. That is deliberate: the scoring weights have to sum to 100 for the score to mean anything, every finding has to carry a remediation someone argued about, and a signed single binary is the whole distribution story. A rule format would put all three behind an unsigned file.</p>
-            <p>What you can do without touching Go is tune appearance and behaviour through <a href="environment">environment variables</a> and flags. None of them changes a threshold, a severity, or an axis weight, with one exception: <code>HOSTVEIL_NO_SUDO=1</code> changes which domains can run at all.</p>
-            <p>If you do want to add something, the sizes are very different. A new <em>rule</em> in an existing domain is small: a function and a test. A new <em>fix</em> for an existing finding is small too. A new <em>domain</em> is a real change: a package, a row in the domain table, a registration, a weight taken from some other domain to keep the total at 100, rows in the checks table in both languages, and about eleven tests that fail until each step is done. <a href="contributing">Contributing</a> walks it.</p>
+            <p>Only by changing the source and rebuilding, because Hostveil has no plugin system, rule file or config file. <a href="contributing#extending">Contributing</a> lists the steps. No setting changes a severity or a weight, but <a href="environment">environment variables</a> control appearance, AI and sudo.</p>
 
             <div class="docs-pager">
-              <a class="button secondary" href="environment">← Environment variables</a>
-              <a class="button primary" href="troubleshooting">Troubleshooting →</a>
+              <a class="button secondary" href="environment">Previous: Environment variables</a>
+              <a class="button primary" href="troubleshooting">Next: Troubleshooting</a>
             </div>
           </article>
         </main>

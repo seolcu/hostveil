@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Changelog; Hostveil docs</title>
-    <meta name="description" content="Every Hostveil release and what changed in it, generated from the repository's own CHANGELOG so the page and the file cannot disagree.">
+    <title>Changelog | Hostveil docs</title>
+    <meta name="description" content="Every Hostveil release and what changed in it.">
     <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
     <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
     <meta property="og:title" content="Hostveil changelog">
@@ -29,17 +29,8 @@
     <script src="../docs.js" defer></script>
     <script src="../lang-suggest.js" defer></script>
     <script>
-      // Send a Korean-speaking reader to the Korean page, once.
-      //
-      // GitHub Pages serves files with no content negotiation, so the only place
-      // this decision can be made is here, and the risk of making it here is
-      // trapping someone: a reader who clicked "English" must not
-      // be bounced back on the next click. So the switcher records that choice
-      // and this defers to it forever after.
-      //
-      // Only from the English page, only when the browser's own preference
-      // list leads with Korean, and never when a crawler is reading
-      // (they do not run this): the hreflang links above are what they read.
+      // Send a reader whose browser prefers Korean to the Korean page, unless
+      // they have already chosen a language with the switcher.
       (function () {
         try {
           if (localStorage.getItem("hostveil.lang")) return;
@@ -50,9 +41,9 @@
               location.replace("/ko/docs/changelog" + location.search + location.hash);
               return;
             }
-            if (tag.indexOf("en") === 0) return; // English first: stay
+            if (tag.indexOf("en") === 0) return;
           }
-        } catch (e) { /* private mode, no storage: the English page is fine */ }
+        } catch (e) { /* no storage: stay on the English page */ }
       })();
     </script>
   </head>
@@ -127,14 +118,9 @@
           <article class="docs-prose">
             <p class="docs-breadcrumb"><a href="../">Hostveil</a> / <a href="./">Docs</a> / Changelog</p>
             <h1>Changelog</h1>
-            <p class="lead">Every release and what changed in it. This page is generated from <a href="https://github.com/seolcu/hostveil/blob/main/CHANGELOG.md"><code>CHANGELOG.md</code></a> in the repository, so it cannot say a different thing from the file, and each version heading links the full diff on GitHub.</p>
+            <p class="lead">Every release and what changed in it, generated from <a href="https://github.com/seolcu/hostveil/blob/main/CHANGELOG.md"><code>CHANGELOG.md</code></a>. Each version heading links to the full diff on GitHub.</p>
 
-            <div class="callout">
-              <span class="callout-label">Also in Korean, from 3.20.1</span>
-              <p>The <a href="../ko/docs/changelog">Korean changelog</a> starts at 3.20.1. Earlier releases were written up in English only and are not backfilled: inventing a translation of a release that never had one would be worse than saying where the record begins. A test fails the build if a release from 3.20.1 on appears in one language and not the other.</p>
-            </div>
-
-            <p>Release archives, checksums, SBOMs and the signed build provenance for each version are on the <a href="https://github.com/seolcu/hostveil/releases">releases page</a>. To upgrade, run <code>hostveil update</code>.</p>
+            <p>To upgrade, run <code>hostveil update</code>. Archives, checksums, SBOMs and build provenance for each version are on the <a href="https://github.com/seolcu/hostveil/releases">releases page</a>. The <a href="../ko/docs/changelog">Korean changelog</a> starts at 3.20.1.</p>
 
           <h2 id="v3.41.1"><a href="https://github.com/seolcu/hostveil/compare/v3.41.0...v3.41.1">3.41.1</a> <span class="changelog-date">2026-12-20</span></h2>
           <h3>Bug Fixes</h3>
@@ -1657,8 +1643,8 @@
           </ul>
 
             <div class="docs-pager">
-              <a class="button secondary" href="contributing">&larr; Contributing</a>
-              <a class="button primary" href="https://github.com/seolcu/hostveil/releases">Releases on GitHub &rarr;</a>
+              <a class="button secondary" href="contributing">Previous: Contributing</a>
+              <a class="button primary" href="https://github.com/seolcu/hostveil/releases">Releases on GitHub</a>
             </div>
           </article>
         </main>
