@@ -191,6 +191,11 @@ func parseDaemonFlags(argv string) (hosts []string, tls, verify bool) {
 	fields := strings.Fields(argv)
 	for i := 0; i < len(fields); i++ {
 		arg := fields[i]
+		// The short flag also takes its value with nothing between: -Htcp://…
+		if v, ok := strings.CutPrefix(arg, "-H"); ok && v != "" && v[0] != '=' {
+			hosts = append(hosts, v)
+			continue
+		}
 		// The value is attached with "=" or is the next field.
 		name, val, attached := strings.Cut(arg, "=")
 		next := func() (string, bool) {
