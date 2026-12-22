@@ -320,3 +320,58 @@ func TestK3sShortOutputFlagAndUnreadableDropInDir(t *testing.T) {
 		t.Fatalf("unreadable config.yaml.d must return PartialError, got %v", err)
 	}
 }
+
+func TestAnUnreadableEnvironmentFileIsAGap(t *testing.T) {
+	for _, name := range []string{"etc/systemd/system/k3s.service.env", "etc/rancher/k3s/k3s.env"} {
+		root := host(t, stock())
+		checktest.Unreadable(t, filepath.Join(root, name))
+		_, err := (&Checker{Root: root}).Check(context.Background(), unit("server").Env())
+		checktest.WantGap(t, err, "/"+name)
+	}
+}
+
+// The install script names an agent node's service k3s-agent.
+func TestAnAgentNodeIsFullyRead(t *testing.T) {
+	r := checktest.New().
+		Script("LoadState=not-found\nExecStart=\n",
+			"systemctl", "show", "k3s.service", "--property=LoadState,ExecStart", "--no-pager").
+		Script("LoadState=loaded\nExecStart={ path=/usr/local/bin/k3s ; argv[]=/usr/local/bin/k3s agent ; ignore_errors=no }\n",
+			"systemctl", "show", "k3s-agent.service", "--property=LoadState,ExecStart", "--no-pager")
+	root := host(t, map[string]file{"etc/rancher/k3s/config.yaml": {"server: https://10.0.0.1:6443\n", 0o600}})
+	if fs := scan(t, root, r.Env()); len(fs) != 0 {
+		t.Errorf("flagged an agent node: %v", fs)
+	}
+
+	root = host(t, map[string]file{
+		"etc/rancher/k3s/k3s-agent.env": {"", 0o600},
+		"etc/init.d/k3s-agent":          {"command_args=\"agent \\\n    >>/var/log/k3s-agent.log 2>&1\"\n", 0o755},
+	})
+	if fs := scan(t, root, checktest.New().Without("systemctl").Env()); len(fs) != 0 {
+		t.Errorf("flagged an openrc agent node: %v", fs)
+	}
+}
+
+// k3s applies a file's keys in the order they are written. The loop catches a
+// result that depends on map order.
+func TestKeysApplyInFileOrder(t *testing.T) {
+	appended := "secrets-encryption: true\nkube-apiserver-arg:\n  - anonymous-auth=true\nkube-apiserver-arg+:\n  - v=2\n"
+	replaced := "secrets-encryption: true\nkube-apiserver-arg+:\n  - anonymous-auth=true\nkube-apiserver-arg:\n  - v=2\n"
+	paths := "secrets-encryption: true\nwrite-kubeconfig: /etc/first.yaml\noutput-kubeconfig: /etc/last.yaml\n"
+	appendRoot := host(t, with(stock(), map[string]file{"etc/rancher/k3s/config.yaml": {appended, 0o600}}))
+	replaceRoot := host(t, with(stock(), map[string]file{"etc/rancher/k3s/config.yaml": {replaced, 0o600}}))
+	pathRoot := host(t, with(stock(), map[string]file{
+		"etc/rancher/k3s/config.yaml": {paths, 0o600},
+		"etc/last.yaml":               {"apiVersion: v1\n", 0o644},
+	}))
+	for range 40 {
+		if has(scan(t, appendRoot, unit("server").Env()), "kube.anonymous-auth") == nil {
+			t.Fatal("key then key+ keeps both values, and anonymous-auth was lost")
+		}
+		if has(scan(t, replaceRoot, unit("server").Env()), "kube.anonymous-auth") != nil {
+			t.Fatal("key after key+ replaces the value, and anonymous-auth was kept")
+		}
+		if has(scan(t, pathRoot, unit("server").Env()), "kube.kubeconfig-readable") == nil {
+			t.Fatal("the last kubeconfig path in the file decides")
+		}
+	}
+}
