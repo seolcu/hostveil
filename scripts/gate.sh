@@ -153,14 +153,15 @@ step build go build ./...
 step gofmt gofmt_clean
 step tidy tidy_clean
 
-# Three lanes share the machine, so each go command gets a third of the cores.
-cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 3)
-export GOFLAGS="${GOFLAGS:+$GOFLAGS }-p=$(( cores > 5 ? cores / 3 : 2 ))"
+# The lanes share the machine: half the cores go to the race tests, which take
+# the longest, and a quarter to each of the others.
+cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+export GOFLAGS="${GOFLAGS:+$GOFLAGS }-p=$(( cores > 7 ? cores / 4 : 2 ))"
 {
     if $fast; then
         step test go test ./...
     else
-        step race go test -race ./...
+        step race go test -race -p "$(( cores > 3 ? cores / 2 : 2 ))" ./...
     fi
 } &
 {

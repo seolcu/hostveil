@@ -22,25 +22,25 @@ import (
 // rule and is the asymmetry that matters: "I could not check" and "I checked
 // and it did not hold" are different answers and only one of them is a reason
 // to stop.
-func Provenance(ctx context.Context, r platform.CommandRunner, archive string) (checked bool, err error) {
+func Provenance(ctx context.Context, r platform.CommandRunner, p Product, archive string) (checked bool, err error) {
 	if !platform.Has(r, "gh") {
 		return false, nil
 	}
-	if _, err := r.Run(ctx, "gh", "attestation", "verify", archive, "--repo", Repo); err != nil {
+	if _, err := r.Run(ctx, "gh", "attestation", "verify", archive, "--repo", p.Repo); err != nil {
 		return true, fmt.Errorf("the build provenance for this archive could not be verified. "+
-			"The checksum matched, but nothing proves it came from %s's release workflow: %w", Repo, err)
+			"The checksum matched, but nothing proves it came from %s's release workflow: %w", p.Repo, err)
 	}
 	return true, nil
 }
 
-// BinaryFromArchive pulls the Hostveil binary out of the release archive.
+// BinaryFromArchive pulls the product's binary out of its release archive.
 //
-// It takes the entry named hostveil and nothing else. The archive is one this
+// It takes the entry named after the product and nothing else. The archive is one this
 // project publishes, so this is not a defence against a hostile tarball so
 // much as a refusal to write anything the caller did not ask for: a path
 // traversal in an archive that reached here would already mean the checksum
 // and the attestation had both been defeated.
-func BinaryFromArchive(archive []byte) ([]byte, error) {
+func BinaryFromArchive(p Product, archive []byte) ([]byte, error) {
 	gz, err := gzip.NewReader(bytes.NewReader(archive))
 	if err != nil {
 		return nil, fmt.Errorf("the download is not a gzip archive: %w", err)
@@ -57,29 +57,29 @@ func BinaryFromArchive(archive []byte) ([]byte, error) {
 		if err != nil {
 			return nil, fmt.Errorf("reading the archive: %w", err)
 		}
-		if hdr.Name != "hostveil" {
+		if hdr.Name != p.Name {
 			continue
 		}
 		if hdr.Typeflag != tar.TypeReg {
-			return nil, fmt.Errorf("the archive's Hostveil entry is not a regular file")
+			return nil, fmt.Errorf("the archive's %s entry is not a regular file", p.Name)
 		}
 		if found != nil {
-			return nil, fmt.Errorf("the archive contains more than one Hostveil binary")
+			return nil, fmt.Errorf("the archive contains more than one %s binary", p.Name)
 		}
 		bin, err := io.ReadAll(io.LimitReader(tr, maxArchive+1))
 		if err != nil {
 			return nil, err
 		}
 		if len(bin) > maxArchive {
-			return nil, fmt.Errorf("the archive's Hostveil entry is larger than %d bytes", maxArchive)
+			return nil, fmt.Errorf("the archive's %s entry is larger than %d bytes", p.Name, maxArchive)
 		}
 		if len(bin) == 0 {
-			return nil, fmt.Errorf("the archive's Hostveil entry is empty")
+			return nil, fmt.Errorf("the archive's %s entry is empty", p.Name)
 		}
 		found = bin
 	}
 	if found == nil {
-		return nil, fmt.Errorf("the archive does not contain a Hostveil binary")
+		return nil, fmt.Errorf("the archive does not contain a %s binary", p.Name)
 	}
 	return found, nil
 }

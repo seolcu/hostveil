@@ -119,7 +119,7 @@ hostveil fix --all --review  # Review 항목까지, 무엇인지 읽고 나서
 hostveil rollback <id>   # 이미 적용한 수정을 되돌리기
 hostveil history         # 적용된 수정과 롤백 ID 목록
 hostveil history --scans # 저장된 모든 스캔의 점수, 오래된 것부터
-hostveil triage          # 침해 흔적 번들을 수집하고 점검
+hostveil addon install triage   # 애드온: 이미 침해되었는지 확인
 hostveil diagnostics     # 버전·배포판·크래시·스캔 정보를 파일 하나로 정리 (전송 기능 없음)
 hostveil explain <id>    # 발견 항목 설명 (--ai로 AI 2차 소견 추가)
 hostveil export --format markdown --output report.md  # json, sarif도 가능
@@ -344,7 +344,7 @@ Hostveil은 root로 실행되고, 사람들이 쓰는 서버의 설정 파일을
 - [`internal/docs/`](internal/docs)는 공개된 페이지가 코드와 어긋나면 빌드를
   실패시킵니다. 모든 영역 표, 스크린샷 속 발견 항목 ID, 측정 결과 페이지의
   수치를 프로그램과 대조합니다.
-- 매일 밤 퍼즈 타깃 6개를 각각 5분씩 실행합니다. 설정 파일을 다시 쓰는
+- 매일 밤 퍼즈 타깃 5개를 각각 5분씩 실행합니다. 설정 파일을 다시 쓰는
   편집기와 파서가 대상입니다.
 - 모든 풀 리퀘스트에서 실제 바이너리로 스캔, 수정, 히스토리, 롤백, 재스캔을
   차례로 실행합니다. 약한 설정을 넣은 Debian 컨테이너 안에서 실행합니다.

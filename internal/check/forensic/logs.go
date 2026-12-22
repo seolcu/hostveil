@@ -396,7 +396,7 @@ func (c *Checker) checkRemoteLog(ctx context.Context, env platform.Env) ([]model
 
 // checkDockerLog reports when Docker's daemon.json disables container logging
 // via "log-driver": "none". Without container logs, `docker logs` and
-// `hostveil triage` have no record of requests or errors inside containers.
+// the triage add-on have no record of requests or errors inside containers.
 func (c *Checker) checkDockerLog() ([]model.Finding, bool) {
 	raw, ok := c.read("/etc/docker/daemon.json")
 	if !ok {

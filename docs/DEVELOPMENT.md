@@ -50,7 +50,7 @@ internal/
   json5/             the JSON5 reader and editor for agent configs
   model/ platform/   pure value types; the OS/command seam
   clirender/ report/ the CLI's report rendering; export formats
-  triage/ ai/        compromise triage; the optional AI explainer
+  addon/ ai/         installs and runs add-ons; the optional AI explainer
   docs/              tests that hold the docs and the site to the code
   ui/{theme,tui,web}/  thin UIs over the engine, and the one palette registry
 demo/                the reproducible vulnerable-server VM (Vagrant)

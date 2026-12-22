@@ -45,8 +45,6 @@ var aiPatternSkipFiles = map[string]bool{
 
 var aiPatternSkipPrefixes = []string{
 	"docs/measurements/",
-	"scripts/forensics/measurements/",
-	"scripts/forensics/results/", // gitignored experiment output
 }
 
 var aiPatternExts = map[string]bool{

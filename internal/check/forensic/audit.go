@@ -16,7 +16,7 @@ import (
 const AuditRulesPath = "/etc/audit/rules.d/90-hostveil-service-exec.rules"
 
 // AuditKey tags the records the fix's rule produces, so `ausearch -k` and
-// hostveil triage can find them.
+// the triage add-on can find them.
 const AuditKey = "hostveil-svc-exec"
 
 // IdentityAuditRulesPath is where the fix writes watch rules for account,

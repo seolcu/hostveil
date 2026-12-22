@@ -36,9 +36,19 @@ import (
 	"strings"
 )
 
-// Repo is the only repository this will install from. A constant: an updater that can be pointed somewhere else is an updater whose
-// safety argument depends on no one pointing it somewhere else.
+// Repo is where Hostveil's own releases come from. It is a constant so that
+// nothing at run time can point the updater somewhere else.
 const Repo = "seolcu/hostveil"
+
+// Product is a program whose releases this package can verify. Name is both
+// the binary and the prefix of the release's file names.
+type Product struct {
+	Name string
+	Repo string
+}
+
+// Hostveil is the product this binary is.
+var Hostveil = Product{Name: "hostveil", Repo: Repo}
 
 // Origin is how the running binary got onto this host, which decides whether
 // replacing it is this program's business.
