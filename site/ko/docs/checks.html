@@ -1225,50 +1225,50 @@
             <dt id="fix-agent.auth-disabled"><code>agent.auth-disabled</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">Set kernel.kptr_restrict to 1</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Nothing on the network can drive the agent any more; only processes on this host, and you through a tunnel, can reach it.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Once the gateway restarts it listens on loopback only, so every client that reached it over the network (your laptop, a phone app, another machine's integration) loses it until you reach it over an SSH tunnel or a tailnet. Without network exposure, no authentication is the single-user default OpenClaw treats as legitimate, which is what clears this finding. The edit has a checkpoint and rolls back exactly.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Only programs on this host can connect to the gateway. You can still use it from elsewhere through an SSH tunnel.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> After the gateway restarts, other devices such as your laptop or phone can no longer connect to it directly. Use an SSH tunnel or Tailscale Serve instead. The gateway still has no login. OpenClaw treats that as normal when only this host can connect, so Hostveil stops reporting it. Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-agent.config-perms"><code>agent.config-perms</code> <span class="fix-kind">Auto</span></dt>
             <dd>
               <p lang="en">Limit the permissions of /etc/shadow to 0640</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Stops other local accounts on this host reading the agent runtime's own configuration, which can carry API keys and tool permissions.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Other accounts on this host can no longer open the agent's settings or data.</p>
             </dd>
             <dt id="fix-agent.control-ui-insecure"><code>agent.control-ui-insecure</code> <span class="fix-kind">Auto</span></dt>
             <dd>
               <p lang="en">Set kernel.kptr_restrict to 1</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Closes the agent's control UI to unauthenticated access, so reaching it requires being someone the operator let in.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The control UI checks again who is connecting.</p>
             </dd>
             <dt id="fix-agent.elevated-enabled"><code>agent.elevated-enabled</code> <span class="fix-kind">Auto</span></dt>
             <dd>
               <p lang="en">Set kernel.kptr_restrict to 1</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Stops the agent running with elevated or administrative privileges by default, so a prompt-injected or misused tool call can't act with more authority than the task ever needed.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The agent can no longer leave its sandbox to run commands directly on this host.</p>
             </dd>
             <dt id="fix-agent.exec-unrestricted"><code>agent.exec-unrestricted</code> <span class="fix-kind">Auto</span></dt>
             <dd>
               <p lang="en">Set kernel.kptr_restrict to 1</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Stops the agent executing shell commands at all without an explicit human decision each time; closes the most direct path from "the agent was tricked by its input" to "a shell command ran on this host."</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The agent can no longer run a shell command without your approval. If this sets <code>tools.exec.security</code> to <code>deny</code>, it cannot run any.</p>
             </dd>
             <dt id="fix-agent.gateway-exposed"><code>agent.gateway-exposed</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">Set kernel.kptr_restrict to 1</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Nothing on the network can drive the agent any more; only processes on this host, and you through a tunnel, can reach it.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Once the gateway restarts it listens on loopback only, so every client that reached it over the network (your laptop, a phone app, another machine's integration) loses it until you reach it over an SSH tunnel or a tailnet. The edit has a checkpoint and rolls back exactly.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Only programs on this host can connect to the gateway. You can still use it from elsewhere through an SSH tunnel.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> After the gateway restarts, other devices such as your laptop or phone can no longer connect to it directly. Use an SSH tunnel or Tailscale Serve instead. Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-agent.sandbox-off"><code>agent.sandbox-off</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">Set kernel.kptr_restrict to 1</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Every session except your own direct chat runs its tools in a container, so a prompt injected through a group, a channel or a message from a stranger reaches a sandbox instead of your real filesystem.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Sandboxed tools run in a container, so OpenClaw needs Docker on this host and pulls a sandbox image the first time; tools that relied on reaching the host's own files, network or devices stop being able to. "all" also moves your own direct chat into the sandbox. The edit has a checkpoint and rolls back exactly.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Tools run in a container for every session except your own direct chat. If a message from a group or a stranger tricks the agent, its tools act inside the container and not on the host.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> OpenClaw needs Docker on this host for the sandbox and downloads its image the first time. Tools that use the host's files, network or devices stop working. With "all", this includes your own direct chat with the agent. Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-agent.secret-exposed"><code>agent.secret-exposed</code> <span class="fix-kind">Auto</span></dt>
             <dd>
               <p lang="en">Limit the permissions of /etc/shadow to 0640</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Stops other local accounts reading a secret file the agent runtime keeps in its state directory.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Other accounts on this host can no longer read the agent's keys.</p>
             </dd>
             <dt id="fix-agent.ssrf-private-network"><code>agent.ssrf-private-network</code> <span class="fix-kind">Auto</span></dt>
             <dd>
               <p lang="en">Set kernel.kptr_restrict to 1</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Stops the agent's own tool calls reaching internal or private network addresses on the operator's behalf; closes the classic SSRF pivot from "the agent fetched a URL" to "the agent probed the internal network."</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The agent's browser can no longer open addresses inside your private network.</p>
             </dd>
           </dl>
           <h3>커널</h3>
@@ -1714,49 +1714,49 @@
           <dl class="fix-actions">
             <dt id="fix-proxy.admin-api-exposed"><code>proxy.admin-api-exposed</code> <span class="fix-kind review">Review</span></dt>
             <dd>
-              <p lang="en">Set <code>admin localhost:2019</code> in /etc/ssh/sshd_config, then validate and reload Caddy</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The API that can replace the proxy's whole configuration stops answering anyone but processes on this host.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Whatever calls the admin API from elsewhere; a deploy script, a config manager, a certificate sidecar on another machine; stops being able to, and the proxy keeps serving until something needs to change and then cannot. If the proxy refuses the new configuration, Hostveil puts the original file back and reloads again. The edit has a checkpoint and rolls back exactly.</p>
+              <p lang="en">Set <code>admin localhost:2019</code> in /etc/ssh/sshd_config, check the file and reload Caddy</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Only programs on this host can reach the API that changes the proxy's configuration.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Anything on another machine that changes Caddy through this API, such as a deploy script, stops working. The sites stay up, but such changes fail. If the proxy refuses the new configuration, Hostveil puts the original file back. Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-proxy.directory-listing"><code>proxy.directory-listing</code> <span class="fix-kind review">Review</span></dt>
             <dd>
-              <p lang="en">Set every <code>autoindex on;</code> in /etc/ssh/sshd_config to off, then reload nginx</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Directories without an index file stop listing what is in them, so a stray backup or .env beside the site is no longer one click away.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> A directory somebody meant to be browsable (a download mirror, a shared folder) stops listing and answers 403 instead. Listing is sometimes on for one location intentionally; if so, put it back for that location alone. If the proxy refuses the new configuration, Hostveil puts the original file back and reloads again. The edit has a checkpoint and rolls back exactly.</p>
+              <p lang="en">Set <code>autoindex off;</code> everywhere in /etc/ssh/sshd_config and reload nginx</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Visitors can no longer browse a directory to find files such as a backup or a .env file. Someone who knows the name of a file can still open it.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Directories you meant to be browsable, such as a download folder, answer with error 403. Turn the listing back on for those paths only. If the proxy refuses the new configuration, Hostveil puts the original file back. Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-proxy.no-scan-jail"><code>proxy.no-scan-jail</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <ul>
                 <li>
-              <p lang="en">Enable it (fail2ban's own default: 10 minute ban) (recommended)</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Once fail2ban reloads, an IP that repeatedly requests nonexistent or known-vulnerable paths gets banned automatically; no more finding it and banning it yourself.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Takes effect on the next <code>fail2ban-client reload</code>. A shared or NAT'd IP address could ban more than the one visitor responsible for it. This only ever affects HTTP(S) traffic: never SSH, and never the operator's own access to the host.</p>
+              <p lang="en">Turn it on with fail2ban's default ban time (usually 10 minutes) (recommended)</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> An address that keeps asking for pages that do not exist is banned automatically.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> People who share an address, such as an office or a mobile network, are all banned together. The ban covers only the web ports, so SSH keeps working. It starts after the next <code>fail2ban-client reload</code>. Hostveil can roll this back.</p>
                 </li>
                 <li>
-              <p lang="en">Enable it with a longer ban (1 week)</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Once fail2ban reloads, an IP that repeatedly requests nonexistent or known-vulnerable paths gets banned automatically; no more finding it and banning it yourself.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Takes effect on the next <code>fail2ban-client reload</code>. A shared or NAT'd IP address could ban more than the one visitor responsible for it. This only ever affects HTTP(S) traffic: never SSH, and never the operator's own access to the host.</p>
+              <p lang="en">Turn it on with a ban of one week</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> An address that keeps asking for pages that do not exist is banned automatically.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> People who share an address, such as an office or a mobile network, are all banned together. The ban covers only the web ports, so SSH keeps working. It starts after the next <code>fail2ban-client reload</code>. Hostveil can roll this back.</p>
                 </li>
               </ul>
             </dd>
             <dt id="fix-proxy.tls-deprecated-protocols"><code>proxy.tls-deprecated-protocols</code> <span class="fix-kind review">Review</span></dt>
             <dd>
-              <p lang="en">Set every ssl_protocols in /etc/ssh/sshd_config to TLSv1.2 TLSv1.3, then reload nginx</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Connections can no longer be negotiated down to TLS 1.0 or 1.1, which every current browser already refuses, so nothing that can connect today loses anything.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> A client that only speaks TLS 1.0 or 1.1 (a very old Android or Java, an embedded device) stops connecting. If the proxy refuses the new configuration, Hostveil puts the original file back and reloads again. The edit has a checkpoint and rolls back exactly.</p>
+              <p lang="en">Set <code>ssl_protocols</code> to TLSv1.2 TLSv1.3 everywhere in /etc/ssh/sshd_config and reload nginx</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Visitors can no longer connect with an outdated TLS version. Current browsers are not affected.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Very old clients, such as an old Android phone, an old Java program or an embedded device, can no longer connect. If the proxy refuses the new configuration, Hostveil puts the original file back. Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-proxy.traefik-api-insecure"><code>proxy.traefik-api-insecure</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <ul>
                 <li>
               <p lang="en">Remove --api.insecure=true and recreate app now (recommended)</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The unauthenticated dashboard, and the map of every router and backend it shows, stops being served to anyone who reaches port 8080.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> The dashboard is gone until you expose <code>api@internal</code> through a router with authentication. The edit has a checkpoint and rolls back exactly. Recreating app drops every connection through this proxy for the seconds it takes to start.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The open dashboard is gone, so strangers can no longer see what runs behind the proxy.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> You cannot use the dashboard until you add a router for <code>api@internal</code> with a login. Hostveil can roll this back. Every connection through this proxy drops for a few seconds while app is recreated.</p>
                 </li>
                 <li>
-              <p lang="en">Remove --api.insecure=true; recreate app yourself</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The unauthenticated dashboard, and the map of every router and backend it shows, stops being served to anyone who reaches port 8080.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> The dashboard is gone until you expose <code>api@internal</code> through a router with authentication. The edit has a checkpoint and rolls back exactly. The running container does not change until you run <code>docker compose up -d app</code>.</p>
+              <p lang="en">Remove --api.insecure=true, and recreate app later yourself</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The open dashboard is gone, so strangers can no longer see what runs behind the proxy.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> You cannot use the dashboard until you add a router for <code>api@internal</code> with a login. Hostveil can roll this back. The running container does not change until you run <code>docker compose up -d app</code>.</p>
                 </li>
               </ul>
             </dd>
@@ -1765,9 +1765,9 @@
           <dl class="fix-actions">
             <dt id="fix-proxmox.enterprise-repo-unsubscribed"><code>proxmox.enterprise-repo-unsubscribed</code> <span class="fix-kind review">Review</span></dt>
             <dd>
-              <p lang="en">Rewrite /etc/apt/sources.list.d/pve-enterprise.list to the pve-no-subscription repository</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> apt can reach Proxmox's packages again, so the kernel, QEMU and the management stack start receiving the security updates that have been silently refused.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> The no-subscription repository is the one Proxmox describes as less tested than enterprise and not recommended for production. The next <code>apt full-upgrade</code> may bring a lot of Proxmox packages at once, after months of none: run it while you can reboot. If you have a subscription, add the key instead (<code>pvesubscription set &lt;key&gt;</code>) and roll this back. The edit has a checkpoint.</p>
+              <p lang="en">Change /etc/apt/sources.list.d/pve-enterprise.list to the no-subscription repository</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> apt can download Proxmox updates again, including security fixes for the kernel and QEMU.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Proxmox tests these packages less than the enterprise ones and does not recommend them for production. The next <code>apt full-upgrade</code> may install many packages at once, so run it when you can reboot. If you have a subscription, add its key with <code>pvesubscription set &lt;key&gt;</code> instead of applying this. Hostveil can roll this back.</p>
             </dd>
           </dl>
           <h3>쿠버네티스</h3>
@@ -1775,59 +1775,59 @@
             <dt id="fix-kube.anonymous-auth"><code>kube.anonymous-auth</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">Write /etc/rancher/k3s/config.yaml.d/99-hostveil-anonymous-auth.yaml and restart k3s</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Requests with no credential are refused instead of reaching RBAC as system:anonymous, so a stray binding for anonymous users stops being the whole cluster.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Anything that talks to the API server or the kubelet without credentials; a monitoring scrape, a health check against a path other than /livez, /readyz or /healthz; starts getting 401s. The drop-in is a new file with a checkpoint; rolling it back deletes it and restarts k3s. Restarting k3s makes the API unavailable for the seconds it takes to start; running pods keep running. If k3s will not start with the new file, Hostveil removes it and starts k3s again.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Requests without credentials are refused, even if a permission rule allows anonymous users.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Anything that connects to the API server or the kubelet without credentials, such as a monitoring tool or a health check, is refused with error 401. The Kubernetes API is unavailable for a few seconds while k3s restarts, but running pods keep running. If k3s does not start with the new file, Hostveil removes the file and starts k3s again. Hostveil can roll this back. Rolling back restarts k3s again.</p>
             </dd>
             <dt id="fix-kube.kubeconfig-readable"><code>kube.kubeconfig-readable</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">chmod /var/run/docker.sock to 0600</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Local accounts and services lose the cluster-admin credentials, and with them the privileged pod that is root on this host.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> kubectl stops working for anyone who used this file without sudo; give them a kubeconfig of their own. k3s writes this file again at every start from its write-kubeconfig-mode setting, so this lasts until k3s restarts. Make it permanent by setting <code>write-kubeconfig-mode: "0600"</code> where the current mode is set, command: --api.insecure=true. The old mode is checkpointed.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Other accounts on this host can no longer use this file to control the cluster or become root.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Anyone who runs kubectl without sudo loses access until you give them a kubeconfig of their own. k3s writes this file again at every start, so the change is lost when k3s restarts. To make it permanent, set <code>write-kubeconfig-mode: "0600"</code> where the mode is set now (command: --api.insecure=true). Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-kube.secrets-unencrypted"><code>kube.secrets-unencrypted</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">Write /etc/rancher/k3s/config.yaml.d/99-hostveil-secrets-encryption.yaml, enable encryption, rotate the keys, and restart k3s</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Every Secret in the datastore is encrypted, the ones already there included, so a copied /var/lib/rancher/k3s or a shipped snapshot no longer hands over every password the cluster holds.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> This cannot be rolled back: once Secrets are rewritten encrypted, removing the setting leaves them unreadable, so the way back is <code>k3s secrets-encrypt disable</code> and a rotation, by hand. It restarts k3s twice, which makes the API unavailable for the seconds each takes, and rewrites every Secret; running pods keep running. If a step fails, Hostveil stops there and says which. The earlier steps stay applied.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> All Secrets in the k3s database are encrypted, including existing ones, so a snapshot of the database no longer reveals them. The key is stored under /var/lib/rancher/k3s, so a copy of that whole directory still does.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Hostveil cannot roll this back. The encrypted Secrets cannot be read if you only remove the setting. To undo it, run <code>k3s secrets-encrypt disable</code> and rotate the keys yourself. k3s restarts twice, and the Kubernetes API is unavailable for a few seconds each time. Running pods keep running. If a step fails, Hostveil stops and tells you which one, and the earlier steps stay applied.</p>
             </dd>
             <dt id="fix-kube.token-readable"><code>kube.token-readable</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">chmod /var/run/docker.sock to 0600</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> No local account can read the token any more, so none of them can hand the cluster to a machine of their choosing from here on.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> It has already been readable, so anything that copied it can still join a node. Rotate it after this (<code>k3s token rotate</code>), which Hostveil does not do because it changes what every joining node has to present. The old mode is checkpointed.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Other accounts on this host can no longer read the token and use it to add a machine to the cluster.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Hostveil can roll this back. Someone may already have copied the token, and a copy works until you replace the token with <code>k3s token rotate</code>. Hostveil does not do that, because every machine that joins later needs the new token.</p>
             </dd>
           </dl>
           <h3>포렌식</h3>
           <dl class="fix-actions">
             <dt id="fix-forensic.audit-identity-unaudited"><code>forensic.audit-identity-unaudited</code> <span class="fix-kind review">Review</span></dt>
             <dd>
-              <p lang="en">Write identity watch rules to /etc/audit/rules.d/91-hostveil-identity.rules and load them</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Writes to /etc/passwd, /etc/shadow, /etc/sudoers, and /etc/ssh/sshd_config are recorded by the kernel with the user and process that made them.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> These four files change rarely, so audit log volume stays small. Review records with <code>ausearch -k hostveil-identity -i</code>. The rule file is a checkpoint; rolling it back removes the rules and reloads.</p>
+              <p lang="en">Write audit rules to /etc/audit/rules.d/91-hostveil-identity.rules and load them</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The audit log shows which user and which program changed /etc/passwd, /etc/shadow, /etc/sudoers or /etc/ssh/sshd_config.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> These files rarely change, so the audit log grows very little. To see the records, run <code>ausearch -k hostveil-identity -i</code>. Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-forensic.journald-retention"><code>forensic.journald-retention</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">Set MaxRetentionSec=90day in /etc/systemd/journald.conf.d/90-hostveil-forensic.conf and restart journald</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Entries from the last three months stay available, which covers the weeks most intrusions go unnoticed.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> The journal keeps more history and uses more disk, still within its SystemMaxUse cap. The drop-in is a new file with a checkpoint; rolling it back deletes it and restarts journald.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> You can look back up to 90 days, which helps when a break-in is noticed late.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> The log uses more disk space but stays within its size limit (SystemMaxUse). Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-forensic.journald-volatile"><code>forensic.journald-volatile</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">Set Storage=persistent in /etc/systemd/journald.conf.d/90-hostveil-forensic.conf and restart journald</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Logins, service starts and errors survive a reboot, so the record of what happened before one is still there when someone looks.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> The journal now uses disk under /var/log/journal, capped by journald at 10% of the filesystem (4GB at most) unless SystemMaxUse says otherwise. The drop-in is a new file with a checkpoint; rolling it back deletes it and restarts journald.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> You can still look up logins, service starts and errors from before a reboot.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> The log now uses disk space under /var/log/journal, by default at most 10% of that filesystem and never more than 4 GB. SystemMaxUse changes this limit. Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-forensic.logrotate-short"><code>forensic.logrotate-short</code> <span class="fix-kind review">Review</span></dt>
             <dd>
               <p lang="en">Raise the rotate count in /etc/logrotate.d/rsyslog to cover 90 days</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Authentication and web access logs reach back three months, which covers the weeks most intrusions go unnoticed.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Rotated logs are compressed, but a busy web server's three months can still be gigabytes. The file belongs to a package, so its next upgrade asks whether to keep your version. The edit is a checkpoint and rolls back.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> The logs this file manages go back 90 days, which helps when a break-in is noticed late.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> Three months of logs from a busy web server can take several gigabytes. This file comes from a package, so a later upgrade may ask whether to keep your version. Hostveil can roll this back.</p>
             </dd>
             <dt id="fix-forensic.service-exec-unaudited"><code>forensic.service-exec-unaudited</code> <span class="fix-kind review">Review</span></dt>
             <dd>
-              <p lang="en">Write an execve rule for uid 33 to /etc/audit/rules.d/90-hostveil-service-exec.rules and load it</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Every program the web server's account starts is recorded with its time and arguments, so a webshell's first command is on record.</p>
-              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> A web application that legitimately starts programs; an image converter, a PDF renderer, a git-backed wiki; writes an audit record each time it does; watch <code>ausearch -k hostveil-svc-exec</code> for a day after applying. The rule file is a checkpoint; rolling it back removes the rule and reloads.</p>
+              <p lang="en">Write an audit rule for uid 33 to /etc/audit/rules.d/90-hostveil-service-exec.rules and load it</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Every program the web server's account starts is recorded with its time and arguments. If an attacker breaks in through a web application, that includes the commands they run.</p>
+              <p class="fix-warning" lang="en"><span aria-hidden="true">⚠</span> A web application that starts programs itself, such as an image converter, a PDF generator or a wiki that uses git, adds a record each time. After you apply this, run <code>ausearch -k hostveil-svc-exec</code> for a day to see how many there are. Hostveil can roll this back.</p>
             </dd>
           </dl>
           <h3>백업</h3>
@@ -1835,7 +1835,7 @@
             <dt id="fix-backup.credentials-exposed"><code>backup.credentials-exposed</code> <span class="fix-kind">Auto</span></dt>
             <dd>
               <p lang="en">chmod /var/run/docker.sock to 0600</p>
-              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Removes group and world access from the backup credential file so other local accounts cannot read repository passphrases or storage keys.</p>
+              <p class="fix-benefit" lang="en"><span aria-hidden="true">✓</span> Other accounts on this host can no longer read the passphrase and storage keys in it.</p>
             </dd>
           </dl>
 
