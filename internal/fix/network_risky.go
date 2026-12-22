@@ -165,14 +165,14 @@ func buildTightenKubeToken(f model.Finding) (Fix, error) {
 		return Fix{}, fmt.Errorf("finding %s names no token file", f.ID)
 	}
 	return Fix{
-		Label: "Make the k3s join token readable only by root", Kind: model.RemediationReview,
+		Label: "Let only root read the k3s join token", Kind: model.RemediationReview,
 		Actions: []Action{{
 			Label: "chmod " + p + " to 0600",
-			Benefit: "No local account can read the token any more, so none of them can hand the cluster to a " +
-				"machine of their choosing from here on.",
-			Warning: "It has already been readable, so anything that copied it can still join a node. Rotate it " +
-				"after this (`k3s token rotate`), which Hostveil does not do because it changes what every " +
-				"joining node has to present. The old mode is checkpointed.",
+			Benefit: "Other accounts on this host can no longer read the token and use it to add " +
+				"a machine to the cluster.",
+			Warning: canRollBack + " Someone may already have copied the token, and a copy works " +
+				"until you replace the token with `k3s token rotate`. Hostveil does not do that, " +
+				"because every machine that joins later needs the new token.",
 			Kind: ActionMode, Paths: []string{p},
 			Mode: func(cur fs.FileMode) fs.FileMode { return tighten(cur, 0o600) },
 		}},
@@ -190,26 +190,26 @@ func buildTightenKubeconfig(f model.Finding) (Fix, error) {
 		return Fix{}, fmt.Errorf("finding %s names no kubeconfig", f.ID)
 	}
 	mask, mode := fs.FileMode(0o600), "0600"
-	durable := "k3s writes this file again at every start from its write-kubeconfig-mode setting, so this lasts " +
-		"until k3s restarts. Make it permanent by setting `write-kubeconfig-mode: \"0600\"`"
+	durable := "k3s writes this file again at every start, so the change is lost when k3s " +
+		"restarts. To make it permanent, set `write-kubeconfig-mode: \"0600\"`"
 	if setIn := f.Evidence["set-in"]; setIn != "" {
-		durable += " where the current mode is set, " + setIn + "."
+		durable += " where the mode is set now (" + setIn + ")."
 	} else {
 		durable += " in /etc/rancher/k3s/config.yaml."
 	}
 	if p == k0sAdminConf {
 		mask, mode = 0o640, "0640"
-		durable = "k0s does not rewrite it, so this lasts."
+		durable = "k0s does not write this file again, so the change lasts."
 	}
 	return Fix{
-		Label: "Stop every account reading the cluster-admin kubeconfig", Kind: model.RemediationReview,
+		Label: "Stop other accounts from reading the Kubernetes admin credentials", Kind: model.RemediationReview,
 		IndividualOnly: true,
 		Actions: []Action{{
 			Label: "chmod " + p + " to " + mode,
-			Benefit: "Local accounts and services lose the cluster-admin credentials, and with them the " +
-				"privileged pod that is root on this host.",
-			Warning: "kubectl stops working for anyone who used this file without sudo; give them a " +
-				"kubeconfig of their own. " + durable + " The old mode is checkpointed.",
+			Benefit: "Other accounts on this host can no longer use this file to control the " +
+				"cluster or become root.",
+			Warning: "Anyone who runs kubectl without sudo loses access until you give them a " +
+				"kubeconfig of their own. " + durable + " " + canRollBack,
 			Kind: ActionMode, Paths: []string{p},
 			Mode: func(cur fs.FileMode) fs.FileMode { return tighten(cur, mask) },
 		}},

@@ -66,13 +66,18 @@ var declineReasons = map[string]string{
 		"your Cloudflare account, which Hostveil does not have.",
 
 	// proxy
-	"proxy.crowdsec-no-bouncer": "Choosing between a firewall bouncer and a reverse-proxy bouncer depends on which firewall backend and proxy this host runs, and installing packages is an operator decision.",
+	"proxy.crowdsec-no-bouncer": "The right bouncer depends on the firewall and the proxy you " +
+		"use, so Hostveil leaves the choice to you.",
 
 	// accounts
-	"proxmox.webui-open":         "Which network is the management network is not written anywhere Hostveil can read, and a wrong guess locks you out of the hypervisor's interface; LISTEN_IP also breaks clusters across subnets.",
-	"proxmox.root-no-tfa":        "A second factor is a device a person holds, and Hostveil must never enrol a credential on anyone's behalf.",
-	"proxmox.lxc-privileged":     "Converting a privileged LXC container to unprivileged requires backing up and restoring it with UID remapping, which cannot be done as a single file edit.",
-	"proxmox.lxc-weak-isolation": "Removing LXC nesting, mount, or AppArmor overrides can break workloads running inside the guest until migrated to an unprivileged container or VM.",
+	"proxmox.webui-open": "Hostveil cannot know which network you manage this host from, " +
+		"and a wrong guess would lock you out of the web interface.",
+	"proxmox.root-no-tfa": "A second factor is an app or a device that you hold, so only " +
+		"you can register it.",
+	"proxmox.lxc-privileged": "The container has to be backed up and restored as a new one, " +
+		"which Hostveil does not do.",
+	"proxmox.lxc-weak-isolation": "Programs in the container may need these settings, so removing " +
+		"them can stop the programs from working.",
 	"accounts.sudo-nopasswd": "`sudo -l` shows that the rule exists but not which file, line or " +
 		"group it comes from, so Hostveil does not know what to edit.",
 	"accounts.duplicate-uid": "Changing a UID also means changing the owner of every file the " +

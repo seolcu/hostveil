@@ -67,7 +67,7 @@ var agentBenefit = map[string]string{
 		"approval. If this sets `tools.exec.security` to `deny`, it cannot run any.",
 	"agent.elevated-enabled": "The agent can no longer leave its sandbox to run commands directly " +
 		"on this host.",
-	"agent.control-ui-insecure": "The control UI checks who is connecting again.",
+	"agent.control-ui-insecure": "The control UI checks again who is connecting.",
 	"agent.ssrf-private-network": "The agent's browser can no longer open addresses inside your " +
 		"private network.",
 	"agent.sandbox-off": "Tools run in a container for every session except your own direct chat. " +

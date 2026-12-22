@@ -48,7 +48,7 @@ func (c *Checker) auditLXC() ([]model.Finding, string) {
 		out = append(out, auditLXCConfig(ctid, p, data)...)
 	}
 	if len(unread) > 0 {
-		return out, "could not read " + check.ListPaths(unread) + " in " + pveLXCDir + "; those containers were not audited"
+		return out, "could not read " + check.ListPaths(unread) + " in " + pveLXCDir + "; those containers were not checked"
 	}
 	return out, ""
 }
@@ -102,8 +102,12 @@ func auditLXCConfig(ctid, path string, data []byte) []model.Finding {
 			model.SourceProxmox,
 			model.RemediationManual,
 			model.WithService(subject),
-			model.WithDescription("This LXC container does not set `unprivileged: 1`. Container root maps directly to UID 0 on the Proxmox host, so a container breakout grants full hypervisor root access."),
-			model.WithHowToFix("Back up container "+ctid+" (`vzdump "+ctid+"`) and restore it as an unprivileged container (`pct restore <newid> <archive> --unprivileged 1`), then test and retire the privileged copy."),
+			model.WithDescription("Root in this container is also root on the Proxmox host, "+
+				"because its config does not set `unprivileged: 1`. An attacker who breaks out of "+
+				"the container controls the host."),
+			model.WithHowToFix("Back up container "+ctid+" with `vzdump "+ctid+"` and restore it "+
+				"as a new, unprivileged one with `pct restore <newid> <archive> --unprivileged 1`. "+
+				"Test the new container before you delete the old one."),
 			model.WithEvidence("ctid", ctid),
 			model.WithEvidence("config", path),
 		))
@@ -124,13 +128,17 @@ func auditLXCConfig(ctid, path string, data []byte) []model.Finding {
 	if len(risky) > 0 {
 		out = append(out, model.NewFinding(
 			"proxmox.lxc-weak-isolation",
-			"Proxmox LXC container disables isolation safeguards",
+			"Proxmox LXC container turns off isolation",
 			model.SeverityMedium,
 			model.SourceProxmox,
 			model.RemediationManual,
 			model.WithService(subject),
-			model.WithDescription("Container "+subject+" enables risky isolation overrides ("+strings.Join(risky, ", ")+"), widening the kernel and AppArmor surface reachable from inside the guest."),
-			model.WithHowToFix("Remove `lxc.apparmor.profile: unconfined` and avoid `nesting=1` or `mount=` on privileged containers; move workloads that need Docker or nested mounts into a VM or an unprivileged container."),
+			model.WithDescription("The config of "+subject+" contains "+
+				strings.Join(risky, ", ")+". This gives the container more access to the host's "+
+				"kernel, which makes it easier for an attacker to break out."),
+			model.WithHowToFix("Remove `lxc.apparmor.profile: unconfined`, and turn off "+
+				"`nesting=1` and `mount=` if the container is privileged. If it needs them, for "+
+				"example to run Docker, move that work to a VM or an unprivileged container."),
 			model.WithEvidence("ctid", ctid),
 			model.WithEvidence("config", path),
 			model.WithEvidence("settings", strings.Join(risky, ", ")),

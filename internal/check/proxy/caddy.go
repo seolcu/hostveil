@@ -256,18 +256,18 @@ func auditHostCaddy(root string) (findings []model.Finding, browse []string, gap
 	if _, err := os.Stat(entry); err != nil {
 		if os.IsNotExist(err) {
 			if js, _ := filepath.Glob(filepath.Join(root, "*.json")); len(js) > 0 {
-				return nil, nil, "Caddy is configured with JSON (" + strings.Join(js, ", ") + "), which is not audited", false
+				return nil, nil, "Caddy is configured with JSON (" + strings.Join(js, ", ") + "), which is not checked", false
 			}
 			return nil, nil, "", false
 		}
-		return nil, nil, "could not read " + entry + "; Caddy's configuration was not audited; re-run with sudo", false
+		return nil, nil, "could not read " + entry + "; Caddy's configuration was not checked; re-run with sudo", false
 	}
 	a := auditCaddyfile(entry, func(p string) (string, bool) { return p, true })
 	if len(a.files) == 0 {
-		return nil, nil, "could not read " + entry + "; Caddy's configuration was not audited; re-run with sudo", false
+		return nil, nil, "could not read " + entry + "; Caddy's configuration was not checked; re-run with sudo", false
 	}
 	if len(a.unread) > 0 {
-		gap = "could not read " + strings.Join(a.unread, ", ") + "; directives there were not audited; re-run with sudo"
+		gap = "could not read " + strings.Join(a.unread, ", ") + "; directives there were not checked; re-run with sudo"
 	}
 	if exposed, _ := adminExposed(a.admin); exposed {
 		findings = append(findings, caddyAdminFinding(a.admin, "admin "+a.admin+" in "+a.adminFile,
@@ -337,14 +337,14 @@ func auditContainerCaddy(p compose.Project, name string, svc compose.Service) (f
 	var a caddyAudit
 	switch host, mounted := containerPath(svc, cfg); {
 	case strings.HasSuffix(strings.ToLower(cfg), ".json"):
-		gap = "service " + name + " runs Caddy with a JSON configuration (" + cfg + "), which is not audited"
+		gap = "service " + name + " runs Caddy with a JSON configuration (" + cfg + "), which is not checked"
 	case mounted:
 		a = auditCaddyfile(host, func(q string) (string, bool) { return containerPath(svc, q) })
 		switch {
 		case len(a.files) == 0:
-			gap = "could not read " + host + " (service " + name + "'s Caddyfile); its configuration was not audited"
+			gap = "could not read " + host + " (service " + name + "'s Caddyfile); its configuration was not checked"
 		case len(a.unread) > 0:
-			gap = "could not read " + strings.Join(a.unread, ", ") + "; directives there were not audited"
+			gap = "could not read " + strings.Join(a.unread, ", ") + "; directives there were not checked"
 		}
 	case cfg != caddyDefaultConfig:
 		gap = "service " + name + " reads its Caddyfile from " + cfg + ", which is not a bind mount Hostveil can read"
@@ -384,18 +384,20 @@ func auditContainerCaddy(p compose.Project, name string, svc compose.Service) (f
 }
 
 func caddyAdminFinding(addr, where string, sev model.Severity, service, file string, extra ...model.FindingOption) model.Finding {
-	desc := "Caddy's admin API is listening on " + strconv.Quote(addr) + " beyond loopback. " +
-		"It has no authentication, and it is not a status page: a single request can read the running configuration or replace it, " +
-		"which means anyone who reaches the port can reroute every site this proxy serves, point it at a server of their own, or turn it off."
+	desc := "Caddy's admin API listens on " + strconv.Quote(addr) + ", so other machines or " +
+		"containers can reach it. It has no login. Anyone who reaches it can read or replace the " +
+		"proxy's whole configuration, for example to send your visitors to another server."
 	if service != "" && sev != model.SeverityHigh {
-		desc += " The port is not published to the host, so reaching it takes a foothold in another container on the same network first, which is exactly what a compromised neighbour has."
+		desc += " The port is not published on every address of the host, so an attacker most " +
+			"likely needs control of another container on the same network first."
 	}
-	fix := "Set the global option back to the default (`admin localhost:2019`), or `admin off` if nothing calls the API, then `systemctl reload caddy`. " +
-		"If something off the host manages Caddy, use the `remote` admin listener, which requires client certificates, and keep this one on loopback."
+	fix := "Set `admin localhost:2019` in the global options of the Caddyfile, or `admin off` if " +
+		"nothing uses the API, and run `systemctl reload caddy`. To manage Caddy from another " +
+		"machine, use its `remote` admin listener, which requires client certificates."
 	if service != "" {
-		fix = "Keep the admin address on loopback: remove the non-loopback CADDY_ADMIN value or `admin` option (" + where + "), " +
-			"and do not publish port 2019. Recreate the container afterwards: Caddy reads this at start. " +
-			"If something outside the container manages Caddy, use the `remote` admin listener, which requires client certificates."
+		fix = "Remove the setting that opens the admin address (" + where + "), do not publish port " +
+			"2019, and recreate the container. To manage Caddy from another machine, use its " +
+			"`remote` admin listener, which requires client certificates."
 	}
 	opts := []model.FindingOption{
 		model.WithDescription(desc),
@@ -417,10 +419,10 @@ func caddyAdminFinding(addr, where string, sev model.Severity, service, file str
 		kind = model.RemediationReview
 		opts = append(opts, model.WithMetadata("caddy_host", "true"))
 	} else {
-		opts = append(opts, model.WithWhyNoFix("Hostveil rewrites the admin address in a host Caddyfile and reloads Caddy; "+
-			"inside a container the address comes from CADDY_ADMIN or a mounted file read only at start."))
+		opts = append(opts, model.WithWhyNoFix("Hostveil can change this address only in the "+
+			"Caddyfile of a Caddy installed on the host. This one runs in a container."))
 	}
 	return model.NewFinding("proxy.admin-api-exposed",
-		"The reverse proxy's admin API is reachable without authentication",
+		"Caddy's admin API is open without a login",
 		sev, model.SourceProxy, kind, opts...)
 }

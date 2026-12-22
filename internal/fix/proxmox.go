@@ -30,13 +30,13 @@ func buildProxmoxNoSubscription(f model.Finding) (Fix, error) {
 	}
 	return Fix{Label: "Switch to the no-subscription repository", Kind: model.RemediationReview, IndividualOnly: true,
 		Actions: []Action{{
-			Label: "Rewrite " + p + " to the pve-no-subscription repository",
-			Benefit: "apt can reach Proxmox's packages again, so the kernel, QEMU and the management stack start " +
-				"receiving the security updates that have been silently refused.",
-			Warning: "The no-subscription repository is the one Proxmox describes as less tested than enterprise and " +
-				"not recommended for production. The next `apt full-upgrade` may bring a lot of Proxmox packages at " +
-				"once, after months of none: run it while you can reboot. If you have a subscription, add the key " +
-				"instead (`pvesubscription set <key>`) and roll this back. The edit has a checkpoint.",
+			Label: "Change " + p + " to the no-subscription repository",
+			Benefit: "apt can download Proxmox updates again, including security fixes for the " +
+				"kernel and QEMU.",
+			Warning: "Proxmox tests these packages less than the enterprise ones and does not " +
+				"recommend them for production. The next `apt full-upgrade` may install many " +
+				"packages at once, so run it when you can reboot. If you have a subscription, add " +
+				"its key with `pvesubscription set <key>` instead of applying this. " + canRollBack,
 			Kind: ActionEdit, Path: p,
 			Transform: func(in []byte) ([]byte, error) {
 				out, changed := rewriteProxmoxEnterprise(in)

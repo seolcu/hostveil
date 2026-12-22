@@ -46,7 +46,7 @@ func (c *Checker) auditScanProtection(ctx context.Context, r platform.CommandRun
 	enabled, unread := c.nginxJailEnabled()
 	if len(unread) > 0 {
 		cov.Missed(0, "could not read "+strings.Join(unread, ", ")+
-			"; fail2ban's jail configuration was not audited; re-run with sudo")
+			"; fail2ban's jail configuration was not checked; re-run with sudo")
 		return nil
 	}
 	if enabled {
@@ -67,13 +67,19 @@ var crowdsecBouncerUnits = []string{
 func crowdsecNoBouncerFinding() model.Finding {
 	return model.NewFinding(
 		"proxy.crowdsec-no-bouncer",
-		"CrowdSec is installed without an active bouncer",
+		"CrowdSec is installed, but no bouncer was found",
 		model.SeverityMedium,
 		model.SourceProxy,
 		model.RemediationManual,
-		model.WithDescription("CrowdSec inspects logs and records attack decisions, and a bouncer enforces them. Without a firewall or reverse-proxy bouncer installed, detected scanners and brute-force sources are never blocked."),
-		model.WithHowToFix("Install a bouncer such as `apt install crowdsec-firewall-bouncer-nftables` (or `crowdsec-firewall-bouncer-iptables` / `crowdsec-nginx-bouncer`) and verify it is running with `cscli bouncers list`."),
-		model.WithWhyNoFix("Choosing between a firewall bouncer and a reverse-proxy bouncer depends on which firewall backend and proxy this host runs, and installing packages is an operator decision."),
+		model.WithDescription("CrowdSec finds attackers in the logs, but a separate program "+
+			"called a bouncer has to block them. Hostveil found no firewall or nginx bouncer service "+
+			"here, so the attackers CrowdSec finds may not be blocked."),
+		model.WithHowToFix("Run `cscli bouncers list` to see whether another bouncer is "+
+			"connected. If not, install one, for example `crowdsec-firewall-bouncer-nftables`, "+
+			"`crowdsec-firewall-bouncer-iptables` or `crowdsec-nginx-bouncer` with `apt install`, "+
+			"and check the list again."),
+		model.WithWhyNoFix("The right bouncer depends on the firewall and the proxy you use, so "+
+			"Hostveil leaves the choice to you."),
 	)
 }
 
@@ -204,13 +210,13 @@ func logTarget(v string) string {
 func scanProtectionFinding(accessLog, errorLog []string) model.Finding {
 	opts := []model.FindingOption{
 		model.WithDescription(
-			"fail2ban is installed, but its nginx-botsearch jail is not enabled. That jail is built specifically " +
-				"to catch repeated requests for nonexistent or known-vulnerable paths: /wp-login.php, /.env, " +
-				"/phpmyadmin, and the rest of the pattern behind most automated reconnaissance, and ban the " +
-				"source. Right now nginx answers that traffic with its own 404 and nothing else happens."),
+			"fail2ban is installed, but its nginx-botsearch jail is off. That jail bans addresses " +
+				"that keep asking for pages that do not exist, such as /wp-login.php or /phpmyadmin. " +
+				"Bots do this to look for weak software."),
 		model.WithHowToFix(
-			"Enable it: write a drop-in under /etc/fail2ban/jail.d/ setting `enabled = true` for " +
-				"[nginx-botsearch], then `fail2ban-client reload`."),
+			"Create a file in /etc/fail2ban/jail.d/ with a `[nginx-botsearch]` section that sets " +
+				"`enabled = true`, `backend = auto` and a `logpath` naming your nginx access and " +
+				"error logs. Then run `fail2ban-client reload`."),
 	}
 	if len(accessLog) > 0 {
 		opts = append(opts, model.WithEvidence("access-log", strings.Join(accessLog, ",")))
@@ -219,6 +225,6 @@ func scanProtectionFinding(accessLog, errorLog []string) model.Finding {
 		opts = append(opts, model.WithEvidence("error-log", strings.Join(errorLog, ",")))
 	}
 	return model.NewFinding("proxy.no-scan-jail",
-		"Nothing is watching this proxy for URL/path scanning",
+		"fail2ban does not watch this proxy for scans",
 		model.SeverityMedium, model.SourceProxy, model.RemediationReview, opts...)
 }

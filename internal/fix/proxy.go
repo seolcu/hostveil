@@ -17,21 +17,20 @@ func registerProxy(r *Registry) {
 const scanJailPath = "/etc/fail2ban/jail.d/hostveil-nginx-scan.conf"
 
 func buildEnableScanJail(f model.Finding) (Fix, error) {
-	benefit := "Once fail2ban reloads, an IP that repeatedly requests nonexistent or known-vulnerable paths " +
-		"gets banned automatically; no more finding it and banning it yourself."
-	warning := "Takes effect on the next `fail2ban-client reload`. A shared or NAT'd IP " +
-		"address could ban more than the one visitor responsible for it. This only ever affects HTTP(S) " +
-		"traffic: never SSH, and never the operator's own access to the host."
+	benefit := "An address that keeps asking for pages that do not exist is banned automatically."
+	warning := "People who share an address, such as an office or a mobile network, are all " +
+		"banned together. The ban covers only the web ports, so SSH keeps working. It starts after " +
+		"the next `fail2ban-client reload`. " + canRollBack
 	logLines := scanJailLogLines(f)
 
 	return Fix{
-		Label: "Enable fail2ban's nginx-botsearch jail",
+		Label: "Turn on fail2ban's nginx-botsearch jail",
 		Kind:  model.RemediationReview,
 		Actions: []Action{
 			// First because `fix --all --review` applies it unattended: fail2ban's
 			// own default bantime.
-			scanJailAction("Enable it (fail2ban's own default: 10 minute ban)", benefit, warning, logLines, ""),
-			scanJailAction("Enable it with a longer ban (1 week)", benefit, warning, logLines, "bantime = 1w\n"),
+			scanJailAction("Turn it on with fail2ban's default ban time (usually 10 minutes)", benefit, warning, logLines, ""),
+			scanJailAction("Turn it on with a ban of one week", benefit, warning, logLines, "bantime = 1w\n"),
 		},
 	}, nil
 }

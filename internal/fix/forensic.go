@@ -26,8 +26,8 @@ var journaldRestart = [][]string{{"systemctl", "restart", "systemd-journald"}}
 func journaldDropInFix(f model.Finding, key, value, label, benefit, warning string) (Fix, error) {
 	p := f.Metadata["journald_dropin"]
 	if p == "" {
-		return Fix{}, fmt.Errorf("Hostveil found no file name under /etc/systemd/journald.conf.d/ "+
-			"that journald would read last, so a file written for %s would be overridden", f.ID)
+		return Fix{}, fmt.Errorf("journald already reads files under "+
+			"/etc/systemd/journald.conf.d/ that would override one written for %s", f.ID)
 	}
 	return Fix{
 		FindingID: f.ID,

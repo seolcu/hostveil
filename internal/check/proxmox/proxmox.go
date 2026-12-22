@@ -46,7 +46,7 @@ func (c *Checker) Available(context.Context, platform.Env) (bool, string) {
 	if fi, err := os.Stat(c.path("/etc/pve")); err == nil && fi.IsDir() {
 		return true, ""
 	}
-	return false, "not a Proxmox VE host; no /etc/pve"
+	return false, "not a Proxmox VE host (no /etc/pve)"
 }
 
 // Check audits each surface and reports the ones it could not read.
@@ -103,7 +103,7 @@ func (c *Checker) auditWebUI() ([]model.Finding, string) {
 	case os.IsNotExist(err):
 		// Absent is the package default.
 	default:
-		return nil, "could not read " + pveproxyDefaults + "; the web interface's access list was not audited"
+		return nil, "could not read " + pveproxyDefaults + "; the web interface's access list was not checked"
 	}
 
 	if ip := strings.Trim(strings.TrimSpace(vars["LISTEN_IP"]), "[]"); ip != "" && !isWildcardIP(ip) {
@@ -118,13 +118,15 @@ func (c *Checker) auditWebUI() ([]model.Finding, string) {
 
 	opts := []model.FindingOption{
 		model.WithDescription(
-			"The Proxmox VE web interface and API (pveproxy, port 8006) listen on every address and accept a login from anywhere that can route to them; the package default. " +
-				"Behind that login is every guest, every disk and the host's own shell, and the usual account is root@pam with the host's root password, " +
-				"so the only thing between the LAN (or wherever else 8006 reaches) and the whole hypervisor is one password."),
+			"The web interface and API on port 8006 accept logins from every machine that can " +
+				"reach this host. Whoever logs in as an administrator controls all guests, all disks " +
+				"and the host itself. The usual account, root@pam, uses the host's root password."),
 		model.WithHowToFix(
-			"Restrict who can reach it in " + pveproxyDefaults + ": `ALLOW_FROM=\"192.168.1.0/24\"`, `DENY_FROM=\"all\"` and `POLICY=\"allow\"` with your management network, then `systemctl restart pveproxy`. " +
-				"On a single node `LISTEN_IP` on the management address works too, but not on a cluster, where the nodes reach each other's pveproxy on addresses that may be in other subnets. " +
-				"A firewall rule for 8006 does the same job from the other side."),
+			"In " + pveproxyDefaults + ", set `ALLOW_FROM=\"192.168.1.0/24\"` with your own network, " +
+				"`DENY_FROM=\"all\"` and `POLICY=\"allow\"`, then run `systemctl restart pveproxy`. A " +
+				"wrong network locks you out of the web interface. A firewall rule for port 8006 " +
+				"also works. On a single node you can set `LISTEN_IP` instead, but in a cluster that " +
+				"can stop the nodes from reaching each other."),
 		model.WithEvidence("port", "8006"),
 	}
 	if err == nil {
@@ -229,27 +231,28 @@ func (c *Checker) auditRootTFA() ([]model.Finding, string) {
 			Users map[string]tfaUser `json:"users"`
 		}
 		if jerr := json.Unmarshal(b, &cfg); jerr != nil {
-			return nil, "could not parse " + tfaConfig + "; root's second factor was not audited"
+			return nil, "could not parse " + tfaConfig + "; root's second factor was not checked"
 		}
 		users = cfg.Users
 	case os.IsNotExist(err):
 		// Written on the first enrolment, so no file means no account has a factor.
 	default:
-		return nil, "could not read " + tfaConfig + "; root's second factor was not audited; re-run with sudo"
+		return nil, "could not read " + tfaConfig + "; root's second factor was not checked; re-run with sudo"
 	}
 	if users["root@pam"].factors() > 0 {
 		return nil, ""
 	}
 	return []model.Finding{model.NewFinding("proxmox.root-no-tfa",
-		"root@pam logs in to Proxmox VE with a password alone",
+		"root@pam logs in to Proxmox VE with only a password",
 		model.SeverityMedium, model.SourceProxmox, model.RemediationManual,
 		model.WithDescription(
-			"root@pam has no enabled second factor; no TOTP, WebAuthn, U2F or Yubico entry in "+tfaConfig+". "+
-				"It is the account that can do everything on the hypervisor, it cannot be renamed, and its password is the host's own root password, "+
-				"so a guessed, reused or phished password is the whole of the host and every guest on it."),
+			"root@pam has no second factor, such as a code from an app or a security key. Anyone "+
+				"who learns the host's root password can control the host and every guest."),
 		model.WithHowToFix(
-			"Log in as root@pam and add a second factor under Datacenter → Permissions → Two Factor (TOTP or a WebAuthn key), then generate recovery keys and store them off the host. "+
-				"Better still, do day-to-day work as a separate admin user in the pve realm with its own second factor, and keep root@pam for emergencies."),
+			"Log in as root@pam, open Datacenter, then Permissions, then Two Factor, and add an "+
+				"authenticator app (TOTP) or a security key (WebAuthn). Create recovery keys and "+
+				"keep them outside this host. For daily work, use a separate admin account with its "+
+				"own second factor."),
 		model.WithEvidence("user", "root@pam"),
 		model.WithEvidence("config", tfaConfig),
 	)}, ""
@@ -264,18 +267,19 @@ const enterpriseHost = "enterprise.proxmox.com"
 func (c *Checker) auditRepos(ctx context.Context, r platform.CommandRunner) ([]model.Finding, string) {
 	enabled, unread := c.enterpriseSources()
 	if len(unread) > 0 {
-		return nil, "could not read " + strings.Join(unread, ", ") + "; the package sources were not audited"
+		return nil, "could not read " + strings.Join(unread, ", ") + "; the package sources were not checked"
 	}
 	if len(enabled) == 0 {
 		return nil, ""
 	}
 
 	if !platform.Has(r, "pvesubscription") {
-		return nil, "an enterprise repository is enabled and pvesubscription is not installed to say whether a subscription covers it"
+		return nil, "an enterprise repository is enabled, but pvesubscription is not installed; " +
+			"whether a subscription covers this host was not checked"
 	}
 	outb, err := r.Run(ctx, "pvesubscription", "get")
 	if err != nil {
-		return nil, "`pvesubscription get` failed, whether the enterprise repository is usable was not audited"
+		return nil, "`pvesubscription get` failed; whether this host can use the enterprise repository was not checked"
 	}
 	status := ""
 	for _, line := range strings.Split(string(outb), "\n") {
@@ -284,7 +288,7 @@ func (c *Checker) auditRepos(ctx context.Context, r platform.CommandRunner) ([]m
 		}
 	}
 	if status == "" {
-		return nil, "`pvesubscription get` printed no status, whether the enterprise repository is usable was not audited"
+		return nil, "`pvesubscription get` printed no status; whether this host can use the enterprise repository was not checked"
 	}
 	if status == "active" {
 		return nil, ""
@@ -292,20 +296,24 @@ func (c *Checker) auditRepos(ctx context.Context, r platform.CommandRunner) ([]m
 	// The fix rewrites one file. PVE's and Ceph's sources are two.
 	kind, why := model.RemediationReview, ""
 	if len(enabled) != 1 {
-		kind, why = model.RemediationManual, "The enterprise repository is enabled in "+strconv.Itoa(len(enabled))+
-			" files, and a fix rewrites one file at a time."
+		kind, why = model.RemediationManual, "The enterprise repository is enabled in "+
+			strconv.Itoa(len(enabled))+" files, and Hostveil changes only one file per fix."
 	}
 	return []model.Finding{model.NewFinding("proxmox.enterprise-repo-unsubscribed",
-		"Proxmox updates come from a repository this host cannot use",
+		"Proxmox's enterprise repository refuses this host",
 		model.SeverityMedium, model.SourceProxmox, kind, model.WithWhyNoFix(why),
 		model.WithDescription(
-			"The enterprise repository is enabled ("+strings.Join(enabled, ", ")+") but the subscription status is \""+status+"\", "+
-				"so every `apt update` is refused by "+enterpriseHost+" and the Proxmox packages (the kernel, QEMU, the management stack) stop receiving updates. "+
-				"Debian's own updates keep arriving, which is what makes the host look patched while the part that runs every guest is not."),
+			"The enterprise repository is enabled ("+strings.Join(enabled, ", ")+"), but the "+
+				"subscription status is \""+status+"\", so the repository refuses this host. Unless "+
+				"another Proxmox repository is enabled, Proxmox's own packages, including the kernel "+
+				"and QEMU, get no updates. Debian's updates still arrive, so the host can look up to "+
+				"date when it is not."),
 		model.WithHowToFix(
-			"Either add a subscription (`pvesubscription set <key>`), or disable the enterprise repository and enable the no-subscription one: "+
-				"set `Enabled: no` in the enterprise .sources file (or comment out the .list line), add the pve-no-subscription repository for your release as described in the Proxmox VE Package Repositories documentation, then `apt update && apt full-upgrade`. "+
-				"The Repositories panel under the node in the web interface does both."),
+			"If you have a subscription, add it with `pvesubscription set <key>`. If not, turn "+
+				"the enterprise repository off (`Enabled: no` in its .sources file, or comment out "+
+				"its line in the .list file) and add the pve-no-subscription repository for your "+
+				"release. Then run `apt update && apt full-upgrade`. You can also change both "+
+				"repositories in the web interface, on the Repositories page of the node."),
 		model.WithEvidence("status", status),
 		model.WithEvidence("sources", strings.Join(enabled, ", ")),
 	)}, ""

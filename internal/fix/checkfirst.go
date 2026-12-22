@@ -52,7 +52,7 @@ var checkFirst = map[string]string{ //nolint:gosec // G101: finding IDs mapped t
 	"proxy.admin-api-exposed":    "Check whether anything on another machine manages Caddy through its admin API.",
 	"proxy.traefik-api-insecure": "Leave this alone if you use the Traefik dashboard and have not yet put it behind a login.",
 
-	"kube.secrets-unencrypted": "Back up /var/lib/rancher/k3s first. This change cannot be rolled back.",
+	"kube.secrets-unencrypted": "Back up /var/lib/rancher/k3s first. " + noRollback,
 	"kube.kubeconfig-readable": "List the accounts that run kubectl without sudo. Each needs a kubeconfig of its own after this.",
 	"kube.anonymous-auth":      "Check whether a monitoring tool reaches the API server or kubelet without credentials.",
 
