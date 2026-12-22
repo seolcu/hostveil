@@ -185,7 +185,7 @@ func (m *appModel) gaugeRow(meterW int) string {
 	s := m.sty()
 	// Nothing ran, so there is no score. An empty meter would read as 0/100.
 	if m.report.Domains != nil && !m.report.Score.Applicable {
-		return s.dim.Render("SECURITY ") + s.dim.Render("N/A: nothing could be scanned")
+		return s.dim.Render("SECURITY ") + s.dim.Render("N/A: no domain could be scanned")
 	}
 	sc := m.report.Score.Overall
 	row := s.dim.Render("SECURITY ") + s.meter(sc, meterW, s.band(sc)) +

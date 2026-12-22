@@ -22,9 +22,7 @@ func markdown(d Doc) string {
 	}
 
 	b.WriteString("---\n\n")
-	fmt.Fprintf(&b, "*Hostveil %s: generated %s. No AI was used to produce this report; "+
-		"every explanation above comes directly from the finding Hostveil detected.*\n",
-		d.Version, d.Generated.Format("2006-01-02 15:04 MST"))
+	b.WriteString("*No AI was used to write this report.*\n")
 
 	return b.String()
 }
@@ -37,7 +35,7 @@ func writeMDSection(b *strings.Builder, sec Section) {
 		b.WriteString(p + "\n\n")
 	}
 	for _, kv := range sec.KV {
-		fmt.Fprintf(b, "- **%s**; %s\n", kv.Key, kv.Value)
+		fmt.Fprintf(b, "- **%s**: %s\n", kv.Key, kv.Value)
 	}
 	if len(sec.KV) > 0 {
 		b.WriteString("\n")
@@ -94,7 +92,7 @@ func writeMDFinding(b *strings.Builder, f FindingBlock) {
 		fmt.Fprintf(b, "**How to fix it.** %s\n\n", f.HowToFix)
 	}
 	if f.WhyNoFix != "" {
-		fmt.Fprintf(b, "**Why Hostveil won't do this for you.** %s\n\n", f.WhyNoFix)
+		fmt.Fprintf(b, "**Why there is no automatic fix.** %s\n\n", f.WhyNoFix)
 	}
 	if f.FixBenefit != "" {
 		fmt.Fprintf(b, "**Benefit.** %s\n\n", f.FixBenefit)

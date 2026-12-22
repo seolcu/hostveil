@@ -26,7 +26,7 @@ func Text(r model.Report, opts Options) string {
 
 	// No domain ran, so the number would be arbitrary.
 	if !r.Score.Applicable {
-		fmt.Fprintf(&b, "%sSecurity score: %sN/A; no domain could be scanned%s\n\n", c.bold, c.dim, c.reset)
+		fmt.Fprintf(&b, "%sSecurity score: %sN/A: no domain could be scanned%s\n\n", c.bold, c.dim, c.reset)
 	} else {
 		fmt.Fprintf(&b, "%sSecurity score: %s%d/100%s%s\n",
 			c.bold, scoreColor(c, r.Score.Overall), r.Score.Overall, c.reset,
@@ -124,13 +124,13 @@ func nextSteps(active []model.Finding, opts Options) string {
 	fmt.Fprintf(&b, "\n%sNext:%s\n", c.bold, c.reset)
 	if auto > 0 {
 		// First because it needs no decision from the operator.
-		fmt.Fprintf(&b, "  %shostveil fix --all%s        apply the %d safe fix(es); each is previewed and reversible\n",
+		fmt.Fprintf(&b, "  %shostveil fix --all%s        apply the safe (Auto) fixes (%d); each can be rolled back\n",
 			c.green, c.reset, auto)
 	}
-	fmt.Fprintf(&b, "  %shostveil explain <id>%s     what a finding means and why it matters\n", c.green, c.reset)
+	fmt.Fprintf(&b, "  %shostveil explain <id>%s     what a finding means and how to fix it\n", c.green, c.reset)
 	fmt.Fprintf(&b, "  %shostveil fix <id>%s         preview one fix and apply it after confirming\n", c.green, c.reset)
 	if !opts.Verbose {
-		fmt.Fprintf(&b, "  %shostveil scan -v%s          show every finding's description and fix guidance\n", c.green, c.reset)
+		fmt.Fprintf(&b, "  %shostveil scan -v%s          show each finding's description and how to fix it\n", c.green, c.reset)
 	}
 	return b.String()
 }

@@ -497,7 +497,7 @@ func TestNonReversibleCheckpointOffersNoRollback(t *testing.T) {
 	if am.mode != modeMessage {
 		t.Errorf("expected an explanatory message, got mode %v", am.mode)
 	}
-	if !strings.Contains(am.status, "nothing to restore") {
+	if !strings.Contains(am.status, "no backup") {
 		t.Errorf("unexpected status: %q", am.status)
 	}
 }

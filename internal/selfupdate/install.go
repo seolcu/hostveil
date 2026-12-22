@@ -22,8 +22,8 @@ func Provenance(ctx context.Context, r platform.CommandRunner, p Product, archiv
 		return false, nil
 	}
 	if _, err := r.Run(ctx, "gh", "attestation", "verify", archive, "--repo", p.Repo); err != nil {
-		return true, fmt.Errorf("the build provenance for this archive could not be verified. "+
-			"The checksum matched, but nothing proves it came from %s's release workflow: %w", p.Repo, err)
+		return true, fmt.Errorf("the archive was not installed. Its checksum matched, "+
+			"but GitHub could not confirm that %s's release workflow built it: %w", p.Repo, err)
 	}
 	return true, nil
 }
@@ -98,9 +98,8 @@ func StateNote(dir string) string {
 	if _, err := os.Stat(dir); err != nil {
 		return ""
 	}
-	return "Saved scans and rollback checkpoints are still in:\n  " + dir +
-		"\nThose checkpoints are the backups of every file Hostveil edited here.\n" +
-		"Delete them only if you no longer need to undo any of its fixes:\n  rm -rf " + dir
+	return "Saved scans and the backups of the files Hostveil edited are kept in:\n  " + dir +
+		"\nYou need the backups to undo a fix. To delete everything:\n  rm -rf " + dir
 }
 
 // InstalledVersion asks the binary at path for its version. An update needs this

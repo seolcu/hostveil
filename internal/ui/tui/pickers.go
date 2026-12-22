@@ -39,8 +39,7 @@ func (m *appModel) themeRows() []string {
 	}
 
 	out = append(out, "")
-	out = append(out, m.wrapRows(s.dim, "Colors mean the same thing in every theme: the severity steps, "+
-		"the score bands, and safety. Everything else is chrome.", m.proseWidth(bodyInset), bodyInset)...)
+	out = append(out, m.wrapRows(s.dim, "Severity and score colors mean the same thing in every theme.", m.proseWidth(bodyInset), bodyInset)...)
 	return out
 }
 
@@ -49,11 +48,11 @@ func (m *appModel) themeRows() []string {
 func exportFormatNote(id string) string {
 	switch id {
 	case "json":
-		return "For another program to read."
+		return "For other programs."
 	case "sarif":
-		return "For CI and code-scanning tools."
+		return "For CI systems and code scanning tools."
 	case "markdown":
-		return "Plain-language report, for you or a colleague."
+		return "A report for people, with every finding explained."
 	default:
 		return ""
 	}
@@ -96,7 +95,7 @@ func (m *appModel) exportPathRows() []string {
 	out = append(out, indentRows([]string{s.dim.Render("Save to:")}, bodyInset)...)
 	out = append(out, m.inputRow(m.exportPath, m.exportPathCursor))
 	out = append(out, "")
-	out = append(out, m.wrapRows(s.dim, "Every character is editable; this is only a starting point.",
+	out = append(out, m.wrapRows(s.dim, "You can change the folder and the file name.",
 		m.proseWidth(bodyInset), bodyInset)...)
 	return out
 }
@@ -111,8 +110,8 @@ func (m *appModel) adviceRows() []string {
 
 	desc := m.aiContext
 	if desc == "" {
-		out = append(out, m.wrapRows(s.dim, "No host description saved; press c to add one so a "+
-			"verdict can be judged for this host specifically.", w, bodyInset)...)
+		out = append(out, m.wrapRows(s.dim, "There is no description of this host yet. "+
+			"Press c to add one, and the AI will take it into account.", w, bodyInset)...)
 	} else {
 		out = append(out, indentRows([]string{s.accent.Render("THIS HOST")}, bodyInset)...)
 		out = append(out, m.wrapRows(s.bone, desc, w, bodyInset)...)
@@ -126,7 +125,7 @@ func (m *appModel) adviceRows() []string {
 		out = append(out, "", indentRows([]string{s.accent.Render("AI VERDICT (ADVISORY)")}, bodyInset)[0])
 		switch {
 		case m.adviceBusy:
-			out = append(out, indentRows([]string{s.dim.Render("asking the local AI model…")}, bodyInset)...)
+			out = append(out, indentRows([]string{s.dim.Render("asking the AI model…")}, bodyInset)...)
 		case m.advice.AI != "":
 			out = append(out, m.wrapRows(s.bone, m.advice.AI, w, bodyInset)...)
 		default:
@@ -141,11 +140,11 @@ func (m *appModel) aiContextRows() []string {
 	s := m.sty()
 	out := []string{""}
 	out = append(out, m.wrapRows(s.dim,
-		"Describe this host in one line; its purpose, and whether it favors staying current or staying stable:",
+		"Describe this host in one line: what it is for, and whether you prefer new versions or stability.",
 		m.proseWidth(bodyInset), bodyInset)...)
 	out = append(out, m.inputRow(m.aiContextText, m.aiContextCursor))
 	out = append(out, "")
-	out = append(out, m.wrapRows(s.dim, "Used by every AI explanation from here on, on every screen.",
+	out = append(out, m.wrapRows(s.dim, "Every AI explanation will use it.",
 		m.proseWidth(bodyInset), bodyInset)...)
 	return out
 }

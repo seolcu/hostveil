@@ -38,7 +38,7 @@ func TestFixAllOfferedOnlyWithAutoFindings(t *testing.T) {
 	if !strings.Contains(withAuto, "hostveil fix --all") {
 		t.Error("fix --all not offered when Auto findings exist")
 	}
-	if !strings.Contains(withAuto, "2 safe fix(es)") {
+	if !strings.Contains(withAuto, "safe (Auto) fixes (2)") {
 		t.Errorf("count should be the Auto findings only, got:\n%s", withAuto)
 	}
 

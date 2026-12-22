@@ -130,7 +130,7 @@ func (m *appModel) rollbackRows() []string {
 	out = append(out, "")
 	if cp.RestartService != "" {
 		out = append(out, m.hangingRows(lipgloss.NewStyle().Foreground(s.cHigh),
-			m.gl.Of(glyph.Warning)+"  ", "You may need to restart '"+cp.RestartService+"' afterwards.",
+			m.gl.Of(glyph.Warning)+"  ", model.RestartNote(cp.RestartService),
 			m.proseWidth(bodyInset), bodyInset)...)
 		out = append(out, "")
 	}
@@ -150,13 +150,13 @@ func (m *appModel) forceRows() []string {
 		m.proseWidth(bodyInset), bodyInset)...)
 	out = append(out, "")
 	out = append(out, m.wrapRows(s.bone,
-		"Forcing the rollback restores Hostveil's backup over the current file, discarding those changes. "+
-			"Rollback writes no checkpoint of its own, so this cannot be undone.",
+		"Rolling back would overwrite the file with Hostveil's backup and discard those edits. "+
+			"Rollback keeps no backup of its own, so this cannot be undone.",
 		m.proseWidth(bodyInset), bodyInset)...)
 	if len(m.checkpoints) > 0 {
 		cp := m.checkpoints[m.cpCursor]
 		out = append(out, "")
-		out = append(out, indentRows([]string{s.dim.Render("Would overwrite:")}, bodyInset)...)
+		out = append(out, indentRows([]string{s.dim.Render("Files to overwrite:")}, bodyInset)...)
 		for _, p := range cp.Files {
 			out = append(out, indentRows([]string{s.bone.Render(truncate(p,
 				max(textwidth.MinWrap, m.width-bodyInset-stepInset)))}, bodyInset+stepInset)...)

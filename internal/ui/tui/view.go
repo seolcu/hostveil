@@ -215,7 +215,7 @@ func (m *appModel) coverageRows() []string {
 		case model.ScanError:
 			errored = append(errored, fail.Render(m.notice(m.gl.Of(glyph.Failed), name, "failed", d.Reason, "unknown error")))
 		case model.ScanDegraded:
-			degraded = append(degraded, warn.Render(m.notice(m.gl.Of(glyph.Partial), name, "partial", d.Reason, "covered only part of the domain")))
+			degraded = append(degraded, warn.Render(m.notice(m.gl.Of(glyph.Partial), name, "partial", d.Reason, "checked only in part")))
 		case model.ScanSkipped:
 			skipped = append(skipped, s.dim.Render(m.notice(m.gl.Of(glyph.Skipped), name, "skipped", d.Reason, "did not run")))
 		}
@@ -227,7 +227,7 @@ func (m *appModel) coverageRows() []string {
 	if len(rows) > maxCoverageRows {
 		hidden := len(rows) - (maxCoverageRows - 1)
 		rows = rows[:maxCoverageRows-1]
-		rows = append(rows, s.dim.Render(fmt.Sprintf("%s %d more domain(s) did not fully run; hostveil scan lists them", m.gl.Of(glyph.Skipped), hidden)))
+		rows = append(rows, s.dim.Render(fmt.Sprintf("%s %d more domains did not fully run. hostveil scan lists them.", m.gl.Of(glyph.Skipped), hidden)))
 	}
 	return rows
 }

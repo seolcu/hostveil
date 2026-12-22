@@ -59,7 +59,7 @@ func (e *Engine) applyFix(ctx context.Context, f model.Finding, actionIdx int) (
 		return model.FixOutcome{}, fmt.Errorf("no fix available for %s", f.ID)
 	}
 	if actionIdx < 0 || actionIdx >= len(fx.Actions) {
-		return model.FixOutcome{}, fmt.Errorf("action index %d out of range for %s", actionIdx, f.ID)
+		return model.FixOutcome{}, fmt.Errorf("there is no alternative %d for %s", actionIdx, f.ID)
 	}
 	action := fx.Actions[actionIdx]
 
@@ -237,15 +237,15 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 			// operator is told what already ran and what is left.
 			var stop *stoppedAt
 			left := a.AfterWrite
-			ran := "nothing"
+			ran := "none"
 			if errors.As(err, &stop) {
 				left = a.AfterWrite[stop.index:]
 				if stop.index > 0 {
 					ran = commandList(a.AfterWrite[:stop.index])
 				}
 			}
-			return model.FixOutcome{}, fmt.Errorf("%w; %s was written and kept, and is recorded in `hostveil history`. "+
-				"Already done: %s. Still to do, by hand: %s", err, a.Path, ran, commandList(left))
+			return model.FixOutcome{}, fmt.Errorf("%w; %s was written and is still in place, and is recorded in `hostveil history`. "+
+				"Commands that ran: %s. Run the rest by hand: %s", err, a.Path, ran, commandList(left))
 		}
 		return model.FixOutcome{}, e.undoAfterFailedFollowUp(ctx, a, saved.ID, err)
 	}
@@ -257,7 +257,7 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 // returns the fix's error, extended when the discard failed too.
 func (e *Engine) discardAfter(id string, cause error) error {
 	if err := e.store.Discard(id); err != nil {
-		return fmt.Errorf("%w, and the backup at %s could not be discarded: %v", cause, id, err)
+		return fmt.Errorf("%w; the unused backup %s could not be deleted either: %v", cause, id, err)
 	}
 	return cause
 }
@@ -307,20 +307,20 @@ func (s *stoppedAt) Unwrap() error { return s.err }
 // discarded, because its change is no longer on the host.
 func (e *Engine) undoAfterFailedFollowUp(ctx context.Context, a fix.Action, id string, cause error) error {
 	if _, err := e.store.Rollback(id); err != nil {
-		return fmt.Errorf("%w, and restoring the original %s failed too (%v); checkpoint %s still holds it, "+
-			"restore it with `hostveil rollback %s`", cause, a.Path, err, id, id)
+		return fmt.Errorf("%w; restoring the original %s failed too (%v). "+
+			"Its backup is kept, so try `hostveil rollback %s`", cause, a.Path, err, id)
 	}
 	// A cancelled request must not leave the service down under the restored file.
 	if err := e.runAfterWrite(context.WithoutCancel(ctx), a); err != nil {
 		_ = e.store.Discard(id)
-		return fmt.Errorf("%w; the original %s was restored, but running the commands again under it failed "+
-			"as well (%v), so the service may be down", cause, a.Path, err)
+		return fmt.Errorf("%w; the original %s was restored, but the commands failed with it as well "+
+			"(%v), so the service may be down", cause, a.Path, err)
 	}
 	if err := e.store.Discard(id); err != nil {
-		return fmt.Errorf("%w; the original %s was restored and the service restarted under it, "+
-			"but checkpoint %s could not be discarded: %v", cause, a.Path, id, err)
+		return fmt.Errorf("%w; the original %s was restored and the service restarted with it, "+
+			"but the unused backup %s could not be deleted: %v", cause, a.Path, id, err)
 	}
-	return fmt.Errorf("%w; nothing changed: the original %s was restored and the service restarted under it", cause, a.Path)
+	return fmt.Errorf("%w; nothing changed: the original %s was restored and the service restarted with it", cause, a.Path)
 }
 
 // runEditValidator checks, before the write, that the service accepts the bytes
@@ -369,7 +369,7 @@ func (e *Engine) runEditValidator(ctx context.Context, a fix.Action, orig, next 
 		return nil
 	}
 	if err := run("after", next); err != nil {
-		return fmt.Errorf("%s rejects the file this fix would produce: %w", a.VerifyCmd[0], err)
+		return fmt.Errorf("nothing was changed, because %s rejects the file this fix would write: %w", a.VerifyCmd[0], err)
 	}
 	return nil
 }
@@ -495,7 +495,7 @@ func (e *Engine) applyExec(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		}
 		cp.Label = fx.Label + " (partially applied)"
 		if _, err := e.store.Save(cp, nil); err != nil {
-			return model.FixOutcome{}, fmt.Errorf("%w (and the partial change could not be recorded: %v)", runErr, err)
+			return model.FixOutcome{}, fmt.Errorf("%w (the commands that did run could not be recorded: %v)", runErr, err)
 		}
 		return model.FixOutcome{}, fmt.Errorf("%w; %d of %d commands had already run and are recorded in `hostveil history`",
 			runErr, len(ran), countCommands(a.Commands))

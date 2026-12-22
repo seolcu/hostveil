@@ -242,8 +242,8 @@ func TestAnEditThatIsNotInForceYetIsNotReportedAsGone(t *testing.T) {
 		t.Errorf("Verified = %v, want pending: the checker read the file the fix just wrote, which says the file is correct and nothing about the host",
 			out.Verified)
 	}
-	if !strings.Contains(out.VerifyMessage, "does not reach the host") &&
-		!strings.Contains(out.VerifyMessage, "until") {
+	if !strings.Contains(out.VerifyMessage, "takes effect after") &&
+		!strings.Contains(out.VerifyMessage, "old settings") {
 		t.Errorf("the message does not say the change is not in force: %q", out.VerifyMessage)
 	}
 }

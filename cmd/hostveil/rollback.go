@@ -13,7 +13,7 @@ import (
 
 func cmdRollback(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("rollback", flag.ContinueOnError)
-	force := fs.Bool("force", false, "restore even if the file changed after the fix was applied")
+	force := fs.Bool("force", false, "restore the backup even if the file changed after the fix")
 
 	var id string
 	if len(args) > 0 && args[0] != "" && args[0][0] != '-' {
@@ -55,7 +55,7 @@ func cmdRollback(ctx context.Context, args []string) int {
 		fmt.Printf("  restored %s\n", p)
 	}
 	if out.RestartService != "" {
-		fmt.Printf("  You may need to restart the '%s' service.\n", out.RestartService)
+		fmt.Printf("  %s\n", model.RestartNote(out.RestartService))
 	}
 	return 0
 }
@@ -64,7 +64,7 @@ func cmdRollback(ctx context.Context, args []string) int {
 // scan.
 func cmdHistory(_ context.Context, args []string) int {
 	fs := flag.NewFlagSet("history", flag.ContinueOnError)
-	scans := fs.Bool("scans", false, "show the score of every past scan instead of the applied-fix log")
+	scans := fs.Bool("scans", false, "show the score of every saved scan")
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
 	}
@@ -108,8 +108,8 @@ func warnAboutStateDirectory() {
 		return
 	}
 	fmt.Fprintf(os.Stderr,
-		"\nhostveil: reading %s because this run is not root.\n"+
-			"Fixes applied as root are recorded in /var/lib/hostveil instead; re-run with sudo to see those.\n",
+		"\nhostveil: this is the history in %s, because Hostveil is not running as root.\n"+
+			"Root's history is in /var/lib/hostveil. Run again with sudo to see it.\n",
 		history.DefaultDir())
 }
 

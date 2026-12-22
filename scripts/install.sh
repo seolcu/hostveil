@@ -91,10 +91,9 @@ uninstall() {
 
   if [[ -n "${state}" ]]; then
     echo ""
-    echo "  Saved scans and rollback checkpoints are still in:"
+    echo "  Saved scans and the backups of the files Hostveil edited are kept in:"
     echo "    ${state}"
-    echo "  Those checkpoints are the backups of every file Hostveil edited here."
-    echo "  Delete them only if you no longer need to undo any of its fixes:"
+    echo "  You need the backups to undo a fix. To delete everything:"
     echo "    ${state_sudo}rm -rf \"${state}\""
   fi
 

@@ -32,22 +32,22 @@ func cmdScan(ctx context.Context, args []string) int {
 	)
 	fs.BoolVar(&jsonOut, "json", false, "output the report as JSON")
 	fs.BoolVar(&sarifOut, "sarif", false, "output the report as SARIF 2.1.0")
-	fs.BoolVar(&verbose, "verbose", false, "show descriptions and fix guidance")
-	fs.BoolVar(&verbose, "v", false, "show descriptions and fix guidance (shorthand)")
+	fs.BoolVar(&verbose, "verbose", false, "show each finding's description and how to fix it")
+	fs.BoolVar(&verbose, "v", false, "short for --verbose")
 	fs.BoolVar(&noColor, "no-color", false, "disable colored output")
 	fs.StringVar(&output, "output", "", "write the report to a file instead of stdout")
-	fs.StringVar(&only, "only", "", "scan only these domains (comma-separated); a partial scan is not saved as the last-scan baseline")
-	fs.StringVar(&skip, "skip", "", "scan every domain except these (comma-separated); a partial scan is not saved as the last-scan baseline")
-	fs.StringVar(&sshTarget, "ssh", "", "scan a remote host over SSH (e.g. user@host) where hostveil is installed")
-	fs.StringVar(&notifyURL, "notify", "", "send a webhook notification (Discord, Slack, Gotify, ntfy, or JSON) when --notify-on matches")
-	fs.StringVar(&notifyOn, "notify-on", "drift", "when to notify with --notify: drift, high, or always")
+	fs.StringVar(&only, "only", "", "scan only these domains (comma-separated); the result is not saved")
+	fs.StringVar(&skip, "skip", "", "scan every domain except these (comma-separated); the result is not saved")
+	fs.StringVar(&sshTarget, "ssh", "", "scan another host over SSH (e.g. user@host); Hostveil must be installed there")
+	fs.StringVar(&notifyURL, "notify", "", "send an alert to a webhook (Discord, Slack, Gotify, ntfy, or JSON) when --notify-on matches")
+	fs.StringVar(&notifyOn, "notify-on", "drift", "when to send --notify alerts: drift, high, or always")
 	glyphSet := fs.String("glyphs", "", "symbol set ("+glyphList()+")")
 	addWithFlag(fs)
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
 	}
 	if jsonOut && sarifOut {
-		fmt.Fprintln(os.Stderr, "hostveil: --json and --sarif are mutually exclusive")
+		fmt.Fprintln(os.Stderr, "hostveil: --json and --sarif cannot be used together")
 		return 2
 	}
 	scanOpts, errMsg := scanSelection(only, skip)
@@ -72,7 +72,7 @@ func cmdScan(ctx context.Context, args []string) int {
 	)
 	if sshTarget != "" {
 		if notifyURL != "" && notifyMode == notify.ModeDrift {
-			fmt.Fprintln(os.Stderr, "hostveil: --notify-on drift compares with this host's last scan, which --ssh does not have, so nothing will be sent. Use --notify-on high or always.")
+			fmt.Fprintln(os.Stderr, "hostveil: --notify-on drift does not work with --ssh, because there is no earlier scan to compare with. No alert will be sent. Use --notify-on high or always.")
 		}
 		var rerr error
 		report, rerr = runRemoteScan(ctx, sshTarget, only, skip)
@@ -148,7 +148,7 @@ func writeReport(path string, data []byte) error {
 	creating := true
 	if fi, err := os.Lstat(path); err == nil {
 		if !fi.Mode().IsRegular() {
-			return fmt.Errorf("refusing to replace non-regular output %s", path)
+			return fmt.Errorf("%s is not a regular file, so the report was not written", path)
 		}
 		creating = false
 		mode = fi.Mode().Perm()
@@ -162,7 +162,7 @@ func writeReport(path string, data []byte) error {
 	gid, gidErr := strconv.Atoi(os.Getenv("SUDO_GID"))
 	if creating && os.Geteuid() == 0 && os.Getenv("SUDO_USER") != "" && uidErr == nil && gidErr == nil && uid >= 0 && gid >= 0 {
 		if err := platform.ChownNoFollow(path, uid, gid); err != nil {
-			return fmt.Errorf("giving report ownership to the invoking user: %w", err)
+			return fmt.Errorf("the report was written, but its owner could not be changed to you: %w", err)
 		}
 	}
 	return nil
@@ -194,7 +194,7 @@ func scanWithProgress(ctx context.Context, engine *core.Engine, opts core.ScanOp
 // scanSelection turns --only/--skip into ScanOptions, or returns a usage error.
 func scanSelection(only, skip string) (core.ScanOptions, string) {
 	if only != "" && skip != "" {
-		return core.ScanOptions{}, "--only and --skip are mutually exclusive"
+		return core.ScanOptions{}, "--only and --skip cannot be used together"
 	}
 	list := only
 	if skip != "" {
@@ -224,7 +224,7 @@ func scanSelection(only, skip string) (core.ScanOptions, string) {
 		selected[src] = true
 	}
 	if len(selected) == 0 {
-		return core.ScanOptions{}, "no domains named"
+		return core.ScanOptions{}, "no domain was named"
 	}
 
 	var out []model.Source
@@ -239,7 +239,7 @@ func scanSelection(only, skip string) (core.ScanOptions, string) {
 		}
 	}
 	if len(out) == 0 {
-		return core.ScanOptions{}, "--skip removes every domain; nothing would be scanned"
+		return core.ScanOptions{}, "--skip leaves no domain to scan"
 	}
 	return core.ScanOptions{Only: out}, ""
 }

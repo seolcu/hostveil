@@ -77,7 +77,7 @@ func TestFixAppliesAndPrintsTheRollbackID(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0\n%s", code, out)
 	}
-	if !strings.Contains(out, "Rollback with: hostveil rollback ") {
+	if !strings.Contains(out, "Roll it back with: hostveil rollback ") {
 		t.Errorf("the outcome must name the rollback ID:\n%s", out)
 	}
 	after, _ := os.ReadFile(path)
@@ -96,7 +96,7 @@ func TestFixDecliningTheConfirmationChangesNothing(t *testing.T) {
 	if code != 0 {
 		t.Errorf("declining is not a failure, exit = %d", code)
 	}
-	if !strings.Contains(out, "Aborted") {
+	if !strings.Contains(out, "Nothing was changed") {
 		t.Errorf("the user should be told nothing happened:\n%s", out)
 	}
 	if after, _ := os.ReadFile(path); string(after) != exposedRedis {

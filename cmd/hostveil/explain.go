@@ -16,10 +16,10 @@ func cmdExplain(ctx context.Context, args []string) int {
 		only    string
 		skip    string
 	)
-	fs.StringVar(&service, "service", "", "disambiguate a finding by service name")
-	fs.BoolVar(&useAI, "ai", false, "add an advisory AI explanation (Ollama by default; see HOSTVEIL_AI_PROVIDER)")
-	fs.StringVar(&only, "only", "", "with no finding ID: scan only these domains (comma-separated)")
-	fs.StringVar(&skip, "skip", "", "with no finding ID: scan every domain except these (comma-separated)")
+	fs.StringVar(&service, "service", "", "choose the service when a finding affects several")
+	fs.BoolVar(&useAI, "ai", false, "add an AI explanation (Ollama by default; see HOSTVEIL_AI_PROVIDER)")
+	fs.StringVar(&only, "only", "", "without a finding ID: scan only these domains (comma-separated)")
+	fs.StringVar(&skip, "skip", "", "without a finding ID: scan every domain except these (comma-separated)")
 
 	var findingID string
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
@@ -53,7 +53,7 @@ func cmdExplain(ctx context.Context, args []string) int {
 			fmt.Println("── AI explanation (advisory) ──")
 			fmt.Println(exp.AI)
 		case exp.AIError != "":
-			fmt.Println("(AI explanation unavailable: " + exp.AIError + ")")
+			fmt.Println("No AI explanation: " + exp.AIError)
 		}
 	}
 	return 0
@@ -82,7 +82,7 @@ func explainAll(ctx context.Context, useAI bool, only, skip string) int {
 			fmt.Println("── AI verdict (advisory) ──")
 			fmt.Println(adv.AI)
 		case adv.AIError != "":
-			fmt.Println("(AI verdict unavailable: " + adv.AIError + ")")
+			fmt.Println("No AI verdict: " + adv.AIError)
 		}
 	}
 	return 0

@@ -34,36 +34,32 @@ func scoreSection(score model.ScoreBreakdown) Section {
 	sec := Section{Heading: "Overall score", Level: 1}
 	if !score.Applicable {
 		sec.Paragraphs = []string{
-			"No score is shown because every domain was skipped or failed - Hostveil " +
-				"could not look at enough of the host to score it, and a number here " +
-				"would claim otherwise.",
+			"There is no score, because every domain was skipped or failed.",
 		}
 		return sec
 	}
 
 	sec.KV = append(sec.KV, KV{"Score", fmt.Sprintf("%d/100", score.Overall)})
 	if after, ok := score.Headroom(); ok {
-		sec.KV = append(sec.KV, KV{"After fixes", fmt.Sprintf("%d/100", after)})
+		sec.KV = append(sec.KV, KV{"After safe fixes", fmt.Sprintf("%d/100", after)})
 	}
 	sec.Paragraphs = []string{
-		"Hostveil scores each domain from 0 to 100 by how much of its own credit " +
-			"survives the findings on it, then averages the domains that ran, " +
-			"weighted by how much each matters to the whole host. A domain that could " +
-			"not be scanned counts toward nothing, never toward a perfect score - see " +
-			"\"Domains scanned\" below before reading this report as a verdict on the " +
-			"whole host.",
+		"Each domain starts at 100 and loses points for its findings. The overall score " +
+			"combines the domains that ran. Domains that matter more to the host count for " +
+			"more, and one very low domain lowers it more than a plain average would. A " +
+			"domain that could not be scanned is left out of the score, so check \"Domains " +
+			"scanned\" below for what this report does not cover.",
 	}
 	if _, ok := score.Headroom(); ok {
 		sec.Paragraphs = append(sec.Paragraphs,
-			"\"After fixes\" is the score once every Auto fix Hostveil can apply "+
-				"unattended has been applied and is in force. It is shown only where "+
-				"it would move the number.")
+			"\"After safe fixes\" is the score once every Auto fix has been applied "+
+				"and has taken effect. It is left out where the score would not change.")
 	}
 	return sec
 }
 
 func domainsScoreSection(score model.ScoreBreakdown) Section {
-	t := &Table{Headers: []string{"Domain", "Score", "Coverage", "After fixes"}}
+	t := &Table{Headers: []string{"Domain", "Score", "Coverage", "After safe fixes"}}
 	for _, ax := range score.Axes {
 		coverage := "full"
 		switch {
@@ -94,10 +90,9 @@ func domainsScannedSection(domains []model.DomainResult) Section {
 		Heading: "Domains scanned",
 		Level:   1,
 		Paragraphs: []string{
-			"Every domain Hostveil knows how to check, and what happened when it ran. " +
-				"This section exists because a score with no domain behind it is not a " +
-				"perfect score: the absence of findings and the absence of a look are not " +
-				"the same thing, and this report says which one happened for every row above.",
+			"What happened when Hostveil scanned each domain. A domain that was skipped or " +
+				"failed was not checked, so it may have problems this report does not list. A " +
+				"degraded domain was checked only in part.",
 		},
 		Table: t,
 	}
@@ -105,10 +100,10 @@ func domainsScannedSection(domains []model.DomainResult) Section {
 
 func severityLegendSection() Section {
 	sec := Section{
-		Heading: "Severity - what the levels mean",
+		Heading: "Severity levels",
 		Level:   1,
 		Paragraphs: []string{
-			"Hostveil ranks findings by how urgent they are.",
+			"The level says how urgent a finding is.",
 		},
 	}
 	for _, sev := range model.AllSeverities() {
@@ -131,7 +126,7 @@ func findingsSections(active []model.Finding, scanned bool) []Section {
 		return []Section{header}
 	}
 	if len(active) == 0 {
-		header.Paragraphs = []string{"No active findings - every domain Hostveil could scan came back clean."}
+		header.Paragraphs = []string{"No active findings in the domains that were scanned."}
 		return []Section{header}
 	}
 
@@ -184,13 +179,13 @@ func findingBlock(f model.Finding) FindingBlock {
 func remediationContext(k model.RemediationKind) string {
 	switch k {
 	case model.RemediationAuto:
-		return k.Label() + " - Hostveil can apply this unattended."
+		return k.Label() + ": a safe fix. Hostveil can apply it and roll it back."
 	case model.RemediationReview:
-		return k.Label() + " - Hostveil can preview a fix; you choose the alternative."
+		return k.Label() + ": Hostveil has a fix. Read its side effects before you apply it."
 	case model.RemediationManual:
-		return k.Label() + " - no automatable fix; see below."
+		return k.Label() + ": there is no automatic fix. Follow the steps below."
 	case model.RemediationUnavailable:
-		return k.Label() + " - no fix exists yet."
+		return k.Label() + ": no fix has been released yet."
 	default:
 		return k.Label()
 	}

@@ -169,16 +169,16 @@ func (s *Server) ListenAndServe(ctx context.Context) error {
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !hostAllowed(r.Host) {
-			http.Error(w, "forbidden host", http.StatusForbidden)
+			http.Error(w, "the dashboard answers only requests for localhost; open the URL Hostveil printed at startup", http.StatusForbidden)
 			return
 		}
 		if !s.authorize(w, r) {
-			http.Error(w, "missing or invalid access token: open the URL Hostveil printed at startup",
+			http.Error(w, "the access token is missing or wrong; open the URL Hostveil printed at startup",
 				http.StatusUnauthorized)
 			return
 		}
 		if !isSafeMethod(r.Method) && !sameOrigin(r) {
-			http.Error(w, "cross-origin request blocked", http.StatusForbidden)
+			http.Error(w, "a request from another site was blocked", http.StatusForbidden)
 			return
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
@@ -669,7 +669,7 @@ func (s *Server) lookup(id, service string) (model.Finding, bool) {
 func (s *Server) find(w http.ResponseWriter, id, service string) (model.Finding, bool) {
 	f, ok := s.lookup(id, service)
 	if !ok {
-		http.Error(w, "no such finding", http.StatusNotFound)
+		http.Error(w, "the last scan has no such finding", http.StatusNotFound)
 	}
 	return f, ok
 }

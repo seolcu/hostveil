@@ -101,12 +101,16 @@ func (o BatchOutcome) Summary() string {
 	// This follows the score because it explains it: a batch of compose fixes
 	// leaves the number unchanged until the containers are recreated.
 	if n := len(o.Pending); n > 0 {
-		fmt.Fprintf(&b, " %d of them are written and not in force yet, so the score does not count them.", n)
+		if n == 1 {
+			b.WriteString(" 1 of them has not taken effect yet, so the score does not count it.")
+		} else {
+			fmt.Fprintf(&b, " %d of them have not taken effect yet, so the score does not count them.", n)
+		}
 	}
 	// Every finding handed to a batch lands in exactly one of the three, so
 	// their sum is what was asked for.
 	if o.Interrupted {
-		fmt.Fprintf(&b, " Interrupted; %d of %d were never attempted.",
+		fmt.Fprintf(&b, " Interrupted: %d of %d were not attempted.",
 			len(o.Skipped), len(o.Applied)+len(o.Skipped)+len(o.Failed))
 	}
 	return b.String()
@@ -191,18 +195,17 @@ func (v FixVerification) Note(restartHint string) string {
 		return "Re-checked: the finding is gone."
 	case VerifyPending:
 		if restartHint != "" {
-			return "Re-checked: the file is correct. The change reaches the host when '" +
-				restartHint + "' is recreated, until then nothing running has changed."
+			return "Re-checked: the file is correct, but '" + restartHint + "' still runs with the old settings."
 		}
-		return "Re-checked: the file is correct, and the change does not reach the host until what reads it is restarted."
+		return "Re-checked: the file is correct. The change takes effect after the program that reads it restarts."
 	case VerifyStillPresent:
 		if restartHint != "" {
-			return "Re-checked: the finding is still reported; the change may not take effect until '" +
+			return "Re-checked: the finding is still there. The change may take effect only after '" +
 				restartHint + "' restarts."
 		}
-		return "Re-checked: the finding is still reported; the change may not take effect until a restart or reboot."
+		return "Re-checked: the finding is still there. The change may take effect only after a restart or reboot."
 	case VerifyUnavailable:
-		return "Could not re-check this domain, so the fix is unconfirmed."
+		return "Hostveil could not check this domain again, so it does not know whether the fix worked."
 	default:
 		return ""
 	}
@@ -211,4 +214,10 @@ func (v FixVerification) Note(restartHint string) string {
 // MarshalJSON writes the name. See enum.go.
 func (v FixVerification) MarshalJSON() ([]byte, error) {
 	return []byte(`"` + v.String() + `"`), nil
+}
+
+// RestartNote tells the user which service has to pick up a changed file. A
+// restarted container keeps the settings it was created with.
+func RestartNote(service string) string {
+	return "You may need to restart '" + service + "'. If it is a container, recreate it instead."
 }

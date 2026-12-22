@@ -50,7 +50,7 @@ func LatestOf(ctx context.Context, c Client, p Product) (Release, error) {
 	tag := loc[strings.LastIndex(loc, "/")+1:]
 	version := strings.TrimPrefix(tag, "v")
 	if !validReleaseVersion(version) {
-		return Release{}, fmt.Errorf("could not read a version out of %q", loc)
+		return Release{}, fmt.Errorf("found no version number in %q", loc)
 	}
 
 	asset := fmt.Sprintf("%s-%s-%s.tar.gz", p.Name, runtime.GOOS, runtime.GOARCH)
@@ -81,8 +81,8 @@ func Download(ctx context.Context, c Client, rel Release) ([]byte, error) {
 	}
 	sum := sha256.Sum256(archive)
 	if got := hex.EncodeToString(sum[:]); got != want {
-		return nil, fmt.Errorf("%s does not match the checksum the release publishes "+
-			"(got %s, want %s); refusing to install it", rel.Asset, got[:16], want[:16])
+		return nil, fmt.Errorf("%s does not match the checksum published with the release "+
+			"(got %s, want %s), so it was not installed", rel.Asset, got[:16], want[:16])
 	}
 	return archive, nil
 }
@@ -110,8 +110,8 @@ func checksumFor(sums, asset string) (string, error) {
 	if found != "" {
 		return found, nil
 	}
-	return "", fmt.Errorf("%s is not listed in the release's checksums file, so there is "+
-		"nothing to verify it against", asset)
+	return "", fmt.Errorf("%s is not listed in the release's checksums file, so it "+
+		"cannot be verified", asset)
 }
 
 func get(ctx context.Context, c Client, url string) ([]byte, error) {

@@ -44,7 +44,7 @@ func planModes(a fix.Action) ([]modeChange, error) {
 			return nil, err
 		}
 		if m := fi.Mode(); !m.IsRegular() && !m.IsDir() {
-			return nil, fmt.Errorf("%s is not a regular file or directory (%v); refusing to change its mode", p, m.Type())
+			return nil, fmt.Errorf("%s is not a regular file or directory (%v), so its permissions were not changed", p, m.Type())
 		}
 		cur := fi.Mode()
 		next := a.Mode(cur)

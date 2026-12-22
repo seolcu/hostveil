@@ -30,7 +30,7 @@ func TestBatchOutcomeSummary(t *testing.T) {
 				Applied: []string{"a", "b"}, Skipped: []string{"c", "d", "e"},
 				Interrupted: true, NewScore: score,
 			},
-			want: []string{"Applied 2", "skipped 3", "Interrupted; 3 of 5 were never attempted."},
+			want: []string{"Applied 2", "skipped 3", "Interrupted: 3 of 5 were not attempted."},
 		},
 		"the interrupted total counts all three buckets": {
 			out: BatchOutcome{
@@ -38,7 +38,7 @@ func TestBatchOutcomeSummary(t *testing.T) {
 				Failed:      map[string]string{"d": "boom", "e": "boom"},
 				Interrupted: true,
 			},
-			want: []string{"1 of 5 were never attempted"},
+			want: []string{"1 of 5 were not attempted"},
 		},
 		"nothing applied at all": {
 			out:  BatchOutcome{Skipped: []string{"a"}, NewScore: score},

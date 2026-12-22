@@ -26,8 +26,8 @@ func cmdDiagnostics(_ context.Context, args []string) int {
 		unredacted bool
 		output     string
 	)
-	fs.StringVar(&trace, "trace", "", "attach a HOSTVEIL_DEBUG=1 command trace file")
-	fs.BoolVar(&unredacted, "unredacted", false, "skip redacting IPs and usernames (local use only)")
+	fs.StringVar(&trace, "trace", "", "attach a command trace made with HOSTVEIL_DEBUG=1")
+	fs.BoolVar(&unredacted, "unredacted", false, "keep IP addresses and home-directory usernames; do not share the output")
 	fs.StringVar(&output, "output", "", "write the report to a file instead of printing it")
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
@@ -49,7 +49,7 @@ func cmdDiagnostics(_ context.Context, args []string) int {
 	}
 
 	fmt.Print(bundle)
-	fmt.Fprintf(os.Stderr, "\nAttach this to a new issue at https://github.com/%s/issues/new if you're filing a bug report.\n", selfupdate.Repo)
+	fmt.Fprintf(os.Stderr, "\nTo report a bug, attach this to a new issue at https://github.com/%s/issues/new\n", selfupdate.Repo)
 	return 0
 }
 
@@ -107,7 +107,7 @@ func writeCrashes(b *strings.Builder) {
 		return
 	}
 	for _, c := range crashes {
-		fmt.Fprintf(b, "\n### %s; %s (%s)\n\n```\n%s\n%s\n```\n",
+		fmt.Fprintf(b, "\n### %s: %s (%s)\n\n```\n%s\n%s\n```\n",
 			c.At.Format(time.RFC3339), c.Command, c.Where, c.Panic, c.Stack)
 	}
 	fmt.Fprintln(b)
@@ -143,7 +143,7 @@ func writeScanSummary(b *strings.Builder) {
 		fmt.Fprintln(b)
 	}
 
-	fmt.Fprintln(b, "\nFindings (id, severity, service: no description or evidence):")
+	fmt.Fprintln(b, "\nFindings (ID, severity and service only):")
 	if len(r.Findings) == 0 {
 		fmt.Fprintln(b, "- none")
 	}

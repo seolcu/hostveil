@@ -40,11 +40,11 @@ type severityDef struct {
 // remaining credit. cmd/sitegen checks the ratio against the website's prose.
 var severityDefs = []severityDef{
 	{SeverityHigh, "high", "high", 8,
-		"Something is reachable or usable right now, from off-host, by someone who holds nothing. Nothing has to be broken first."},
+		"Someone on another machine can use this now, without an account or a password on this host."},
 	{SeverityMedium, "medium", "med", 2,
-		"A boundary that gives way to a foothold, a guessed credential, or a local account. The attacker needs something they do not have yet."},
+		"An attacker can use this only after getting something else first: a way into this host, a password or a local account."},
 	{SeverityLow, "low", "low", 1,
-		"Defence in depth. No known path today; it narrows what a future compromise reaches."},
+		"No known attack uses this today. Fixing it limits what an attacker could reach after breaking in."},
 }
 
 var severityIndex = indexBy(severityDefs, func(d severityDef) Severity { return d.sev })

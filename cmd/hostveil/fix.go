@@ -32,10 +32,10 @@ func cmdFix(ctx context.Context, args []string) int {
 		review  bool
 		all     bool
 	)
-	fs.StringVar(&service, "service", "", "disambiguate a finding by service name")
-	fs.IntVar(&action, "action", -1, "for Review fixes, the alternative to apply (0-based)")
-	fs.BoolVar(&yes, "yes", false, "apply without an interactive confirmation")
-	fs.BoolVar(&review, "review", false, "with --all, also apply Review fixes (their first alternative)")
+	fs.StringVar(&service, "service", "", "choose the service when a finding affects several")
+	fs.IntVar(&action, "action", -1, "for Review fixes, the alternative to apply (counted from 0)")
+	fs.BoolVar(&yes, "yes", false, "apply without asking")
+	fs.BoolVar(&review, "review", false, "with --all, also apply the Review fixes, using the first alternative of each")
 	fs.BoolVar(&all, "all", false, "apply every safe (Auto) fix at once")
 
 	// Allow the finding ID to come before flags ("fix <id> --yes"), which
@@ -49,17 +49,17 @@ func cmdFix(ctx context.Context, args []string) int {
 		return code
 	}
 	if review && !all {
-		fmt.Fprintln(os.Stderr, "hostveil: --review only applies with --all")
+		fmt.Fprintln(os.Stderr, "hostveil: --review works only with --all")
 		return 2
 	}
 
 	if all {
 		if service != "" || action >= 0 {
-			fmt.Fprintln(os.Stderr, "hostveil: --service and --action apply to a single finding and cannot be combined with --all")
+			fmt.Fprintln(os.Stderr, "hostveil: --service and --action are for a single finding and cannot be used with --all")
 			return 2
 		}
 		if findingID != "" || fs.NArg() > 0 {
-			fmt.Fprintln(os.Stderr, "hostveil: --all applies every safe fix; do not also name a finding")
+			fmt.Fprintln(os.Stderr, "hostveil: give either --all or one finding ID, not both")
 			return 2
 		}
 		return fixAll(ctx, yes, review)
@@ -81,7 +81,7 @@ func cmdFix(ctx context.Context, args []string) int {
 		return 1
 	}
 	if !finding.IsFixable() {
-		fmt.Fprintf(os.Stderr, "hostveil: %s is %s; Hostveil cannot fix it automatically.\nGuidance: %s\n",
+		fmt.Fprintf(os.Stderr, "hostveil: %s is %s, so there is no automatic fix.\nHow to fix: %s\n",
 			finding.ID, finding.Remediation.Label(), finding.HowToFix)
 		return 1
 	}
@@ -101,7 +101,7 @@ func cmdFix(ctx context.Context, args []string) int {
 	printPreview(finding, preview, chosen)
 
 	if !yes && !promptYesNo("Apply this fix?") {
-		fmt.Println("Aborted. Nothing changed.")
+		fmt.Println("Cancelled. Nothing was changed.")
 		return 0
 	}
 
@@ -146,9 +146,9 @@ func fixAll(ctx context.Context, yes, review bool) int {
 	defer printIndividual(individual)
 	if len(auto)+len(reviewed) == 0 {
 		if review {
-			fmt.Println("Nothing Hostveil can fix. Manual findings are explained by `hostveil explain <id>`.")
+			fmt.Println("There are no fixes to apply with --all. To read about a finding, run `hostveil explain <id>`.")
 		} else {
-			fmt.Println("No auto-fixable findings. Nothing to do.")
+			fmt.Println("There are no safe (Auto) fixes to apply.")
 		}
 		return 0
 	}
@@ -156,21 +156,21 @@ func fixAll(ctx context.Context, yes, review bool) int {
 	if len(auto) > 0 {
 		fmt.Printf("Will apply %d safe (Auto) fixes:\n", len(auto))
 		for _, f := range auto {
-			fmt.Printf("  • %s (%s); %s\n", f.ID, f.Service, f.Title)
+			fmt.Printf("  • %s: %s\n", idAndService(f), f.Title)
 		}
 	}
 	if len(reviewed) > 0 {
-		fmt.Printf("\nAnd %d Review fixes, each through its first alternative:\n", len(reviewed))
+		fmt.Printf("\nAnd %d Review fixes, using the first alternative of each:\n", len(reviewed))
 		for _, f := range reviewed {
-			fmt.Printf("  • %s (%s); %s\n", f.ID, f.Service, f.Title)
+			fmt.Printf("  • %s: %s\n", idAndService(f), f.Title)
 		}
-		fmt.Println("\nThese are Review because they can cut off access to this host, or because")
-		fmt.Println("they run a command with no checkpoint to undo. Read them before saying yes.")
+		fmt.Println("\nA Review fix can cut off your access to this host, or run a command that Hostveil")
+		fmt.Println("cannot roll back. Preview each one with `hostveil fix <id>` before you say yes.")
 	} else {
-		fmt.Println("\nReview/Manual findings are left for you to handle individually.")
+		fmt.Println("\nReview and Manual findings are left for you.")
 	}
 	if !yes && !promptYesNo("Apply all of the above?") {
-		fmt.Println("Aborted. Nothing changed.")
+		fmt.Println("Cancelled. Nothing was changed.")
 		return 0
 	}
 
@@ -194,7 +194,7 @@ func fixAll(ctx context.Context, yes, review bool) int {
 	if !activate(ctx, engine, yes) {
 		out.Failed["activate"] = "a recreate failed"
 	}
-	fmt.Println("Roll back any change with: hostveil history")
+	fmt.Println("`hostveil history` lists the applied fixes and how to roll them back.")
 	if out.Interrupted || len(out.Failed) > 0 {
 		return 1
 	}
@@ -208,12 +208,12 @@ func activate(ctx context.Context, engine *core.Engine, yes bool) bool {
 	if plan.Fixes == 0 {
 		return true
 	}
-	fmt.Printf("\n%d of these fixes are in the compose files and wait for their containers to be recreated: %s.\n",
+	fmt.Printf("\n%d of these are in compose files and take effect when their containers are recreated: %s.\n",
 		plan.Fixes, strings.Join(plan.Services, ", "))
 	// --yes covers the edits. A restart is a separate outage that an unattended
 	// caller has not been asked about.
-	if yes || !promptYesNo("Recreate them now? Each restarts for a few seconds.") {
-		fmt.Println("Left as they are. Recreate them to put the fixes in force:")
+	if yes || !promptYesNo("Recreate them now? Each service is down for a few seconds.") {
+		fmt.Println("Not recreated. Run this when you are ready:")
 		for _, argv := range plan.Commands {
 			fmt.Println("  " + strings.Join(argv, " "))
 		}
@@ -228,9 +228,9 @@ func activate(ctx context.Context, engine *core.Engine, yes bool) bool {
 		mark = "✗"
 	}
 	if res.NewScore.Applicable {
-		fmt.Printf("%s %d fixes are in force. Score: %d/100.\n", mark, res.InForce, res.NewScore.Overall)
+		fmt.Printf("%s %d fixes have taken effect. Score: %d/100.\n", mark, res.InForce, res.NewScore.Overall)
 	} else {
-		fmt.Printf("%s %d fixes are in force. Score: N/A.\n", mark, res.InForce)
+		fmt.Printf("%s %d fixes have taken effect. Score: N/A.\n", mark, res.InForce)
 	}
 	return len(res.Failed) == 0
 }
@@ -241,15 +241,23 @@ func printIndividual(fs []model.Finding) {
 	if len(fs) == 0 {
 		return
 	}
-	fmt.Printf("\n%d fixes can break a service that relies on what they change, so no batch applies them.\n", len(fs))
-	fmt.Println("Read each one's warning, then apply it on its own:")
+	fmt.Printf("\n%d fixes can break a service that relies on the old setting, so --all leaves them out.\n", len(fs))
+	fmt.Println("Apply them one by one, after reading the warning in the preview:")
 	for _, f := range fs {
 		cmd := "hostveil fix " + f.ID
 		if f.Service != "" {
 			cmd += " --service " + f.Service
 		}
-		fmt.Printf("  • %s; %s\n", cmd, f.Title)
+		fmt.Printf("  • %s\n    %s\n", cmd, f.Title)
 	}
+}
+
+// idAndService names a finding the way the command line prints it.
+func idAndService(f model.Finding) string {
+	if f.Service == "" {
+		return f.ID
+	}
+	return f.ID + " (" + f.Service + ")"
 }
 
 func findFinding(r model.Report, id, service string) (model.Finding, error) {
@@ -265,7 +273,7 @@ func findFinding(r model.Report, id, service string) (model.Finding, error) {
 		}
 	}
 	if len(matches) == 0 {
-		return model.Finding{}, fmt.Errorf("no active finding %q%s", id, serviceSuffix(service))
+		return model.Finding{}, fmt.Errorf("the scan did not find %q%s", id, serviceSuffix(service))
 	}
 	if len(matches) > 1 && service == "" {
 		var svcs []string
@@ -276,7 +284,7 @@ func findFinding(r model.Report, id, service string) (model.Finding, error) {
 		}
 		if len(svcs) > 1 {
 			slices.Sort(svcs)
-			return model.Finding{}, fmt.Errorf("multiple active %s findings match (%s); re-run with --service NAME",
+			return model.Finding{}, fmt.Errorf("%s was found in several services (%s). Choose one with --service NAME",
 				id, strings.Join(svcs, ", "))
 		}
 	}
@@ -289,17 +297,17 @@ func resolveAction(p model.FixPreview, action int, yes bool) (int, error) {
 	}
 	if action >= 0 {
 		if action >= len(p.Actions) {
-			return 0, fmt.Errorf("action %d out of range (0..%d)", action, len(p.Actions)-1)
+			return 0, fmt.Errorf("there is no alternative %d (choose 0 to %d)", action, len(p.Actions)-1)
 		}
 		return action, nil
 	}
 	// Review fix with multiple alternatives and no explicit choice.
-	fmt.Printf("This finding has %d alternatives:\n", len(p.Actions))
+	fmt.Printf("This fix has %d alternatives:\n", len(p.Actions))
 	for _, a := range p.Actions {
 		fmt.Printf("  [%d] %s\n", a.Index, a.Label)
 	}
 	if yes {
-		return 0, fmt.Errorf("multiple alternatives; re-run with --action N to pick one")
+		return 0, fmt.Errorf("this fix has several alternatives. Choose one with --action N")
 	}
 	choice := prompt("Choose an alternative [0]: ")
 	if choice == "" {
@@ -314,7 +322,7 @@ func resolveAction(p model.FixPreview, action int, yes bool) (int, error) {
 
 func printPreview(f model.Finding, p model.FixPreview, idx int) {
 	a := p.Actions[idx]
-	fmt.Printf("\nFix for %s (%s): %s\n", f.ID, f.Service, p.Label)
+	fmt.Printf("\nFix for %s: %s\n", idAndService(f), p.Label)
 	fmt.Printf("Action: %s\n", a.Label)
 	if a.Benefit != "" {
 		fmt.Printf("\n✓  %s\n", a.Benefit)
@@ -333,7 +341,7 @@ func printPreview(f model.Finding, p model.FixPreview, idx int) {
 			fmt.Println()
 		}
 	case "exec":
-		fmt.Println("\nThe following commands will run:")
+		fmt.Println("\nThese commands will run. Hostveil cannot roll them back:")
 		for _, cmd := range a.Commands {
 			fmt.Printf("  $ %s\n", strings.Join(cmd, " "))
 		}
@@ -347,22 +355,26 @@ func printPreview(f model.Finding, p model.FixPreview, idx int) {
 
 func printOutcome(o model.FixOutcome) {
 	if !o.Success {
-		fmt.Fprintln(os.Stderr, "Fix did not apply:", o.Error)
+		fmt.Fprintln(os.Stderr, "The fix was not applied:", o.Error)
 		return
 	}
 	fmt.Println("✓ Fix applied.")
 	if o.CheckpointID != "" {
-		fmt.Printf("  Rollback with: hostveil rollback %s\n", o.CheckpointID)
+		fmt.Printf("  Roll it back with: hostveil rollback %s\n", o.CheckpointID)
 	} else {
-		fmt.Println("  (This change is not file-based and cannot be auto-rolled-back.)")
+		fmt.Println("  Hostveil cannot roll this back.")
 	}
 	if o.RestartHint != "" {
-		fmt.Printf("  You may need to restart the '%s' service for the change to take effect.\n", o.RestartHint)
+		fmt.Printf("  %s\n", model.RestartNote(o.RestartHint))
 	}
 	if o.VerifyMessage != "" {
 		fmt.Printf("  %s\n", o.VerifyMessage)
 		if o.VerifyNote != "" {
-			fmt.Printf("    %s\n", o.VerifyNote)
+			if o.Verified == model.VerifyPending {
+				fmt.Printf("  Takes effect after %s.\n", o.VerifyNote)
+			} else {
+				fmt.Printf("    %s\n", o.VerifyNote)
+			}
 		}
 	}
 	if o.NewScore.Applicable {
