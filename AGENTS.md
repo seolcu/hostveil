@@ -1,36 +1,36 @@
 # AGENTS.md
 
-Guidance for AI coding agents (Claude Code, OpenCode and Codex all read this file directly; do not add a Claude-specific copy). Rules only. The reasoning behind each lives in the doc comment or test it names, and the history lives in git.
+Rules for AI coding agents working on Hostveil. Claude Code, OpenCode and Codex all read this file; do not add a tool-specific copy. The reason for a rule is in the doc comment or test it names.
 
-## What this is
+Hostveil is a single-binary hardening tool for self-hosted Linux servers. It scans a host, merges findings into one 0–100 score, explains them, and applies fixes with preview, backup and rollback. Go 1.26, GPL-3.0, no config file, no cloud.
 
-Hostveil is a single-binary guided hardening tool for self-hosted Linux servers: it scans a host, merges findings into one 0–100 score, explains them, and applies fixes with preview, backup and rollback. Go 1.26, GPL-3.0, no config file, no cloud.
+## Read when relevant
+
+- Building, the demo VM, screenshots, the website generator, the measurement harness: `docs/DEVELOPMENT.md`
+- Cutting a release: `docs/RELEASING.md`
+- Which fixes may be Auto, and which findings have no fix: the doc comment on `fix.Default()` in `internal/fix/register.go`
 
 ## Commands
 
 ```bash
-go build ./cmd/hostveil                                   # produces ./hostveil
-go test ./internal/check/ssh -run TestName                # single test
-go test ./internal/compose -run FuzzEdit -fuzz FuzzEdit   # fuzz: FuzzEdit, FuzzParse, FuzzParseTrivy, FuzzUnified, FuzzJSON5Edit, FuzzParseTimestamp
-go run ./cmd/sitegen                                      # regenerate site/, the counts and the READMEs
-scripts/gate.sh                                           # the full CI gate, step by step (-fast skips race and cross-compile)
+go build ./cmd/hostveil                      # produces ./hostveil
+go test ./internal/check/ssh -run TestName   # single test
+go run ./cmd/sitegen                         # regenerate site/, the counts and the READMEs
+scripts/gate.sh                              # the full CI gate; -fast skips race and cross-compile
+scripts/e2e/vm.sh run <scenario>             # one e2e scenario in a local KVM guest
 ```
 
-Run `scripts/gate.sh` before every push. Do not hand-chain the steps: `gofmt -l .` exits 0 either way, and a chain hides which step failed.
-
-- golangci-lint must be the **released binary** (gate.sh fetches it). `go run …@v2.12.2` refuses this toolchain and lints nothing.
-- If `go version` carries a distro suffix (`go1.26.5-X:nodwarf5`), a local govulncheck skips the standard library. Only CI's result counts then.
-- Only if touched: `actionlint` for `.github/workflows/`, `shellcheck` for shell scripts, `goreleaser check` for `.goreleaser.yaml`, and regenerate `scripts/install.sh.sha256` for `install.sh`.
-
-CI also cross-compiles every release target and runs e2e (`.github/workflows/e2e.yml`): the real binary through scan → fix → history → rollback → rescan in a seeded container, plus the individual-only fixes on the runner VM (`scripts/e2e/individual.sh`). Debug e2e scenarios locally with `scripts/e2e/vm.sh run <scenario>` (KVM, `HOSTVEIL_BIN` for your own binary, `HOSTVEIL_E2E_DISTRO=fedora`). A CI round trip per attempt is too slow.
-
-Never run the binary against your own machine. Use the demo VM: `cd demo && ./run.sh up` (see `demo/README.md`; the repo syncs on `up` and `reload` only; `provision` does not sync it).
+- Run `scripts/gate.sh` before every push. Do not hand-chain its steps: `gofmt -l .` exits 0 either way.
+- Never run the binary against your own machine. Use `cd demo && ./run.sh up` or `scripts/e2e/vm.sh`.
+- golangci-lint must be the released binary, which gate.sh fetches. `go run` refuses this toolchain and lints nothing.
+- If `go version` carries a distro suffix, a local govulncheck skips the standard library. Trust CI's result.
+- If touched, also run: `actionlint` for workflows, `shellcheck` for shell scripts, `goreleaser check` for `.goreleaser.yaml`. Regenerate `scripts/install.sh.sha256` after editing `install.sh`.
 
 ## Architecture
 
-**One engine, three thin UIs.** `internal/core.Engine` owns scanning, scoring, classification, preview, apply and rollback. CLI, TUI and web only render it. UIs may import `core`, `model`, `internal/ui/theme` and `internal/glyph`, never `internal/fix`, `internal/history`, `internal/check`, `internal/compose` or `internal/report` (`internal/ui/uitest.AssertThinUI`).
+`internal/core.Engine` owns scanning, scoring, classification, preview, apply and rollback. The CLI, TUI and web dashboard only render it. UIs may import `core`, `model`, `internal/ui/theme` and `internal/glyph`, never `fix`, `history`, `check`, `compose` or `report` (`uitest.AssertThinUI`).
 
-Flow: `cmd/hostveil/app.go` builds the engine (every checker + `fix.Default()`) → `Engine.Scan` detects `platform.Env`, runs checkers concurrently behind `platform.NewScanCache`, validates and classifies findings, scores, diffs against the last scan, persists.
+`cmd/hostveil/app.go` builds the engine from every checker and `fix.Default()`. `Engine.Scan` detects `platform.Env`, runs checkers concurrently behind `platform.NewScanCache`, validates and classifies findings, scores, diffs against the last scan and persists.
 
 ### Seams
 
@@ -72,7 +72,7 @@ Flow: `cmd/hostveil/app.go` builds the engine (every checker + `fix.Default()`) 
 - **Edit the highest-precedence file.** Resolve layered config precedence before editing (`internal/check/ssh` resolves `Include`; `internal/check/sysctl/origin.go` replays systemd-sysctl order, used by `persistSysctl`). Decline to edit package-owned (`/usr/lib`) or boot (`/run`) files.
 - **Validators run before the write.** `fix.Action.VerifyCmd` (with `fix.VerifyPathToken`) runs on both the original and the transformed bytes, and is trusted only if it accepts the original. Every SSH fix carries `sshd -t`.
 - **Apply order**
-  - Validate → backup (blobs + metadata) → write via `platform.WriteFileAtomic`, keeping ownership.
+  - Validate, back up (blobs, then metadata), then write via `platform.WriteFileAtomic`, keeping ownership.
   - A failed write discards its checkpoint (`applyEdit`). `applyMode` keeps a partial one. `applyExec` records after running.
   - `fix.Action.AfterWrite` commands run after the write. If they fail, the original is restored and the commands rerun.
   - `fix.Action.Irreversible` records no files and cannot roll back.
@@ -92,66 +92,42 @@ Flow: `cmd/hostveil/app.go` builds the engine (every checker + `fix.Default()`) 
 - State lives in `/var/lib/hostveil` as root, `~/.local/share/hostveil` otherwise.
 - `internal/ai` is optional and advisory. Everything must work with `ai.Noop`.
 
-## Website
+## Website and docs
 
-- `site/**/*.html` is generated. Edit `cmd/sitegen/` (`pages.json` is plain text, `templates/*.tmpl`, `content/{en,ko}/`), run `go run ./cmd/sitegen` and commit the output. CSS, JS and `site/assets/` are edited directly.
-- The checks page counts, the `data-counted` figures and the README counts (between `<!-- hostveil:counts -->` markers) are computed by `cmd/sitegen/counts.go`. Never type them.
-- `site/assets/fonts/` is a Hangul subset made by `scripts/korean-subset.py`. Re-run it after editing Korean copy, after sitegen (`TestEveryKoreanSyllableOnTheSiteHasAGlyph`).
-- `scripts/social-preview.py` draws the social card and the README banners, and `scripts/ansi2png.py` renders terminal captures. Re-run them after palette, mark or slogan changes.
+- `site/**/*.html` is generated. Edit `cmd/sitegen/` and commit the regenerated output. CSS, JS and `site/assets/` are edited directly.
+- Counts are computed by `cmd/sitegen/counts.go`. Never type one into the READMEs or the site.
+- After editing Korean copy, run sitegen, then `scripts/korean-subset.py`.
+- After a palette, mark or slogan change, rerun `scripts/social-preview.py` and `scripts/ansi2png.py`.
+- Never edit `docs/measurements/`. Published figures are pinned to it by `internal/docs/measurements_test.go`.
 
-## Writing rules (everything: copy, docs, UI text, findings, code comments, tests, commits)
+## Code comments
 
-These patterns read as machine-written. They apply to every file in the repository and to commit messages, PR bodies and release notes. `internal/docs/aipatterns_test.go` enforces the mechanical ones; the rest are on the writer.
+- Comment what the code cannot show: a constraint, an ordering requirement, a surprising external behaviour. Skip comments that restate the code.
+- Describe the code as it is now. Past bugs, earlier designs and issue numbers belong in the commit message.
+- Two or three lines is the usual maximum. A package or invariant that needs more gets one doc comment, and other places refer to it by name.
 
-**Sentence shapes**
-- No negative parallelism: "not A but B", "A, not B", "not just A", "not only A but also B", "rather than A", "A instead of B" used as a flourish, "it isn't A. It's B", "less A than B". Say B and give the reason. In Korean: "A가 아니라 B", "A라기보다 B", "단순한 A가 아닌".
-- No em dashes (—). Use a period, a comma, a colon or parentheses. An en dash in a number range (0–100) is fine, and so is a lone dash meaning "none" in a table cell.
-- No reflexive triads (three adjectives, three parallel clauses) when one or two would do.
-- No trailing "-ing" commentary that rates the sentence before it ("…, ensuring that…", "…, highlighting…", "…, making it…").
-- No copula dodging: write "is" in place of "serves as", "stands as", "functions as", "acts as". Korean: "기능합니다", "역할을 합니다" → "입니다".
-- No metaphor, simile or personification to explain a mechanism ("a one-way door", "a medicine label", "the file wins", "the score was crediting"). Name the thing and what it does.
-- No rhetorical questions answered in the next sentence, and no "The answer: …" reveals.
-- No closing summaries ("Overall,", "In short,", "In summary,", "The upshot", 결론적으로, 종합하면, 요컨대) and no moralising last line.
+## Writing rules
 
-**Words**
-- English: *deliberately, on purpose* (write "intentionally" only where someone's intent is the subject), *honest(ly), quietly, plainly, genuinely, truly, actually* (as emphasis), *outright, precisely, load-bearing, crucial, pivotal, vital, key* (adjective), *robust, seamless, powerful, comprehensive, leverage, delve, landscape, testament, underscore, showcase, foster, notably, worth noting, it's important to note, the point is, here's the thing*, a rhetorical *nobody* or *no one*.
-- Korean: 일부러, 정직하게, 솔직히, 조용히, 사실상(강조로), 핵심은, 짚어 둘 만합니다, 주목할 만한, 이처럼, 결론적으로, 종합하면.
+These cover everything in the repository: docs, site, UI text, findings, comments, commits, PR bodies and release notes. `internal/docs/aipatterns_test.go` checks the mechanical part. Finished CHANGELOG entries stay as published.
 
-**Formatting**
-- Headings are noun phrases ("Measured results"). A sentence or a question ("Does it actually work?") is not a heading. Use sentence case.
-- Do not enlarge or bold a number to make it impressive. Numbers sit in the sentence at body size; a table is fine.
-- Bold is for a term being defined or a UI label, at most once per paragraph. No bold run-in labels on every list item.
-- No emoji in prose, headings or list bullets.
+- Say what is true and give the reason. No contrast built for effect ("not A but B", "A, not B", "rather than A", "A가 아니라 B", "A라기보다 B").
+- No em dashes, arrows in prose, emoji or curly quotes. An en dash in a number range and a lone dash in an empty table cell are fine.
+- No groups of three for rhythm, no trailing "-ing" commentary (", ensuring that…"), no question answered in the next sentence, no closing summary or moral.
+- Write "is" and "has", never "serves as" or "acts as" ("~의 역할을 합니다").
+- No metaphor or personification. Name the thing and what it does.
+- No emphasis words: deliberately, honestly, quietly, plainly, genuinely, truly, actually, outright, crucial, key, robust, seamless, comprehensive, leverage, notably, "worth noting"; 일부러, 정직하게, 솔직히, 조용히, 사실상, 핵심은, 이처럼, 결론적으로, 종합하면.
+- Headings are noun phrases in sentence case. Bold is for a defined term or a UI label, at most once per paragraph, with no bold run-in labels on list items.
+- Numbers sit in a sentence or a table at body size.
+- Introduce a name, number or label before relying on it. Use one term per thing.
+- Write Korean directly in Korean, in 합니다체, with short sentences and active verbs. Do not open with 그리고 or 그런데.
 
-**Terms.** Severity and remediation names are labels, written the same way in English, Korean, the dashboard, the TUI, the CLI and the docs, and never translated:
+### Terms
 
-- Severity in capitals: `HIGH`, `MEDIUM`, `LOW`. `MED` only where a column is four characters wide (the finding list, the filter chips, the TUI). Trivy's own levels are written as Trivy writes them: `CRITICAL`.
-- Remediation with one capital: `Auto`, `Review`, `Manual`, `Unavailable`. `N/A` is the four-wide form of Unavailable, and `PEND` the TUI's for a pending fix.
-- In Korean prose they take particles directly: `Auto로`, `HIGH 항목`. Not 자동, 검토 후 수정, 높음. `TestTermsAreNotTranslated` keeps them out of the dashboard catalogs.
+Severity and remediation names are labels and are never translated (`TestTermsAreNotTranslated`):
 
-**Write Korean directly in Korean; do not translate from English.** Use 합니다체 throughout. Use short sentences and do not stack clauses. Do not open with 그리고/그런데. `당신` is fine where the sentence is about the reader. FAQ answers state the answer directly. Avoid subjectless passives (~이 요구됩니다, ~이 강조됩니다) and abstract nouns where a concrete one exists.
-
-## Releasing
-
-Cut by hand. The tag starts `.github/workflows/release.yml`. Release only when all of these hold:
-
-1. `origin/main` passes `scripts/gate.sh` at the exact commit.
-2. There is at least one user-visible change since the last tag.
-3. Nothing on main is half-finished.
-4. The version follows from the commit subjects: any `feat` means minor, otherwise patch. A **major bump only on a human's explicit word.**
-
-Steps:
-
-- Write the entry in both `CHANGELOG.md` and `CHANGELOG.ko.md` (`### Features`/`### Bug Fixes`, `### 새 기능`/`### 버그 수정`) and land it through a PR. Move shipped roadmap items in both languages' `roadmap.html` and the roadmap diagrams in `README.md` and `README.ko.md` in the same PR.
-- Write the release notes in English, then the Korean inside `<details>`. Images go under `site/assets/releases/<version>/`.
-- Create the release:
-
-```bash
-gh release create vX.Y.Z --target "$(git rev-parse origin/main)" --title vX.Y.Z --notes-file notes.md
-```
-
-- `--target` is mandatory. Never move or delete a published tag.
-- If Actions cannot allocate runners, create the release with `--draft` (no tag is created) and publish it later with `gh release edit vX.Y.Z --draft=false`.
+- Severity: `HIGH`, `MEDIUM`, `LOW`. `MED` only in a four-character column. Trivy's levels are written as Trivy writes them.
+- Remediation: `Auto`, `Review`, `Manual`, `Unavailable`. `N/A` is the four-character form of Unavailable, and `PEND` is the TUI's for a pending fix.
+- In Korean they take particles directly: `Auto로`, `HIGH 항목`.
 
 ## Pull requests
 
@@ -159,9 +135,3 @@ gh release create vX.Y.Z --target "$(git rev-parse origin/main)" --title vX.Y.Z 
 - Land a PR before starting the next one that touches the same files. To move a stacked branch, use `git rebase --onto origin/main <old base tip>`.
 - The version string lives only in `cmd/hostveil/main.go` and is overwritten by goreleaser ldflags.
 - Repository topics come from `CITATION.cff` `keywords` and are applied by hand with `gh repo edit`. The social preview image (`site/assets/social-preview.png`) is uploaded by hand in Settings.
-
-## Measurement harness
-
-`scripts/measure/run.sh` measures Hostveil with Lynis, the CIS Docker Benchmark and a TCP scan, before and after fixes, restarts, Review fixes and rollback. `-c` runs `check.py`; `-C` runs the CIS control. It edits the host it runs on, so use a VM. Rollback fidelity is judged against hashes taken before the fixes, on paths the scan named.
-
-Committed results live in `docs/measurements/`. Never edit them. Site figures are pinned to them by `internal/docs/measurements_test.go`; register new publication profiles there.

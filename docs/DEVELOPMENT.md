@@ -56,7 +56,7 @@ internal/
 demo/                the reproducible vulnerable-server VM (Vagrant)
 scripts/measure/     the harness that measures Hostveil with other tools
 site/                the marketing site (static, generated; see below)
-docs/                these docs, and docs/measurements/: committed results
+docs/                these docs, RELEASING.md, and committed results in measurements/
 ```
 
 `AGENTS.md` is worth reading even if you never use a coding agent: it is the

@@ -107,7 +107,7 @@ sboms:
     artifacts: package
 
 # The changelog is written by hand into CHANGELOG.md and the release body
-# before this runs, derived from conventional-commit history (see AGENTS.md).
+# before this runs, derived from conventional-commit history (see docs/RELEASING.md).
 # A second git-log-derived changelog here would be a competing source of truth
 # for the same text, and goreleaser's would land in a release body that
 # already has one.
