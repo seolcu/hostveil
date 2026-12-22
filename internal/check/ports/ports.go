@@ -149,14 +149,30 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		}
 	}
 	if c.RedisConfigPath != "" {
-		if data, err := os.ReadFile(c.RedisConfigPath); err == nil {
+		data, err := os.ReadFile(c.RedisConfigPath)
+		switch {
+		case err == nil:
 			findings = append(findings, redisFindings(data, c.RedisConfigPath)...)
+		case !check.Absent(err):
+			cov.Missed(0, "cannot read "+c.RedisConfigPath+"; Redis's settings were not audited; re-run with sudo")
 		}
 	}
+	var unread []string
 	for _, cfgPath := range c.CloudflaredConfigPaths {
-		if data, err := platform.ReadFileBounded(cfgPath, 1<<20); err == nil {
-			findings = append(findings, cloudflaredFindings(data, cfgPath)...)
+		data, err := platform.ReadFileBounded(cfgPath, 1<<20)
+		if err == nil {
+			var fs []model.Finding
+			fs, err = cloudflaredFindings(data, cfgPath)
+			findings = append(findings, fs...)
 		}
+		if err != nil && !check.Absent(err) {
+			unread = append(unread, cfgPath)
+		}
+	}
+	// /root is closed to every scan without root, so the gap needs a cloudflared
+	// that could be using the file.
+	if len(unread) > 0 && platform.Has(env.Runner, "cloudflared") {
+		cov.Missed(0, "cannot read "+strings.Join(unread, ", ")+"; Cloudflare Tunnel routes there were not audited; re-run with sudo")
 	}
 	return findings, cov.Err()
 }
@@ -176,10 +192,10 @@ func isVPNBound(addr string, vpnAddrs map[string]string) bool {
 	return ok
 }
 
-func cloudflaredFindings(data []byte, path string) []model.Finding {
+func cloudflaredFindings(data []byte, path string) ([]model.Finding, error) {
 	routes, err := platform.ParseCloudflaredConfig(data)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []model.Finding
 	seen := map[string]bool{}
@@ -219,7 +235,7 @@ func cloudflaredFindings(data []byte, path string) []model.Finding {
 			model.WithEvidence("port", strconv.Itoa(port)),
 		))
 	}
-	return out
+	return out, nil
 }
 
 func servicePort(raw string) (int, bool) {
