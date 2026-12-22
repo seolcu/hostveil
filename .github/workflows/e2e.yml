@@ -289,7 +289,7 @@ jobs:
           # which tool owns the file and has to refuse.
           test -x /usr/local/bin/hostveil
           hostveil uninstall --yes >/tmp/un.txt 2>&1 && exit 1
-          grep -qi 'could not tell how this binary was installed' /tmp/un.txt
+          grep -qi 'cannot tell how this binary was installed' /tmp/un.txt
           test -x /usr/local/bin/hostveil   # and it is still there
 
           # update reaches the network before it looks at the origin, so this
@@ -301,7 +301,7 @@ jobs:
           # Conditional on the release lookup having worked, so a GitHub outage
           # does not fail the build. The else branch reports that it did not.
           if grep -q 'is available' /tmp/up.txt; then
-            grep -qi 'could not tell how this binary was installed' /tmp/up.txt
+            grep -qi 'cannot tell how this binary was installed' /tmp/up.txt
           else
             echo "NOTE: could not reach the release API; origin refusal unchecked"
             cat /tmp/up.txt
