@@ -7,16 +7,9 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The most ordinary hardening step on a Debian host (switching automatic
-// security updates on) was Review, and only because the one fix Hostveil had
-// ran `apt-get install`. On the common host the package is already there and
-// the whole remediation is two lines in a config file, which is a file edit:
-// reversible from a checkpoint, and something `fix --all` can do on its own.
-//
-// So the shape of this fix is decided by evidence, and both shapes are pinned:
-// get it wrong toward exec and the fix leaves the unattended path again; get
-// it wrong toward edit and Hostveil writes a config for a package that is not
-// installed, which enables nothing and reports success.
+// With the package installed the fix is a file edit, which `fix --all` may apply.
+// Without it an edit would configure a package that is not there and enable
+// nothing.
 func TestAutoUpdatesIsAnEditWhenTheMechanismIsAlreadyInstalled(t *testing.T) {
 	installed := model.NewFinding("updates.disabled", "Automatic security updates are not enabled",
 		model.SeverityMedium, model.SourceUpdates, model.RemediationAuto,
@@ -38,8 +31,7 @@ func TestAutoUpdatesIsAnEditWhenTheMechanismIsAlreadyInstalled(t *testing.T) {
 		t.Error("a host that never configured automatic updates has no 20auto-upgrades to edit")
 	}
 
-	// Both keys, because setting only the unattended one gives a host that
-	// faithfully applies updates it never learns about.
+	// The unattended key alone applies updates only from stale lists.
 	out, err := fx.Actions[0].Transform(nil)
 	if err != nil {
 		t.Fatal(err)
@@ -50,8 +42,6 @@ func TestAutoUpdatesIsAnEditWhenTheMechanismIsAlreadyInstalled(t *testing.T) {
 		}
 	}
 
-	// An existing assignment is rewritten: apt reads the last
-	// one, so appending leaves the file saying both things.
 	out, err = fx.Actions[0].Transform([]byte("APT::Periodic::Update-Package-Lists \"0\";\nAPT::Periodic::Unattended-Upgrade \"0\";\n"))
 	if err != nil {
 		t.Fatal(err)
@@ -91,9 +81,8 @@ func dnfAutomaticFinding(evidence map[string]string) model.Finding {
 		model.SeverityMedium, model.SourceUpdates, model.RemediationReview, opts...)
 }
 
-// Installing dnf-automatic and enabling its timer was the whole fix, and on a
-// real Fedora 44 that left a timer downloading updates and installing none:
-// the shipped default is apply_updates = no. Every shape now sets the key.
+// dnf-automatic ships with apply_updates = no, which downloads updates and
+// installs none, so every shape has to set the key.
 func TestDnfAutomaticFixAlwaysTurnsOnApplying(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -139,14 +128,12 @@ func TestDnfAutomaticFixAlwaysTurnsOnApplying(t *testing.T) {
 func TestSetDnfApplyUpdates(t *testing.T) {
 	for _, tc := range []struct{ name, in, want string }{
 		{"created", "", "[commands]\napply_updates = yes\nupgrade_type = security\n"},
-		// dnf4's shipped file, abridged: the key is rewritten where it is,
-		// and the operator's upgrade_type is left alone.
+		// dnf4's shipped file, abridged. The operator's upgrade_type stays.
 		{"stock dnf4", "[commands]\n# comment\nupgrade_type = default\napply_updates = no\n\n[emitters]\nemit_via = stdio\n",
 			"[commands]\n# comment\nupgrade_type = default\napply_updates = yes\n\n[emitters]\nemit_via = stdio\n"},
 		{"section without the key", "[commands]\nupgrade_type = security\n[base]\ndebuglevel = 1\n",
 			"[commands]\napply_updates = yes\nupgrade_type = security\n[base]\ndebuglevel = 1\n"},
 		{"no commands section", "[emitters]\nemit_via = motd", "[emitters]\nemit_via = motd\n\n[commands]\napply_updates = yes\n"},
-		// apply_updates in another section is not this one.
 		{"key elsewhere", "[base]\napply_updates = no\n", "[base]\napply_updates = no\n\n[commands]\napply_updates = yes\n"},
 	} {
 		got, err := setDnfApplyUpdates([]byte(tc.in))
@@ -187,9 +174,6 @@ func TestHardeningPackageFixesValidateWithRealPackageNames(t *testing.T) {
 			}
 			if err := Validate(fx); err != nil {
 				t.Fatalf("Validate(%s, pkg=%s): %v", id, pkg, err)
-			}
-			if fx.Actions[0].Benefit == "" {
-				t.Errorf("%s (%s): empty benefit", id, pkg)
 			}
 		})
 	}

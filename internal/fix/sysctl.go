@@ -10,17 +10,12 @@ import (
 )
 
 // dropInDir is where a persistent kernel parameter belongs on any systemd
-// distribution. Hostveil writes one file per finding, which is what keeps the fixes independent: applying the
-// second never has to read what the first wrote, and rolling one back
+// distribution. Hostveil writes one file per finding, so rolling one fix back
 // cannot take another's line with it.
 const dropInDir = "/etc/sysctl.d/"
 
-// sysctlBenefit names what each kernel parameter buys, keyed by
-// finding ID since buildSysctl/buildSysctlReview are two generic builders
-// shared across every ID below. The same text is used for both the persist
-// and (where offered) the immediate-apply alternative: TakesEffectOn and
-// each action's own Warning already say how the two differ in timing and
-// durability, so the benefit itself does not need to repeat that split.
+// sysctlBenefit is the Benefit of each kernel parameter, shared by the persist
+// and the immediate-apply alternatives.
 var sysctlBenefit = map[string]string{
 	"sysctl.ptrace-scope": "Restricts ptrace to a process's own children, closing a well-known " +
 		"technique for one compromised process to read another's memory or inject code into it.",
@@ -93,24 +88,9 @@ var sysctlBenefit = map[string]string{
 		"reset a connection sitting in TIME_WAIT by spoofing packets at it.",
 }
 
-// registerSysctl wires the kernel-hardening fixes into the registry.
-//
-// Unambiguous sysctl findings are Auto: one reversible drop-in records the
-// desired value without changing the running kernel underneath an unattended
-// operator. Topology-dependent findings are Review, with two
-// independent alternatives:
-//
-//   - write a drop-in; persistent, and takes effect at the next boot or
-//     the next `sysctl --system`;
-//   - `sysctl -w`; takes effect immediately, and is lost at the next boot.
-//
-// Neither is strictly better for those topology-dependent controls, which is
-// what makes this a choice. Offering only "do both, in
-// order" would be the sequential shape Review exists to refuse.
-//
-// This is the arrangement fix.Default's register anticipated: the blocker
-// was that an edit action could not create a file, so the drop-in
-// alternative could not exist and the remaining one had no partner.
+// registerSysctl wires the kernel-hardening fixes into the registry. Findings
+// whose right value depends on the host's topology are Review with two
+// alternatives; the rest are Auto.
 func registerSysctl(r *Registry) {
 	review := map[string]bool{
 		"sysctl.sysrq": true, "sysctl.rp-filter": true,
@@ -166,9 +146,6 @@ func registerSysctl(r *Registry) {
 	}
 }
 
-// moduleBlockBenefit is keyed by finding ID, since
-// usbstorage's benefit (physical media) is a different story from the other
-// four (rarely-used network protocols with a history of local kernel bugs).
 var moduleBlockBenefit = map[string]string{
 	"sysctl.module-dccp": "Removes the kernel's ability to load the DCCP module at all; a " +
 		"rarely-used protocol on an ordinary self-hosted server, and one that has shown up " +
@@ -185,8 +162,8 @@ var moduleBlockBenefit = map[string]string{
 }
 
 // moduleBlockEffect is "" when the module is not loaded: modprobe reads the
-// block on every load request, so from the moment the file is written the
-// module cannot come in. A loaded module stays until the next reboot.
+// block on every load request, so it is in force once written. A loaded module
+// stays until the next reboot.
 func moduleBlockEffect(f model.Finding) string {
 	if f.Evidence["loaded"] == "no" {
 		return ""
@@ -220,24 +197,13 @@ func buildModuleBlock(f model.Finding) (Fix, error) {
 		}}}}, nil
 }
 
-// buildSysctl persists the finding's exact key=value pairs and loads the file
-// it wrote, so on an ordinary host the running kernel has the value when the
-// fix reports success.
+// buildSysctl persists the finding's exact key=value pairs and loads the file it
+// wrote. The checker reads /proc/sys, so without the load the finding would stay
+// until a reboot.
 //
-// It used to write the file only, on the grounds that unattended application
-// should stay a file edit. The cost was that `fix --all` changed nothing a
-// scan could see: the checker reads /proc/sys, every one of these findings
-// stayed charged until a reboot, and the next scan listed them as open again.
-// The values here are the unambiguous ones (the topology-dependent keys are
-// buildSysctlReview), so loading them now is as safe as loading them at boot,
-// and both halves are reversible:
-//
-//   - ApplyNow is `sysctl -p <file>`. Where the kernel refuses it (a
-//     container's read-only /proc/sys), the file stays and the fix is pending
-//     on TakesEffectOn, as it always was.
-//   - RestoreNow writes back the runtime values the scan recorded, so a
-//     rollback restores the kernel as well as the file. Where the kernel
-//     refused ApplyNow it refuses this too, and the rollback is the file.
+// Where the kernel refuses `sysctl -p` (a container's read-only /proc/sys), the
+// file stays and the fix is pending on TakesEffectOn. RestoreNow writes back the
+// runtime values the scan recorded.
 func buildSysctl(f model.Finding) (Fix, error) {
 	pairs, err := sysctlPairs(f)
 	if err != nil {
@@ -255,9 +221,8 @@ func buildSysctl(f model.Finding) (Fix, error) {
 }
 
 // sysctlRestore returns `sysctl -w key=value` for each key the fix sets, with
-// the value the scan read from /proc/sys before the fix (the finding's
-// "value" evidence). A key with no recorded value is left alone, and
-// with none at all there is nothing to run.
+// the value the scan read from /proc/sys. A key with no recorded value is left
+// alone.
 func sysctlRestore(f model.Finding, pairs []string) [][]string {
 	before := map[string]string{}
 	for _, kv := range strings.Split(f.Evidence["value"], ",") {
@@ -276,9 +241,9 @@ func sysctlRestore(f model.Finding, pairs []string) [][]string {
 	return cmds
 }
 
-// buildSysctlReview retains an immediate, non-persistent alternative for
-// settings whose correct persistent value depends on the host being a router,
-// relay, or multi-homed. Those choices remain explicitly human-approved.
+// buildSysctlReview is for settings whose correct value depends on the host
+// being a router, a relay or multi-homed. It adds an immediate, non-persistent
+// alternative.
 func buildSysctlReview(f model.Finding) (Fix, error) {
 	pairs, err := sysctlPairs(f)
 	if err != nil {
@@ -304,39 +269,17 @@ func buildSysctlReview(f model.Finding) (Fix, error) {
 }
 
 // legacyConfFile is read after every drop-in, so nothing written under
-// /etc/sysctl.d can override it. Ubuntu ships /etc/sysctl.d/99-sysctl.conf as
-// a symlink to it, which is how a file the operator has been editing for
-// years silently outranks anything Hostveil writes.
+// /etc/sysctl.d can override it. Ubuntu ships /etc/sysctl.d/99-sysctl.conf as a
+// symlink to it.
 const legacyConfFile = "/etc/sysctl.conf"
 
-// persistSysctl builds the alternative that survives a reboot.
-//
-// Which file that is depends on the host. A drop-in only takes effect if
-// nothing read after it assigns the same key, and systemd-sysctl reads every
-// sysctl.d directory as one list sorted by file name, so a value already set
-// in /etc/sysctl.conf, or in a drop-in sorting after ours, wins. Writing the
-// drop-in anyway is the worst available outcome: the file appears, the fix
-// reports success, a checkpoint is recorded, and the value comes back at the
-// next boot with nothing to explain it.
-//
-// So when the checker named an origin that outranks the drop-in, this edits
-// that file instead. The finding's "set-by" evidence carries it as path:line;
-// only the path is used, because a line number recorded during the scan is
-// not a safe index into the bytes handed to a pure Transform later.
 // sysctlEffect is what puts a persisted parameter in force.
-//
-// Both persist actions carry it, and until they did this fact lived in their
-// Warning prose; "The running kernel keeps its current value until one of
-// those happens", where a human could read it and nothing could act on it.
-// The sysctl checker reads /proc/sys, so the file this fix writes is not the
-// object the domain reports on: exactly the artifact-versus-oracle mismatch
-// Action.TakesEffectOn exists to declare, present since before the field did.
-//
-// It is the first alternative of a Review, so `fix --all --review` takes this
-// path, which is the path the measurement harness's reviewed phase takes, and
-// that harness never reboots.
 const sysctlEffect = "`sysctl --system`, or the next boot"
 
+// persistSysctl builds the alternative that survives a reboot. It edits the
+// file the checker's "set-by" evidence names when that file outranks our
+// drop-in, because the drop-in would then have no effect. Only the path is used:
+// the line number may be stale by the time Transform runs.
 func persistSysctl(f model.Finding, pairs []string, benefit string) Action {
 	dropIn := dropInDir + "60-hostveil-" + strings.TrimPrefix(f.ID, "sysctl.") + ".conf"
 	origin := originPath(f)
@@ -349,9 +292,8 @@ func persistSysctl(f model.Finding, pairs []string, benefit string) Action {
 			TakesEffectOn: sysctlEffect,
 			Kind:          ActionEdit,
 			Path:          origin,
-			// No VerifyCmd: `sysctl -p` would *apply* the file, and the transform below only ever rewrites the value
-			// of an existing assignment or appends a well-formed line, so it
-			// cannot produce syntax the loader would reject.
+			// No VerifyCmd: `sysctl -p` would apply the file, and the transform
+			// only rewrites a value or appends a well-formed line.
 			Transform: func(in []byte) ([]byte, error) {
 				return setSysctlAssignments(in, pairs, sysctlStamp(f)), nil
 			},
@@ -361,11 +303,8 @@ func persistSysctl(f model.Finding, pairs []string, benefit string) Action {
 	body := sysctlDropIn(f, pairs)
 	warning := ""
 	if origin != "" && readAfter(origin, dropIn) {
-		// Reachable only if a distribution ships a late-sorting file setting
-		// an unsafe value, which none do, so Hostveil does not edit
-		// package-owned files under /usr/lib to work around it (an upgrade
-		// would undo the change with no checkpoint involved). It says so
-		// instead of reporting a success the next boot will contradict.
+		// A package-owned file under /usr/lib sorts later. Hostveil does not edit
+		// those (an upgrade would undo it), so the Warning says the drop-in loses.
 		warning = "This will not take effect: " + origin + " sets the same parameter and is read after /etc/sysctl.d. " +
 			"Change it there, or remove that assignment, before relying on this file."
 	}
@@ -378,12 +317,7 @@ func persistSysctl(f model.Finding, pairs []string, benefit string) Action {
 		Path:            dropIn,
 		CreateIfMissing: true,
 		Transform: func(in []byte) ([]byte, error) {
-			// Idempotent: a drop-in this fix already wrote is
-			// returned unchanged. Applying a
-			// fix twice is not an error the user should have to
-			// avoid, and a file with the line twice is not wrong
-			// so much as it is evidence of a tool that does not
-			// know what it has done.
+			// Applying the fix twice must not add the line twice.
 			if bytes.Contains(in, []byte(body)) {
 				return in, nil
 			}
@@ -396,8 +330,7 @@ func persistSysctl(f model.Finding, pairs []string, benefit string) Action {
 }
 
 // originPath is the file the checker found setting the observed value, or ""
-// when no file did, in which case the value is the kernel's own default and
-// a drop-in is the right answer.
+// when the value is the kernel's own default.
 func originPath(f model.Finding) string {
 	raw := f.Evidence["set-by"]
 	if raw == "" {
@@ -410,8 +343,8 @@ func originPath(f model.Finding) string {
 	return raw
 }
 
-// readAfter reports whether origin is loaded after dropIn, which is what
-// decides whether writing dropIn would change anything.
+// readAfter reports whether origin is loaded after dropIn and so overrides it.
+// systemd-sysctl reads every sysctl.d directory as one list sorted by file name.
 func readAfter(origin, dropIn string) bool {
 	if origin == legacyConfFile {
 		return true
@@ -419,21 +352,18 @@ func readAfter(origin, dropIn string) bool {
 	return filepath.Base(origin) > filepath.Base(dropIn)
 }
 
-// operatorOwned reports whether a configuration file is the operator's to
-// edit. Files under /usr/lib belong to a package and are replaced on upgrade;
-// files under /run are regenerated at boot. Editing either would be undone by
-// something that leaves no history entry and that rollback cannot reach.
+// operatorOwned reports whether a configuration file is the operator's to edit.
+// A package upgrade replaces files under /usr/lib and a boot regenerates files
+// under /run, so an edit there would be undone without a history entry.
 func operatorOwned(path string) bool {
 	return path == legacyConfFile || strings.HasPrefix(path, "/etc/")
 }
 
-// setSysctlAssignments rewrites each pair's value where the file already
-// assigns that key, and appends the ones it does not.
-//
-// Every assignment of a key is rewritten: the last is the
-// one that wins today, but leaving an earlier line contradicting it turns the
-// file into something whose effect an operator has to derive. The left-hand side is preserved byte for byte, which keeps the
-// slash-separated spelling and systemd's leading "-" marker intact.
+// setSysctlAssignments rewrites each pair's value where the file already assigns
+// that key, and appends the ones it does not. Every assignment of a key is
+// rewritten, so no line contradicts the one that wins. The left-hand side is
+// kept byte for byte, which preserves the slash-separated spelling and systemd's
+// leading "-" marker.
 func setSysctlAssignments(in []byte, pairs []string, stamp string) []byte {
 	lines := strings.Split(string(in), "\n")
 	seen := map[string]bool{}
@@ -459,8 +389,7 @@ func setSysctlAssignments(in []byte, pairs []string, stamp string) []byte {
 	if len(missing) == 0 {
 		return []byte(out)
 	}
-	// Appended: this file is read last, so the end of it
-	// is the one position guaranteed to win.
+	// Appended because the last assignment wins.
 	if out != "" && !strings.HasSuffix(out, "\n") {
 		out += "\n"
 	}
@@ -474,8 +403,8 @@ func setSysctlAssignments(in []byte, pairs []string, stamp string) []byte {
 	return []byte(out)
 }
 
-// cutAssignment splits a configuration line at its "=", returning the
-// left-hand side with its original spacing and comment lines rejected.
+// cutAssignment splits a configuration line at its "=", keeping the left-hand
+// side's spacing and rejecting comments.
 func cutAssignment(line string) (lhs, rhs string, ok bool) {
 	if t := strings.TrimSpace(line); t == "" || strings.HasPrefix(t, "#") || strings.HasPrefix(t, ";") {
 		return "", "", false
@@ -487,10 +416,9 @@ func cutAssignment(line string) (lhs, rhs string, ok bool) {
 	return l, r, true
 }
 
-// sameSysctlKey compares a line's left-hand side with a parameter name,
-// ignoring spacing, the leading "-" marker, and dot-versus-slash separators.
-// A glob never matches: it selects parameters beyond the one being fixed, so
-// rewriting its value would change others silently.
+// sameSysctlKey compares a line's left-hand side with a parameter name, ignoring
+// spacing, the leading "-" marker, and dot-versus-slash separators. A glob never
+// matches, because rewriting its value would change other parameters.
 func sameSysctlKey(lhs, key string) bool {
 	got := strings.TrimPrefix(strings.TrimSpace(lhs), "-")
 	if strings.ContainsAny(got, "*?") {
@@ -499,18 +427,14 @@ func sameSysctlKey(lhs, key string) bool {
 	return strings.ReplaceAll(got, "/", ".") == strings.ReplaceAll(key, "/", ".")
 }
 
-// sysctlStamp is the comment written above an appended assignment. An
-// unattributed line in a file the operator maintains is indistinguishable
-// from something a compromise left behind.
+// sysctlStamp is the comment written above an appended assignment, so the
+// operator can tell who added it.
 func sysctlStamp(f model.Finding) string {
 	return fmt.Sprintf("\n# Added by Hostveil for %s (%s). Run: hostveil rollback <id> to revert.\n", f.ID, f.Title)
 }
 
-// sysctlPairs reads the key=value list the checker recorded.
-//
-// A finding without it is an error. Hostveil builds no fix from a guess:
-// the alternative would be deriving the values from the finding ID, which
-// is exactly the kind of invented mapping the CVE fixes are declined for.
+// sysctlPairs reads the key=value list the checker recorded. A finding without
+// it is an error, because deriving values from the finding ID would be a guess.
 func sysctlPairs(f model.Finding) ([]string, error) {
 	raw := f.Evidence["set"]
 	if raw == "" {
@@ -533,12 +457,8 @@ func sysctlPairs(f model.Finding) ([]string, error) {
 	return out, nil
 }
 
-// sysctlDropIn renders the file body: a comment naming what wrote it and
-// why, then one `key = value` line per parameter.
-//
-// The comment matters more than it looks. This file appears in /etc on a
-// host the operator administers, and an unattributed one-line config is
-// indistinguishable from something a compromise left behind.
+// sysctlDropIn renders the file body: a comment naming what wrote it and why,
+// then one `key = value` line per parameter.
 func sysctlDropIn(f model.Finding, pairs []string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "# Written by Hostveil for %s (%s).\n", f.ID, f.Title)

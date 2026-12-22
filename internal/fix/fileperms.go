@@ -10,10 +10,6 @@ import (
 )
 
 // registerFilePerms wires the file-permission fixes into the registry.
-//
-// Exact IDs: TestEveryRegisteredFixIsValid rejects globs so that
-// introducing one is an explicit decision, and the registry never claims
-// more than it fixes without someone noticing.
 func registerFilePerms(r *Registry) {
 	r.Register("fileperms.owner", buildRestoreRootOwner)
 	for _, id := range []string{
@@ -43,11 +39,7 @@ func registerFilePerms(r *Registry) {
 	}
 }
 
-// filePermsBenefit names what tightening each path buys, since
-// buildTightenMode is one generic builder shared by every ID above (and by
-// two agent-domain findings in agent.go): there is no per-finding closure
-// to hang a Benefit string on directly, so this is keyed by finding ID
-// instead.
+// filePermsBenefit is the Benefit of each finding buildTightenMode serves.
 var filePermsBenefit = map[string]string{
 	"agent.config-perms": "Stops other local accounts on this host reading the agent runtime's own " +
 		"configuration, which can carry API keys and tool permissions.",
@@ -91,43 +83,31 @@ var filePermsBenefit = map[string]string{
 		"taking away a convenient way to build exploit code from a local foothold.",
 }
 
-// tighten returns the mode with every permission bit outside mask cleared,
-// and nothing else changed.
+// tighten returns the mode with every permission bit outside mask cleared, and
+// nothing else changed. Assigning the rule's mode directly could grant access:
+// /etc/shadow at 0604 under a 0640 rule would gain a group read bit.
 //
-// It is subtractive. Assigning the rule's MaxMode directly would
-// *grant* access the file did not have: /etc/shadow at 0604 violates a 0640
-// rule, and setting it to 0640 would hand the shadow group a read bit it
-// never had. Masking gives 0600 instead. Only ever removing bits is what
-// makes this fix unambiguous enough to apply unattended.
-//
-// Everything outside the permission triplet is carried through untouched:
-// setuid/setgid/sticky, which rebuilding from Perm() alone would silently
-// clear, and the type bits; ModeDir above all. Clearing ModeDir would not
-// corrupt anything (os.Chmod ignores it), but planModes compares the result
-// against the full fs.FileMode, so a directory would compare unequal to
-// itself forever: preview would print a phantom 0700 → 0700 row and apply
-// would checkpoint and chmod a directory that was already compliant. The
-// checker judged the path on its permission bits, so those are the only bits
-// this fix is entitled to touch.
+// The bits outside the permission triplet are kept. Dropping setuid, setgid or
+// sticky would be a second change, and dropping ModeDir would make planModes see
+// a compliant directory as different and write a checkpoint for it.
 func tighten(current fs.FileMode, mask fs.FileMode) fs.FileMode {
 	return current&^fs.ModePerm | (current.Perm() & mask)
 }
 
-func buildTightenMode(f model.Finding) (Fix, error) {
-	raw := f.Evidence["paths"]
-	if raw == "" {
-		return Fix{}, fmt.Errorf("finding %s has no paths to tighten", f.ID)
-	}
-	// Split on PathListSeparator: the checker writes
-	// this entry for exactly this reader, and ", " occurs inside real paths.
-	// No TrimSpace either; leading and trailing whitespace are part of a
-	// filename, and trimming would target a different file or none at all.
+// splitPaths splits an evidence path list. It does not trim, because leading and
+// trailing whitespace are part of a filename.
+func splitPaths(raw string) []string {
 	var paths []string
 	for _, p := range strings.Split(raw, model.PathListSeparator) {
 		if p != "" {
 			paths = append(paths, p)
 		}
 	}
+	return paths
+}
+
+func buildTightenMode(f model.Finding) (Fix, error) {
+	paths := splitPaths(f.Evidence["paths"])
 	if len(paths) == 0 {
 		return Fix{}, fmt.Errorf("finding %s has no paths to tighten", f.ID)
 	}
@@ -136,8 +116,7 @@ func buildTightenMode(f model.Finding) (Fix, error) {
 	if expected == "" {
 		return Fix{}, fmt.Errorf("finding %s has no expected mode", f.ID)
 	}
-	// The checker formats it with %#o, so "0640"; parse as octal explicitly
-	// so the leading zero does not matter.
+	// The checker formats it with %#o, so "0640" is octal.
 	n, err := strconv.ParseUint(strings.TrimPrefix(expected, "0o"), 8, 32)
 	if err != nil {
 		return Fix{}, fmt.Errorf("finding %s has an unparseable expected mode %q: %w", f.ID, expected, err)
@@ -163,22 +142,10 @@ func buildTightenMode(f model.Finding) (Fix, error) {
 	}, nil
 }
 
-// buildRestoreRootOwner gives the files back to root, user only.
-//
-// It was declined for two reasons. A checkpoint had nowhere to put an
-// owner, so this would have been the one fix a rollback could not undo; it
-// records the prior uid and gid now (history.Owner). And the right group
-// differs by distribution; the group is left exactly as it is, because the
-// owner is the half of this finding that is wrong. What stays true is the
-// Warning: ownership landing on the wrong account is usually a symptom, and
-// chowning the files Hostveil knows about fixes the visible part.
+// buildRestoreRootOwner gives the files back to root, user only. The right group
+// differs by distribution, so it is left as it is.
 func buildRestoreRootOwner(f model.Finding) (Fix, error) {
-	var paths []string
-	for _, p := range strings.Split(f.Evidence["owner-paths"], model.PathListSeparator) {
-		if p != "" {
-			paths = append(paths, p)
-		}
-	}
+	paths := splitPaths(f.Evidence["owner-paths"])
 	if len(paths) == 0 {
 		return Fix{}, fmt.Errorf("finding %s names no files", f.ID)
 	}

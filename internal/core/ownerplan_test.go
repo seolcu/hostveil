@@ -9,9 +9,8 @@ import (
 	"github.com/seolcu/hostveil/internal/fix"
 )
 
-// The plan names an owner change and the summary shows it, without applying
-// anything: planning is pure, so it can be tested without the root a chown
-// to another account would need.
+// Planning is pure, so this needs no root, which a chown to another account
+// would.
 func TestAnOwnerChangeIsPlannedAndShown(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "shadow")
 	if err := os.WriteFile(path, []byte("x"), 0o640); err != nil {
@@ -31,7 +30,6 @@ func TestAnOwnerChangeIsPlannedAndShown(t *testing.T) {
 		t.Errorf("summary %q: it must show the owner change and no mode change", got)
 	}
 
-	// The owner it already has is not a change.
 	own := os.Getuid()
 	a.ChownUID = &own
 	if changes, _ := planModes(a); len(changes) != 0 {

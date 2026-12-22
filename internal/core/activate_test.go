@@ -13,8 +13,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// activateEngine registers compose-shaped edits that wait on a recreate, one
-// per finding ID, all in one project.
+// activateEngine registers compose edits that wait on a recreate, all in one
+// project.
 func activateEngine(t *testing.T, runner *restartRunner) (*Engine, []model.Finding) {
 	t.Helper()
 	dir := t.TempDir()
@@ -40,8 +40,6 @@ func activateEngine(t *testing.T, runner *restartRunner) (*Engine, []model.Findi
 	return e, fs
 }
 
-// A batch that edited one service twice and another once recreates the
-// project once, naming both services, and every fix it covers is in force.
 func TestActivateRecreatesEachProjectOnce(t *testing.T) {
 	runner := &restartRunner{}
 	e, fs := activateEngine(t, runner)
@@ -78,7 +76,6 @@ func TestActivateRecreatesEachProjectOnce(t *testing.T) {
 	}
 }
 
-// A recreate that fails leaves its fixes pending, as they were.
 func TestAFailedActivationLeavesTheFixesPending(t *testing.T) {
 	runner := &restartRunner{}
 	e, fs := activateEngine(t, runner)

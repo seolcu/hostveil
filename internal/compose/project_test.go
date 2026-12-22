@@ -61,8 +61,8 @@ func TestParseInvalidYAMLErrors(t *testing.T) {
 	}
 }
 
-// FuzzParse ensures parsing arbitrary bytes never panics: compose files
-// come from the host and may be malformed or hostile.
+// FuzzParse checks that arbitrary bytes never panic: compose files come from the
+// host and may be malformed or hostile.
 func FuzzParse(f *testing.F) {
 	f.Add([]byte("services:\n  a:\n    image: x\n"))
 	f.Add([]byte("services:\n  a:\n    ports:\n      - \"8080:80\"\n"))
@@ -72,7 +72,6 @@ func FuzzParse(f *testing.F) {
 		if err != nil {
 			return
 		}
-		// If it parsed, auditing must also not panic; exercise accessors.
 		for _, svc := range proj.Services {
 			for _, p := range svc.Ports {
 				_ = p.ExposedOnAllInterfaces()

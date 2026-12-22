@@ -26,18 +26,14 @@ func registerUpdates(r *Registry) {
 	r.Register("updates.origin-excluded", buildAllowOrigins)
 }
 
-// allowOriginsPath is Hostveil's own drop-in for origin patterns. It is a
-// file of its own. 50unattended-upgrades belongs to the
-// package, which owns it and replaces on upgrade, and its list is appended to the
-// distribution's because apt merges list values across fragments.
+// allowOriginsPath is Hostveil's own drop-in for origin patterns. An upgrade
+// replaces the package's 50unattended-upgrades, and apt merges list values
+// across fragments, so this list adds to the distribution's.
 const allowOriginsPath = "/etc/apt/apt.conf.d/52hostveil-origins"
 
 // buildAllowOrigins adds the skipped repositories' patterns to
-// unattended-upgrades' list. Review, never Auto: letting a third-party
-// repository update the host unattended is a decision about trusting that
-// repository, and on a host with Automatic-Reboot a kernel from it reboots
-// the machine. The edit has a checkpoint, and apt-config checks the result
-// parses before it is written.
+// unattended-upgrades' list. It is Review because it means trusting a third-party
+// repository to update the host unattended.
 func buildAllowOrigins(f model.Finding) (Fix, error) {
 	var patterns []string
 	for _, p := range strings.Split(f.Evidence["patterns"], "\n") {
@@ -65,9 +61,8 @@ func buildAllowOrigins(f model.Finding) (Fix, error) {
 	}, nil
 }
 
-// addOriginPatterns renders the drop-in with every pattern it already lists
-// plus the new ones, in a stable order, so applying the same fix twice is
-// a no-op and a later finding adds to the file.
+// addOriginPatterns renders the drop-in with every pattern it already lists plus
+// the new ones, so a second apply is a no-op.
 func addOriginPatterns(in []byte, add []string) ([]byte, error) {
 	seen := map[string]bool{}
 	var all []string
@@ -115,12 +110,9 @@ func buildEnableSysstat(f model.Finding) (Fix, error) {
 		}}}}, nil
 }
 
-// pendingSecurityWarning is shown before either package manager's upgrade
-// runs. Docker is named specifically: a demo-VM rehearsal of this exact fix upgraded the Docker package,
-// which restarted the daemon, which took every container with it, and the
-// ones with no restart policy (or one written but not yet in force, see
-// model.Finding.Pending) stayed down until something ran `docker compose up
-// -d` by hand.
+// pendingSecurityWarning is shown before either package manager's upgrade runs.
+// It names Docker because upgrading that package restarts the daemon and every
+// container with it.
 const pendingSecurityWarning = "Upgrading packages can restart the services they belong to, including sshd " +
 	"and the Docker daemon, and a container whose compose file has no restart policy in force stays down " +
 	"until `docker compose up -d` brings it back. A kernel or libc update may also need a reboot to " +
@@ -146,9 +138,8 @@ func buildApplySecurityUpdates(f model.Finding) (Fix, error) {
 	return built, nil
 }
 
-// hardeningPackageBenefit names what each package installed by
-// buildInstallHardeningPackage buys, since one generic builder is
-// shared across every package below.
+// hardeningPackageBenefit is the Benefit of each package
+// buildInstallHardeningPackage installs.
 var hardeningPackageBenefit = map[string]string{
 	"acct": "Installs a forensic record of every command run on this host after the fact; turns " +
 		"\"something happened\" into \"here is exactly what ran and as whom.\"",
@@ -194,9 +185,7 @@ func buildInstallHardeningPackage(f model.Finding) (Fix, error) {
 	case "debsums":
 		commands = append(commands, []string{"sed", "-i", `s/^CRON_CHECK=.*/CRON_CHECK=weekly/`, "/etc/default/debsums"})
 	case "fail2ban":
-		// The one package here that can act on this very session: it starts
-		// watching auth logs the moment it is enabled, and a ban is exactly
-		// the "sever the operator's own access" case Auto exists to rule out.
+		// The one package here that can cut off this very session.
 		warning += " fail2ban starts watching auth logs immediately and can ban an IP after repeated failed " +
 			"logins, including the one this session is on."
 	}
@@ -206,8 +195,7 @@ func buildInstallHardeningPackage(f model.Finding) (Fix, error) {
 	return built, nil
 }
 
-// autoUpdatesBenefit is shared by every path buildEnableAutoUpdates can
-// take: the edit path and both exec paths all end at the same outcome.
+// autoUpdatesBenefit is shared by every path of buildEnableAutoUpdates.
 const autoUpdatesBenefit = "Once enabled, security patches for every installed package arrive on " +
 	"their own instead of depending on someone remembering to run apt/dnf."
 
@@ -216,13 +204,8 @@ const autoUpdatesBenefit = "Once enabled, security patches for every installed p
 func buildEnableAutoUpdates(f model.Finding) (Fix, error) {
 	switch f.Evidence["mechanism"] {
 	case "unattended-upgrades":
-		// Where the package is already installed the whole remediation is one
-		// config file, which is a file edit: reversible from a checkpoint,
-		// and therefore something Hostveil can do unattended. That is the
-		// common case (Ubuntu ships unattended-upgrades) and it used to be
-		// served by the same `apt-get install` the uncommon case needs, which
-		// made an exec action out of a two-line edit and put the most ordinary
-		// hardening step on this list behind a human.
+		// With the package installed (Ubuntu ships it), only the config file is
+		// missing, which is an edit with a checkpoint.
 		if f.Evidence["installed"] == "true" {
 			return enableAptPeriodic(f)
 		}
@@ -242,18 +225,13 @@ func buildEnableAutoUpdates(f model.Finding) (Fix, error) {
 	}
 }
 
-// enableDnfAutomatic sets apply_updates in dnf-automatic's host config and
-// then, if the checker found the timer off or missing, installs and starts
-// it. Installing and enabling were the whole fix once, and on every dnf host
-// that produced a timer that downloads updates and installs none: the shipped
-// default is apply_updates = no. Found on a real Fedora 44, where letting the
-// timer's service run with this key set installed the pending security
-// updates and without it installed nothing.
+// enableDnfAutomatic sets apply_updates in dnf-automatic's host config and then,
+// if needed, installs it and starts its timer. The shipped default,
+// apply_updates = no, downloads updates and installs none.
 //
-// The file is written first and the commands run after it, so the timer's
-// first run already reads the new key. On dnf4 a package installed after the
-// write keeps this file and leaves its own beside it as .rpmnew, which is the
-// %config(noreplace) contract, and dnf4 defaults every key the file omits.
+// The file is written before the commands run, so the timer's first run reads the
+// new key. On dnf4 a package installed after the write keeps this file and leaves
+// its own beside it as .rpmnew.
 func enableDnfAutomatic(f model.Finding) (Fix, error) {
 	path := f.Evidence["config"]
 	if path == "" {
@@ -277,8 +255,7 @@ func enableDnfAutomatic(f model.Finding) (Fix, error) {
 	}
 	act.AfterWrite = append(act.AfterWrite, []string{"systemctl", "enable", "--now", "dnf-automatic.timer"})
 	act.Label += " and enable its timer"
-	// A rollback restores the config and stops the timer it started. The
-	// package stays: removing one is not a rollback anybody asked for.
+	// The package stays: a rollback should not remove one.
 	act.AfterRestore = [][]string{{"systemctl", "disable", "--now", "dnf-automatic.timer"}}
 	act.Timeout = 20 * time.Minute
 	act.Warning = "Starts dnf-automatic's timer, which installs updates on its own from then on, and an " +
@@ -288,11 +265,9 @@ func enableDnfAutomatic(f model.Finding) (Fix, error) {
 		Kind: model.RemediationReview, Actions: []Action{act}}, nil
 }
 
-// setDnfApplyUpdates sets apply_updates = yes in [commands], in place where
-// the key is already there and after the section header where it is not. A
-// file created here also gets upgrade_type = security, so a host that never
-// configured dnf-automatic gets security updates only;
-// an existing file keeps whatever upgrade_type its operator chose.
+// setDnfApplyUpdates sets apply_updates = yes in [commands]. A file created here
+// also gets upgrade_type = security; an existing file keeps its operator's
+// choice.
 func setDnfApplyUpdates(in []byte) ([]byte, error) {
 	if strings.TrimSpace(string(in)) == "" {
 		return []byte("[commands]\napply_updates = yes\nupgrade_type = security\n"), nil
@@ -331,23 +306,17 @@ func setDnfApplyUpdates(in []byte) ([]byte, error) {
 	return []byte(out), nil
 }
 
-// aptPeriodicKeys are the two directives that switch apt's periodic upgrades
-// on. Both are needed: the first refreshes the package lists, the second
-// installs from them, and setting only the second gives a host that faithfully
-// applies updates it never learns about.
+// aptPeriodicKeys are the two directives that switch apt's periodic upgrades on.
+// The first refreshes the package lists and the second installs from them, so
+// the second alone applies updates only from stale lists.
 var aptPeriodicKeys = []struct{ key, value string }{
 	{"APT::Periodic::Update-Package-Lists", "1"},
 	{"APT::Periodic::Unattended-Upgrade", "1"},
 }
 
-// enableAptPeriodic writes the periodic keys into apt's config, creating the
-// file when it is not there, which is the ordinary case, because a host that
-// has never had automatic updates configured has no 20auto-upgrades at all.
-//
-// Existing values are rewritten in place. apt reads
-// the last assignment, so appending would work and would leave a file with the
-// same key twice, one of them a lie; and the rollback would restore a file
-// whose meaning depended on line order.
+// enableAptPeriodic writes the periodic keys into apt's config, creating the file
+// when it is not there. An existing value is rewritten in place, so the file
+// never holds a key twice.
 func enableAptPeriodic(f model.Finding) (Fix, error) {
 	path := f.Evidence["config"]
 	if path == "" {
@@ -385,13 +354,8 @@ func setAptPeriodic(in []byte) ([]byte, error) {
 	return []byte(out), nil
 }
 
-// execFix builds a single-action Auto exec fix. EffectiveKind floors every
-// caller to Review since the action is exec, so warning is what a person
-// reviewing it reads before deciding: the same job
-// firewall.go's hand-written Warnings do, and this package's calls were
-// missing entirely until a demo-VM rehearsal of the Review workflow found the
-// preview for updates.pending-security carrying no warning at all next to
-// one that did.
+// execFix builds a single-action Auto exec fix, which EffectiveKind floors to
+// Review.
 func execFix(label, actionLabel, benefit, warning string, commands [][]string) Fix {
 	return Fix{
 		Label: label,

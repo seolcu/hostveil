@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/check"
@@ -12,56 +13,22 @@ import (
 	sshcheck "github.com/seolcu/hostveil/internal/check/ssh"
 	"github.com/seolcu/hostveil/internal/fix"
 	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// The instrument this repository did not have.
-//
-// Every other test of a fix asks whether it errors, or compares its output to
-// a string written down beside it. None of them closes the loop: take a host
-// the *real* checker flags, apply the *real* registered fix, hand the result
-// back to the *same* checker, and require the finding to be gone.
-//
-// That gap is why "does this fix remediate the finding?" is a
-// question the suite could not answer. TestEveryRegisteredFixIsValid checks
-// shape, so a Transform returning its input unchanged passes it.
-// internal/core/recheck_test.go exercises the verification machinery against a
-// stub whose fix writes the literal bytes "fixed\n". Neither has ever seen a
-// real checker read a real fix's output.
-//
-// What it catches: a fix that edits the wrong key, the wrong file, or nothing
-// at all; anything that leaves the finding standing, and anything that clears
-// it by reaching further than it claimed to.
-//
-// What it cannot catch, and the limit is worth writing down because it is not
-// obvious: a checker reading the wrong artifact in the first place. The loop
-// uses one oracle at both ends, so a fix that satisfies a checker which is
-// itself looking at the wrong file passes here. internal/check/updates is
-// exactly that shape (it reads one file out of apt.conf.d while apt reads the
-// whole directory, last assignment winning) and it is absent
-// from the table below.
-//
-// SSH is where this starts because internal/fix/register.go names it as the
-// accurate case: "the ssh checker reads sshd_config, which is the same artifact
-// the ssh fix edits." A domain that is supposed to be sound is the right place
-// to prove the instrument before pointing it at one that is not.
+// These tests take a host the real checker flags, apply the real registered fix,
+// and hand the result back to the same checker. They catch a fix that edits the
+// wrong key, the wrong file or nothing. They cannot catch a checker that reads the
+// wrong artifact, because the same checker judges both ends.
 
-// roundTrip is one fix's loop: a host the checker flags, and the file the fix
-// is expected to edit.
 type roundTrip struct {
-	// want is the finding ID the fix must clear.
-	want string
-	// setup writes the host and returns the checker that reads it.
+	want  string
 	setup func(t *testing.T, dir string) check.Checker
-	// unlocks names findings this fix is expected to *reveal*, with the
-	// reason. A fix that uncovers the next door is not a fix that broke
-	// something, but the two are indistinguishable to a test that simply
-	// forbids new findings, so each one is written down and argued rather
-	// than allowed in general.
+	// unlocks names findings this fix is expected to reveal, with the reason.
 	unlocks map[string]string
 }
 
-// sshdBad trips six rules at once, so the "and no other" direction below has
-// something it could get wrong.
+// sshdBad trips six rules at once, so a fix that clears a neighbour shows.
 const sshdBad = `PermitRootLogin yes
 PasswordAuthentication yes
 PermitEmptyPasswords yes
@@ -70,7 +37,7 @@ X11Forwarding yes
 LoginGraceTime 300
 `
 
-func roundTripCases() []roundTrip {
+func sshRoundTripCases() []roundTrip {
 	setup := func(t *testing.T, dir string) check.Checker {
 		t.Helper()
 		path := filepath.Join(dir, "sshd_config")
@@ -80,12 +47,8 @@ func roundTripCases() []roundTrip {
 		return &sshcheck.Checker{ConfigPath: path}
 	}
 	unlocks := map[string]map[string]string{
-		// The ssh checker emits this one only in the contradiction case, and
-		// says so: "PasswordAuthentication no is meant to end password
-		// guessing, but keyboard-interactive runs the same PAM password
-		// prompt through a different door." So it cannot be reported until
-		// the passwordauth fix has been applied; the second door is not a
-		// finding while the first is standing open.
+		// The ssh checker reports keyboard-interactive only once
+		// PasswordAuthentication is off.
 		"ssh.passwordauth": {"ssh.kbdinteractive": "PasswordAuthentication no is what makes keyboard-interactive the remaining password path"},
 	}
 	ids := []string{
@@ -99,11 +62,12 @@ func roundTripCases() []roundTrip {
 	return out
 }
 
-func TestEveryFixActuallyClearsTheFindingItClaimsToFix(t *testing.T) {
-	for _, tc := range roundTripCases() {
+// TestAFixClearsItsOwnFindingAndNoOther also requires that no other finding
+// disappears, because a transform that emptied the file would clear its own too.
+func TestAFixClearsItsOwnFindingAndNoOther(t *testing.T) {
+	for _, tc := range slices.Concat(sshRoundTripCases(), accountsRoundTripCases(), agentRoundTripCases(), portsRoundTripCases()) {
 		t.Run(tc.want, func(t *testing.T) {
-			dir := t.TempDir()
-			checker := tc.setup(t, dir)
+			checker := tc.setup(t, t.TempDir())
 
 			before := runChecker(t, checker)
 			f, ok := before[tc.want]
@@ -118,27 +82,6 @@ func TestEveryFixActuallyClearsTheFindingItClaimsToFix(t *testing.T) {
 				t.Errorf("%s survived its own fix.\n--- before ---\n%s\n--- after ---\n%s",
 					tc.want, in, out)
 			}
-		})
-	}
-}
-
-// Clearing its own finding is necessary and not sufficient: a transform that
-// emptied the file would also clear it. So nothing else the checker was
-// reporting may vanish, and nothing new may appear.
-func TestAFixClearsItsOwnFindingAndNoOther(t *testing.T) {
-	for _, tc := range roundTripCases() {
-		t.Run(tc.want, func(t *testing.T) {
-			dir := t.TempDir()
-			checker := tc.setup(t, dir)
-
-			before := runChecker(t, checker)
-			f, ok := before[tc.want]
-			if !ok {
-				t.Fatalf("the checker did not flag %s", tc.want)
-			}
-			applyFirstAlternative(t, f)
-			after := runChecker(t, checker)
-
 			for id := range before {
 				if id == tc.want {
 					continue
@@ -166,13 +109,8 @@ func TestAFixClearsItsOwnFindingAndNoOther(t *testing.T) {
 	}
 }
 
-// applyFirstAlternative builds the registered fix, runs its first action's
-// transform over the file that action names, and writes the result back. It
-// returns the bytes before and after so a failure can print both.
-//
-// The first alternative: it is the one a batch applies, and the
-// one every builder is supposed to put its primary remediation in.
-func applyFirstAlternative(t *testing.T, f model.Finding) (before, after []byte) {
+// firstAction builds the registered fix for f and returns its first action.
+func firstAction(t *testing.T, f model.Finding) fix.Action {
 	t.Helper()
 	fx, ok, err := fix.Default().Build(f)
 	if err != nil {
@@ -184,12 +122,20 @@ func applyFirstAlternative(t *testing.T, f model.Finding) (before, after []byte)
 	if len(fx.Actions) == 0 {
 		t.Fatalf("the fix for %s has no actions", f.ID)
 	}
-	a := fx.Actions[0]
+	return fx.Actions[0]
+}
+
+// applyFirstAlternative runs the first action's transform over the file it names,
+// writes the result back, and returns the bytes before and after. The first is the
+// one a batch applies.
+func applyFirstAlternative(t *testing.T, f model.Finding) (before, after []byte) {
+	t.Helper()
+	a := firstAction(t, f)
 	if a.Transform == nil {
 		t.Fatalf("%s's first action is not a file edit, so this loop cannot close over it", f.ID)
 	}
 
-	before, err = os.ReadFile(a.Path)
+	before, err := os.ReadFile(a.Path)
 	if err != nil {
 		t.Fatalf("reading %s: %v", a.Path, err)
 	}
@@ -206,26 +152,10 @@ func applyFirstAlternative(t *testing.T, f model.Finding) (before, after []byte)
 	return before, after
 }
 
-// applyFirstAlternativeMode is applyFirstAlternative's ActionMode twin: the
-// fileperms and agent mode findings carry a Mode transform (a permission
-// bits in, permission bits out function), so there is no diff to read back; chmod is the whole write.
-//
-// Same contract as applyFirstAlternative otherwise: builds the real
-// registered fix, drives its first action, and fails loudly if that action
-// is not the kind it claims to close the loop over.
+// applyFirstAlternativeMode is applyFirstAlternative for ActionMode.
 func applyFirstAlternativeMode(t *testing.T, f model.Finding) {
 	t.Helper()
-	fx, ok, err := fix.Default().Build(f)
-	if err != nil {
-		t.Fatalf("building the fix for %s: %v", f.ID, err)
-	}
-	if !ok {
-		t.Fatalf("no fix is registered for %s", f.ID)
-	}
-	if len(fx.Actions) == 0 {
-		t.Fatalf("the fix for %s has no actions", f.ID)
-	}
-	a := fx.Actions[0]
+	a := firstAction(t, f)
 	if a.Kind != fix.ActionMode {
 		t.Fatalf("%s's first action is not a mode change, so this loop cannot close over it", f.ID)
 	}
@@ -247,15 +177,19 @@ func applyFirstAlternativeMode(t *testing.T, f model.Finding) {
 	}
 }
 
+// runChecker runs c on a host with no listening sockets.
 func runChecker(t *testing.T, c check.Checker) map[string]model.Finding {
 	t.Helper()
-	env := checktest.New().Env()
+	return runCheckerIn(t, c, checktest.New().Listeners("").Env())
+}
+
+func runCheckerIn(t *testing.T, c check.Checker, env platform.Env) map[string]model.Finding {
+	t.Helper()
 	if ok, why := c.Available(context.Background(), env); !ok {
 		t.Fatalf("the checker is unavailable: %s", why)
 	}
 	fs, err := c.Check(context.Background(), env)
-	// A partial result still carries findings, and a domain that covered only
-	// part of its ground is not a failed run; the same reading the scan uses.
+	// Partial coverage still carries findings.
 	var pe *check.PartialError
 	if err != nil && !errors.As(err, &pe) {
 		t.Fatalf("the checker failed: %v", err)

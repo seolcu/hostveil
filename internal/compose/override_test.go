@@ -9,23 +9,8 @@ import (
 	"github.com/seolcu/hostveil/internal/check/checktest"
 )
 
-// `docker compose up` reads docker-compose.override.yml with no flag asked
-// for (it is the documented way to layer local changes) and `docker compose
-// -f a.yml -f b.yml` is the standard production pattern. docker reports every
-// one of them in ConfigFiles as a comma-separated list, and Hostveil read
-// only the first.
-//
-// That view is wrong, and wrong in the dangerous direction. Compose
-// *appends* port mappings across files, as
-// docker itself shows for exactly this pair:
-//
-//	ports:
-//	  - {host_ip: 127.0.0.1, target: 6379, published: "6379"}
-//	  - {target: 6379, published: "6379"}
-//
-// So the effective state is published on every interface. Reading the base
-// file alone sees the loopback binding, finds nothing, and reports an exposed
-// datastore as clean.
+// Compose appends port mappings across files, so the base file alone shows a
+// loopback binding while the datastore is published on every interface.
 func TestAnOverrideFileChangesWhatIsExposed(t *testing.T) {
 	dir := t.TempDir()
 	base := filepath.Join(dir, "docker-compose.yml")
@@ -36,7 +21,6 @@ func TestAnOverrideFileChangesWhatIsExposed(t *testing.T) {
 	r := checktest.New().Docker("27.0.3").
 		Script(`[{"Name":"proj","ConfigFiles":"`+base+`,`+over+`"}]`,
 			"docker", "compose", "ls", "--all", "--format", "json").
-		// What docker answers when asked for the merged configuration.
 		Script("name: proj\nservices:\n  cache:\n    image: redis:7\n    ports:\n"+
 			"      - mode: ingress\n        host_ip: 127.0.0.1\n        target: 6379\n        published: \"6379\"\n        protocol: tcp\n"+
 			"      - mode: ingress\n        target: 6379\n        published: \"6379\"\n        protocol: tcp\n",
@@ -71,16 +55,11 @@ func write(t *testing.T, path, body string) {
 	}
 }
 
-// realMergedConfig is `docker compose -f base.yml -f override.yml config`
-// copied verbatim off a running Docker 27, for a base that binds redis to
-// loopback and mounts ./data, and an override that publishes the port and adds
+// realMergedConfig is `docker compose -f base.yml -f override.yml config` copied
+// verbatim from Docker 27. `config` normalizes ports, volumes and networks, so a
+// hand-written fixture would only agree with the parser. The base binds redis to
+// loopback and mounts ./data; the override publishes the port and adds
 // privileged.
-//
-// Fixtures for this path have to come from docker, because `config` does not echo the input back: it normalizes. Ports
-// become long-form maps, volumes become {type, source, target} with the
-// relative source resolved to an absolute path, and a `networks` block appears
-// that no input file mentioned. A hand-written fixture would agree with
-// whatever the parser happened to do.
 const realMergedConfig = `name: proj
 services:
   cache:
@@ -138,13 +117,11 @@ func TestParsesWhatDockerActuallyEmits(t *testing.T) {
 			loopback++
 		}
 	}
-	// Both, because compose appends, and it is the
-	// second one that makes this a finding.
+	// Both, because compose appends.
 	if everywhere != 1 || loopback != 1 {
 		t.Errorf("ports = %+v, want one loopback and one on every interface", cache.Ports)
 	}
-	// The long volume form, with the relative source already resolved. Reading
-	// the raw file would have given "./data" and no idea what it points at.
+	// The long volume form, with the relative source already resolved.
 	if len(cache.Volumes) != 1 || cache.Volumes[0].Target != "/data" {
 		t.Errorf("volumes = %+v", cache.Volumes)
 	}
@@ -153,9 +130,8 @@ func TestParsesWhatDockerActuallyEmits(t *testing.T) {
 	}
 }
 
-// When docker will not answer and there is more than one file, the merge is
-// the whole question. Guessing at it would put back the wrong answer this
-// exists to remove, so the project becomes ground the scan did not cover.
+// Without docker's answer the merge is unknown, so the project must be reported
+// as not covered.
 func TestAnUnresolvableMergeIsReportedNotGuessed(t *testing.T) {
 	dir := t.TempDir()
 	base := filepath.Join(dir, "docker-compose.yml")
@@ -163,8 +139,8 @@ func TestAnUnresolvableMergeIsReportedNotGuessed(t *testing.T) {
 	write(t, base, "services:\n  cache:\n    image: redis:7\n    ports:\n      - \"127.0.0.1:6379:6379\"\n")
 	write(t, over, "services:\n  cache:\n    ports:\n      - \"6379:6379\"\n")
 
-	// `config` is left unscripted, so it errors the way it does on an unset
-	// variable a mapping demands or a compose too old for the flags.
+	// `config` is left unscripted, so it errors as it does on an unset variable
+	// or an old compose.
 	r := checktest.New().Docker("27.0.3").
 		Script(`[{"Name":"proj","ConfigFiles":"`+base+`,`+over+`"}]`,
 			"docker", "compose", "ls", "--all", "--format", "json")
@@ -181,9 +157,7 @@ func TestAnUnresolvableMergeIsReportedNotGuessed(t *testing.T) {
 	}
 }
 
-// One file has no merge to lose, so a docker that will not answer costs
-// nothing: that file is the project. This is the path every ordinary
-// single-file host takes when its compose is too old for `config`.
+// An ordinary single-file host whose compose is too old for `config`.
 func TestASingleFileStillParsesWithoutDocker(t *testing.T) {
 	dir := t.TempDir()
 	base := filepath.Join(dir, "docker-compose.yml")

@@ -8,18 +8,13 @@ import (
 // span is the byte extent of a value in the original source, end-exclusive.
 type span struct{ start, end int }
 
-// locate walks the document and records where each addressable value sits.
+// locate records which bytes hold each addressable value. The decoded values
+// come from Decode.
 //
-// It is a locator: the decoded values come from Decode, and
-// this pass exists only to answer "which bytes are the value at
-// gateway.controlUi.allowInsecureAuth" so an edit can replace exactly those
-// and leave every comment, blank line and trailing comma alone.
-//
-// Paths are dotted and built the same way internal/check/agent's lookup walks
-// them, so a path that produced a finding is a path this can address. A key
-// containing a literal '.' makes its own path ambiguous (two different keys
-// can spell the same dotted path) and every such path is reported so Set
-// refuses it.
+// Paths are built the way internal/check/agent's lookup walks them, so a path
+// that produced a finding can be addressed here. A key containing a literal
+// '.' can spell the same path as a nested key, so its path is reported as
+// ambiguous and Set refuses it.
 func locate(src []byte) (map[string]span, map[string]bool, error) {
 	s := &scanner{src: src, spans: map[string]span{}, amb: map[string]bool{}}
 	s.ws()
@@ -40,9 +35,7 @@ type scanner struct {
 	amb   map[string]bool
 }
 
-// ws advances past whitespace and both comment forms. Comments are ordinary
-// whitespace to a locator; keeping them is the caller's whole purpose, so
-// they are stepped over and never recorded.
+// ws advances past whitespace and both comment forms.
 func (s *scanner) ws() {
 	for s.i < len(s.src) {
 		switch c := s.src[s.i]; {
@@ -150,8 +143,8 @@ func (s *scanner) array() error {
 			s.i++
 			return nil
 		}
-		// Elements get no path: a dotted path cannot address an array
-		// element, and lookup in the agent checker cannot either.
+		// A dotted path cannot address an array element, in the agent checker's
+		// lookup either.
 		if err := s.value("", false); err != nil {
 			return err
 		}
@@ -171,8 +164,7 @@ func (s *scanner) array() error {
 	}
 }
 
-// key reads an object key, quoted or bare. JSON5 permits both, and a real
-// OpenClaw config uses both.
+// key reads an object key, quoted or bare.
 func (s *scanner) key() (string, error) {
 	s.ws()
 	if s.i >= len(s.src) {
@@ -183,10 +175,8 @@ func (s *scanner) key() (string, error) {
 		if err := s.str(); err != nil {
 			return "", err
 		}
-		// Strip the quotes. Escapes are left as written: these keys are
-		// identifiers, and a key needing an escape is one this cannot
-		// address anyway; it would not match the dotted path a finding
-		// carries either.
+		// Escapes are left as written. A key that needs one would not match the
+		// dotted path a finding carries either.
 		return string(s.src[start+1 : s.i-1]), nil
 	}
 	start := s.i
@@ -210,8 +200,7 @@ func isBareKeyByte(c byte) bool {
 	}
 }
 
-// str consumes a quoted string, honouring backslash escapes so a quote
-// inside a value never ends it early.
+// str consumes a quoted string, honouring backslash escapes.
 func (s *scanner) str() error {
 	quote := s.src[s.i]
 	s.i++

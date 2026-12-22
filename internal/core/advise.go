@@ -8,10 +8,7 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// fixableActive is what Advise judges: active findings with a real
-// Benefit/SideEffect to weigh. Manual and Unavailable findings have
-// nothing to apply (WhyNoFix already explains those), so they're excluded
-// here, since a model would have nothing to say about them.
+// fixableActive is what Advise judges: active findings that have a fix to weigh.
 func fixableActive(findings []model.Finding) []model.Finding {
 	var out []model.Finding
 	for _, f := range findings {
@@ -23,10 +20,8 @@ func fixableActive(findings []model.Finding) []model.Finding {
 	return out
 }
 
-// plainAdvice renders the deterministic listing every Advise call carries
-// regardless of AI: what each fixable finding's fix would get the operator
-// and cost them, restated in one place. Useful on its own with ai.Noop, the
-// same invariant Explain already holds to.
+// plainAdvice renders the deterministic listing every Advise call carries: the
+// benefit and side effect of each fixable finding's fix.
 func plainAdvice(findings []model.Finding) string {
 	if len(findings) == 0 {
 		return "No active findings have a registered fix right now."
@@ -50,12 +45,9 @@ func plainAdvice(findings []model.Finding) string {
 	return strings.TrimSpace(b.String())
 }
 
-// Advise judges a whole set of findings at once: "which of these fixes
-// make sense here, and which don't": against the operator's own saved
-// description of this host (AIContext). findings is caller-supplied,
-// mirroring ApplyBatch's shape: the
-// caller (a fresh scan in the CLI, the live report in the TUI/web) already
-// knows which report it means.
+// Advise judges which of these findings' fixes make sense on this host, using
+// the operator's saved description of it (AIContext). The caller supplies the
+// findings from the report it is showing.
 func (e *Engine) Advise(ctx context.Context, findings []model.Finding, useAI bool) model.Advice {
 	fixable := fixableActive(findings)
 	adv := model.Advice{Plain: plainAdvice(fixable)}

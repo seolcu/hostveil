@@ -9,11 +9,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// ApplyOne exists so the web dashboard's per-item progress modal can drive a
-// real loop over eligible findings without paying for ApplyFix's verify step
-// once per item (see ApplyFix's and ApplyOne's doc comments). These pin that
-// it offers exactly ApplyBatch's own eligibility rule and no-verify
-// semantics, so a batch and a per-item loop cannot disagree.
+// ApplyOne must follow ApplyBatch's eligibility rule and skip the re-check, or
+// the dashboard's per-item loop and a batch would disagree.
 func TestApplyOneAppliesAnEligibleAutoFinding(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")
@@ -34,8 +31,6 @@ func TestApplyOneAppliesAnEligibleAutoFinding(t *testing.T) {
 	if !out.Success {
 		t.Errorf("outcome.Success = false, want true")
 	}
-	// The reason this exists separately from ApplyFix: no
-	// verify step ran, so there is nothing in Verified/VerifyMessage.
 	if out.Verified != model.VerifyNotRun || out.VerifyMessage != "" {
 		t.Errorf("ApplyOne ran a verify step (Verified=%v, VerifyMessage=%q); "+
 			"that is ApplyFix's job, and doing it here defeats the purpose of a "+
@@ -44,9 +39,7 @@ func TestApplyOneAppliesAnEligibleAutoFinding(t *testing.T) {
 	}
 }
 
-// A finding Hostveil has already applied is reported ineligible (skipped),
-// not failed: re-applying it on every tick of a progress loop would write
-// a new checkpoint over a file that has not changed since the last one.
+// Applying it again would write a checkpoint for a file that has not changed.
 func TestApplyOneSkipsAnAlreadyFixedFinding(t *testing.T) {
 	engine := fixEngine(t)
 	f := model.NewFinding("compose.ds006", "nnp", model.SeverityMedium, model.SourceCompose,
@@ -65,8 +58,6 @@ func TestApplyOneSkipsAnAlreadyFixedFinding(t *testing.T) {
 	}
 }
 
-// A Manual finding is never eligible, reviewed or not: there is no
-// mechanical remediation for a per-item loop to run.
 func TestApplyOneSkipsManual(t *testing.T) {
 	engine := fixEngine(t)
 	f := model.NewFinding("compose.ds001", "priv", model.SeverityHigh, model.SourceCompose,
@@ -80,10 +71,6 @@ func TestApplyOneSkipsManual(t *testing.T) {
 	}
 }
 
-// A Review finding is skipped by the plain (unreviewed) loop and applied,
-// through its first alternative, by the reviewed one: the same distinction
-// ApplyBatch/ApplyBatchWithReviewed make, since ApplyOne is that same
-// per-item decision exposed as a single call.
 func TestApplyOneReviewFindingNeedsReviewedFlag(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")

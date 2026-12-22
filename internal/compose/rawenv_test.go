@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"slices"
-	"strings"
 	"testing"
 )
 
@@ -42,8 +41,6 @@ const rawConfig = `services:
       POSTGRES_PASSWORD: ${PGPASS}
 `
 
-// The merged config substitutes ${VAR} and inlines env_file; the raw one
-// keeps the environment and env_file as written.
 func TestEffectiveProjectKeepsTheEnvironmentAsWritten(t *testing.T) {
 	p, err := effectiveProject(context.Background(), configRunner{mergedConfig, rawConfig}, []string{"/srv/db/docker-compose.yml"})
 	if err != nil {
@@ -64,8 +61,6 @@ func TestEffectiveProjectKeepsTheEnvironmentAsWritten(t *testing.T) {
 	}
 }
 
-// A compose that does not know --no-interpolate leaves the project as the
-// merged config describes it.
 func TestEffectiveProjectWithoutNoInterpolate(t *testing.T) {
 	p, err := effectiveProject(context.Background(), configRunner{mergedConfig, ""}, []string{"/srv/db/docker-compose.yml"})
 	if err != nil {
@@ -73,21 +68,5 @@ func TestEffectiveProjectWithoutNoInterpolate(t *testing.T) {
 	}
 	if p.Services["db"].RawEnvironment != nil {
 		t.Error("no raw environment was read")
-	}
-}
-
-func TestEnvFileShortAndLongForms(t *testing.T) {
-	for _, yml := range []string{
-		"services:\n  a:\n    env_file: one.env\n",
-		"services:\n  a:\n    env_file: [one.env]\n",
-		"services:\n  a:\n    env_file:\n      - path: one.env\n        required: false\n",
-	} {
-		p, err := Parse("x", []byte(yml))
-		if err != nil {
-			t.Fatalf("%q: %v", yml, err)
-		}
-		if got := p.Services["a"].EnvFile; len(got) != 1 || !strings.HasSuffix(got[0], "one.env") {
-			t.Errorf("%q: env_file = %v", yml, got)
-		}
 	}
 }

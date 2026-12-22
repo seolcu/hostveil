@@ -14,12 +14,7 @@ import (
 )
 
 // crashingRegistry offers one fix whose transform panics, and one builder that
-// panics before it can offer anything.
-//
-// Neither is hypothetical in kind. A Transform is the one place in this
-// program where host-supplied bytes meet a hand-written parser (compose YAML
-// surgery, JSON5 editing, sshd_config rewriting) and the file it reads is the
-// live one, which can have changed since the scan that produced the finding.
+// panics.
 func crashingRegistry(t *testing.T) *fix.Registry {
 	t.Helper()
 	r := fix.NewRegistry()
@@ -31,8 +26,7 @@ func crashingRegistry(t *testing.T) *fix.Registry {
 				Kind:    fix.ActionEdit,
 				Label:   "rewrite",
 				Benefit: "test benefit",
-				// The finding's own path, so the transform is reached rather
-				// than the read failing first.
+				// The finding's own path, so that the transform is reached.
 				Path: f.Metadata["file"],
 				Transform: func([]byte) ([]byte, error) {
 					var nothing []int
@@ -58,13 +52,8 @@ func crashFinding(id, path string) model.Finding {
 		model.SourceCompose, model.RemediationAuto, model.WithMetadata("file", path))
 }
 
-// A crash inside a fix must end that fix and leave the process running.
-//
-// check.runOne has said since the beginning that a panic in one checker
-// degrades only that domain. The fix path had no such rule, and it takes more
-// with it: `serve` runs as root and the panic ends the process for every
-// request in flight, `fix --all` loses every fix it had not reached, and a TUI
-// session dies mid-preview with the terminal still in the alternate screen.
+// An unrecovered panic would end a root `serve` process with every request in
+// flight, or a batch before its remaining fixes.
 func TestACrashingFixDoesNotTakeTheProcessWithIt(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "target.conf")
@@ -93,9 +82,6 @@ func TestACrashingFixDoesNotTakeTheProcessWithIt(t *testing.T) {
 		}
 	})
 
-	// And the file it was pointed at is untouched. A panic partway through a
-	// transform must not leave a half-written target: the whole reason apply
-	// writes through a temp file and a rename.
 	t.Run("the target is untouched", func(t *testing.T) {
 		got, err := os.ReadFile(path)
 		if err != nil || string(got) != "original\n" {
@@ -104,8 +90,7 @@ func TestACrashingFixDoesNotTakeTheProcessWithIt(t *testing.T) {
 	})
 }
 
-// The builder runs before any action exists, so it is a second, earlier place
-// a crash can happen, and it reads the host to decide which file to edit.
+// The builder reads the host before any action exists.
 func TestACrashingBuilderIsAnErrorNotAnExit(t *testing.T) {
 	f := crashFinding("panic.build", filepath.Join(t.TempDir(), "x.conf"))
 	if _, err := crashEngine(t).PreviewFix(f); err == nil {
@@ -116,10 +101,6 @@ func TestACrashingBuilderIsAnErrorNotAnExit(t *testing.T) {
 	}
 }
 
-// A panic in a fix must also leave something for `hostveil diagnostics` to
-// find afterward, beyond the error message on the terminal. crashError (internal/core/contain.go) is the one place
-// that writes it, so this is the same crash the two tests above already
-// exercise, read back from disk instead of from the returned error.
 func TestACrashingFixLeavesARecordForDiagnostics(t *testing.T) {
 	dir := t.TempDir()
 	e := New(Config{Fixes: crashingRegistry(t), Store: history.NewStore(dir), Version: "v3-test"})
@@ -144,8 +125,7 @@ func TestACrashingFixLeavesARecordForDiagnostics(t *testing.T) {
 	}
 }
 
-// A batch is where this matters most: one crashing fix must not cost the
-// operator the rest of the batch.
+// One crashing fix must not cost the operator the rest of the batch.
 func TestOneCrashingFixDoesNotAbortTheBatch(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "target.conf")

@@ -8,21 +8,9 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The compose findings below were in the declined register until Review was
-// allowed a single action. Each has exactly one mechanical remediation, and
-// each can break a deployment that set the key intentionally, which is why none
-// of them is Auto and every one of them says so in its Warning. What changed
-// is not the risk, it is who decides: the operator reads the Warning and the
-// diff, and presses the button or does not.
-//
-// None of them is applied by a batch, `fix --all --review` included: each is
-// IndividualOnly, because the person who has to read the Warning is the one
-// who knows whether this service set the key intentionally.
-//
-// They are all file edits, so every one leaves a checkpoint and rolls back
-// exactly. None of them is in force until the service is recreated, and
-// composeEdit records that through TakesEffectOn the same way the Auto
-// compose fixes do.
+// registerComposeRisky wires the compose fixes that can break a deployment which
+// set the key intentionally. Each is a Review with a Warning and IndividualOnly,
+// so the person who knows the service reads the Warning first.
 func registerComposeRisky(r *Registry) {
 	r.Register("compose.ds001", buildRemovePrivileged)
 	r.Register("compose.ds005", buildRemoveCapability)
@@ -38,17 +26,12 @@ func registerComposeRisky(r *Registry) {
 	r.Register("compose.ds009", buildRunAsNonRoot)
 }
 
-// rollbackNote is the half of every Warning here that is reassurance rather
-// than risk, and it is the same sentence for all of them.
+// rollbackNote is the reassurance every Warning here carries.
 const rollbackNote = "This is a file edit with a checkpoint, so rolling it back restores the line exactly."
 
-// composeKeyTarget is the file that sets what a removal takes out.
-//
-// A removal is the opposite question from composeScalarTarget's: not which
-// file decides a value, but which file wrote the line. Deleting it from a file
-// that does not contain it is an error, and deleting it from one of two that
-// do leaves the other one in force while the finding clears, so exactly one
-// file must carry it, or Hostveil says it cannot tell.
+// composeKeyTarget is the one file that sets what a removal takes out. If two
+// files carry the line, deleting it from one leaves the other in force, so the
+// fix is declined.
 func composeKeyTarget(f model.Finding, has func(compose.Service) bool) (string, error) {
 	files, err := composeFiles(f)
 	if err != nil {
@@ -58,16 +41,7 @@ func composeKeyTarget(f model.Finding, has func(compose.Service) bool) (string, 
 		return files[0], nil
 	}
 	svcName := composeServiceName(f)
-	var carrying []string
-	for _, path := range files {
-		proj, err := compose.ParseFile(path)
-		if err != nil {
-			continue
-		}
-		if svc, ok := proj.Services[svcName]; ok && has(svc) {
-			carrying = append(carrying, path)
-		}
-	}
+	carrying := composeFilesWhere(files, svcName, has)
 	switch len(carrying) {
 	case 1:
 		return carrying[0], nil
@@ -80,8 +54,7 @@ func composeKeyTarget(f model.Finding, has func(compose.Service) bool) (string, 
 	}
 }
 
-// riskyComposeFix is one Review action that edits the one file carrying the
-// setting.
+// riskyComposeFix is one Review action that edits the file carrying the setting.
 func riskyComposeFix(f model.Finding, has func(compose.Service) bool, label, action, benefit, risk string,
 	mutate func(d *compose.Doc, svc string) error) (Fix, error) {
 	path, err := composeKeyTarget(f, has)
@@ -258,9 +231,7 @@ func buildMountReadOnly(f model.Finding) (Fix, error) {
 		func(d *compose.Doc, svc string) error { return d.SetVolumeReadOnly(svc, mount) })
 }
 
-// readOnlyTmpfs are the paths nearly every image writes at runtime. Mounting
-// them as tmpfs is what makes read_only survivable for most services; it is
-// not a guarantee for any particular one.
+// readOnlyTmpfs are the paths nearly every image writes at runtime.
 var readOnlyTmpfs = []string{"/tmp", "/run"}
 
 func buildReadOnlyRootfs(f model.Finding) (Fix, error) {
@@ -287,10 +258,8 @@ func buildReadOnlyRootfs(f model.Finding) (Fix, error) {
 	}, nil
 }
 
-// nonRootUsers are the alternatives for ds009. Hostveil cannot see what UID
-// an image supports, so these are the two conventions an image is most likely
-// to be built around, with the one an image's own non-root user usually has
-// first.
+// nonRootUsers are the alternatives for ds009. Hostveil cannot see what UID an
+// image supports, so these are the two common conventions, the more likely first.
 var nonRootUsers = []struct{ value, why string }{
 	{"1000:1000", "the first regular user, which most images that support a non-root user are built for"},
 	{"65534:65534", "nobody, for a service that writes nothing it needs to own"},

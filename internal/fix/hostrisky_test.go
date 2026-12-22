@@ -10,9 +10,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// The findings that used to be declined for a risk the checker cannot weigh,
-// and are now offered with that risk stated. Each must be Review, applied only
-// on its own, and say on every alternative what it can break.
+// Each must be Review, applied only on its own, and say on every alternative what
+// it can break.
 var individualOnly = []string{
 	"updates.reboot-required", "accounts.uid0", "accounts.weak-password-hash",
 	"systemd.private-tmp", "systemd.protect-home", "systemd.protect-system",
@@ -42,9 +41,8 @@ func TestRiskyHostFixesAreReviewAndIndividualOnly(t *testing.T) {
 	}
 }
 
-// The reboot is scheduled, never immediate: an immediate reboot kills the
-// process applying it before the fix is recorded, and leaves the operator no
-// window to cancel.
+// An immediate reboot would kill the process applying it before the fix is
+// recorded, and leave no time to cancel.
 func TestTheRebootIsScheduledAndCancellable(t *testing.T) {
 	fx, _, err := fix.Default().Build(fixtest.Finding("updates.reboot-required"))
 	if err != nil {
@@ -59,8 +57,8 @@ func TestTheRebootIsScheduledAndCancellable(t *testing.T) {
 	}
 }
 
-// Locking comes first because it keeps the evidence and can be undone; the
-// account named is the first of the list, so one button touches one account.
+// Locking comes first because it keeps the evidence and can be undone. One button
+// touches one account.
 func TestRogueRootIsLockedBeforeItIsDeleted(t *testing.T) {
 	f := fixtest.Finding("accounts.uid0")
 	f.Evidence["accounts"] = "backdoor, toor"
@@ -91,8 +89,6 @@ func TestWeakHashExpiresThePasswordRatherThanSettingOne(t *testing.T) {
 	}
 }
 
-// The risky systemd fixes write the same drop-in as the six that were always
-// registered, with the directive the checker asks for.
 func TestRiskySystemdFixesWriteTheDirectiveTheCheckerWants(t *testing.T) {
 	for id, line := range map[string]string{
 		"systemd.protect-system":            "ProtectSystem=full",

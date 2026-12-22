@@ -12,16 +12,13 @@ import (
 	"github.com/seolcu/hostveil/internal/platform"
 )
 
-// maxEditBytes bounds a no-follow read of an edit target. The files that
-// need one are configs in a user's home, where a megabyte is generous and
-// an unbounded read is how a FIFO or /dev/zero at the end of the path turns
-// a fix into a process that never returns.
+// maxEditBytes bounds a no-follow read of an edit target in a user's home, where
+// the path could be a FIFO or lead to /dev/zero.
 const maxEditBytes = 1 << 20
 
-// PreviewFix returns, per available action, exactly what the fix would
-// change (a unified diff for edits, the command list for execs) WITHOUT
-// touching any file or running anything. This is the single preview path
-// all UIs use.
+// PreviewFix returns, per available action, what the fix would change: a diff
+// for edits, the command list for execs. It writes and runs nothing. All UIs use
+// it.
 func (e *Engine) PreviewFix(f model.Finding) (model.FixPreview, error) {
 	fx, ok, err := e.buildFix(f)
 	if err != nil {
@@ -31,15 +28,8 @@ func (e *Engine) PreviewFix(f model.Finding) (model.FixPreview, error) {
 		return model.FixPreview{}, fmt.Errorf("no fix available for %s", f.ID)
 	}
 
-	// Report the resolved kind: classify may
-	// hold a fix at Review that the registry shapes as Auto, and a preview
-	// labelled "Auto" next to a finding labelled "Review" would be a
-	// contradiction the user has to resolve. It has to be the *same*
-	// resolution the finding went through, exec floor included: this used to
-	// call only the checker-versus-registry half, so an exec fix the finding
-	// carried as Review previewed as "Auto", producing that contradiction
-	// on exactly the fixes where unattended application is the thing being
-	// ruled out.
+	// The same resolution the finding went through, so that the preview and the
+	// finding are labelled alike.
 	preview := model.FixPreview{FindingID: f.ID, Label: fx.Label, Kind: resolvedKind(f.Remediation, fx)}
 	for i, a := range fx.Actions {
 		ap := model.ActionPreview{Index: i, Label: a.Label, Benefit: a.Benefit, Warning: a.Warning,
@@ -73,8 +63,8 @@ func (e *Engine) PreviewFix(f model.Finding) (model.FixPreview, error) {
 	return preview, nil
 }
 
-// previewEdit computes an edit action's diff purely: read the file, run the
-// pure Transform on a copy, diff the two. The live file is never written.
+// previewEdit computes an edit action's diff from the file and its pure
+// Transform.
 func (e *Engine) previewEdit(a fix.Action, id string) (string, error) {
 	orig, _, err := readEditTarget(a)
 	if err != nil {
@@ -87,22 +77,17 @@ func (e *Engine) previewEdit(a fix.Action, id string) (string, error) {
 	return diff.Unified(a.Path, string(orig), string(next)), nil
 }
 
-// readEditTarget reads an edit action's file, reporting whether the action
-// is about to create it.
+// readEditTarget reads an edit action's file and reports whether the action is
+// about to create it.
 //
-// A CreateIfMissing action treats an absent file as empty input, so
-// Transform composes the whole contents and the diff renders as a pure
-// addition, which is exactly what the operator is being asked to approve.
-// Any other read error is still an error, including for such an action: a
-// permission denial or an EISDIR must not be mistaken for "not there yet"
-// and answered by creating something.
+// A CreateIfMissing action treats an absent file as empty input. Any other read
+// error stays an error, because a permission denial does not mean the file is
+// absent.
 func readEditTarget(a fix.Action) (data []byte, creating bool, err error) {
 	if a.SafeRoot != "" {
 		data, err = platform.ReadFileBeneath(a.SafeRoot, a.Path, maxEditBytes)
 	} else if a.NoFollow {
-		// A target inside somebody's home. See fix.Action.NoFollow: the
-		// account owns every component of the path, and root must not be
-		// walked into reading a file it was not pointed at.
+		// A target inside somebody's home. See fix.Action.NoFollow.
 		data, err = platform.ReadFileNoFollow(a.Path, maxEditBytes)
 	} else {
 		data, err = os.ReadFile(a.Path) // path from a discovered finding
@@ -117,11 +102,8 @@ func readEditTarget(a fix.Action) (data []byte, creating bool, err error) {
 	}
 }
 
-// previewMode renders a mode action as a table. It only stats; the live
-// files are never chmod'ed, mirroring previewEdit's purity.
-//
-// diff.Unified is no use here: it returns "" when the bytes match, and a
-// mode change leaves them identical.
+// previewMode renders a mode action as a table. diff.Unified returns "" here,
+// because a mode change leaves the bytes identical.
 func previewMode(a fix.Action) (string, error) {
 	changes, err := planModes(a)
 	if err != nil {

@@ -7,11 +7,9 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// seededOpenClawConfig is the shape of config these fixes meet: the
-// commented, trailing-comma JSON5 a self-hoster writes while trying to make
-// the thing work. scripts/measure/fixtures/seed/openclaw.json is the same file, and it exists
-// because a fixture that parses only as strict JSON would not exercise the
-// case the whole editor was written for.
+// seededOpenClawConfig is the commented, trailing-comma JSON5 a self-hoster
+// writes, so the tests cover what strict JSON would not.
+// scripts/measure/fixtures/seed/openclaw.json is the same file.
 const seededOpenClawConfig = `{
   "gateway": {
     // "so I can reach it from the tablet in the kitchen"
@@ -43,9 +41,7 @@ func agentFinding(id string, ev map[string]string) model.Finding {
 	return model.NewFinding(id, "t", model.SeverityHigh, model.SourceAgent, model.RemediationReview, opts...)
 }
 
-// One safe value is one action, which is the Auto shape. Two are two
-// independent alternatives, which is the Review shape. Neither is decided
-// here: both are read off the evidence the checker recorded.
+// One safe value is one Auto action, and two are two Review alternatives.
 func TestAgentConfigKeyShapeFollowsTheSafeValues(t *testing.T) {
 	auto := agentFinding("agent.elevated-enabled", map[string]string{
 		"config": "/home/alice/.openclaw/openclaw.json",
@@ -79,8 +75,8 @@ func TestAgentConfigKeyShapeFollowsTheSafeValues(t *testing.T) {
 	}
 }
 
-// The point of the whole exercise: the operator's comments survive, and the
-// change is confined to the keys the finding named.
+// The operator's comments survive, and the change is confined to the keys the
+// finding named.
 func TestAgentConfigKeyTransformKeepsTheOperatorsFile(t *testing.T) {
 	f := agentFinding("agent.exec-unrestricted", map[string]string{
 		"config":  "/home/alice/.openclaw/openclaw.json",
@@ -117,8 +113,6 @@ func TestAgentConfigKeyTransformKeepsTheOperatorsFile(t *testing.T) {
 		}
 	}
 
-	// The two alternatives differ, and they differ in exactly the one key
-	// the operator is being asked to choose about.
 	a0, _ := fx.Actions[0].Transform([]byte(seededOpenClawConfig))
 	a1, _ := fx.Actions[1].Transform([]byte(seededOpenClawConfig))
 	if !strings.Contains(string(a0), `"security": "deny"`) {
@@ -129,8 +123,8 @@ func TestAgentConfigKeyTransformKeepsTheOperatorsFile(t *testing.T) {
 	}
 }
 
-// The read must refuse a symlink. This path is inside an account's own home,
-// so the account controls it, and Hostveil is root.
+// The account owns every component of this path and Hostveil is root, so the read
+// must refuse a symlink.
 func TestAgentConfigKeyRefusesToFollowSymlinks(t *testing.T) {
 	fx, err := buildAgentConfigKey(agentFinding("agent.ssrf-private-network", map[string]string{
 		"config": "/home/alice/.openclaw/openclaw.json",
@@ -146,9 +140,7 @@ func TestAgentConfigKeyRefusesToFollowSymlinks(t *testing.T) {
 	}
 }
 
-// A key that has gone from the config since the scan is a config the operator has
-// looked at, and writing to it on the strength of a stale finding is worse
-// than declining.
+// A key that is gone since the scan means the file changed, so the fix declines.
 func TestAgentConfigKeyRefusesAKeyThatHasSinceGone(t *testing.T) {
 	fx, err := buildAgentConfigKey(agentFinding("agent.elevated-enabled", map[string]string{
 		"config": "/home/alice/.openclaw/openclaw.json",
@@ -183,9 +175,8 @@ func TestAgentConfigKeyRefusesFindingsItCannotTrust(t *testing.T) {
 	}
 }
 
-// The JSON literal in the evidence is what keeps false distinguishable from
-// "false". A boolean key written as a string would be a config the runtime
-// reads differently while Hostveil reports the finding fixed.
+// A boolean written as the string "false" would be read differently by the
+// runtime while Hostveil reports the finding fixed.
 func TestAgentConfigKeyPreservesValueTypes(t *testing.T) {
 	fx, err := buildAgentConfigKey(agentFinding("agent.control-ui-insecure", map[string]string{
 		"config": "/home/alice/.openclaw/openclaw.json",

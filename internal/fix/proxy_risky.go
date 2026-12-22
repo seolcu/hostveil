@@ -10,11 +10,9 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// registerProxyRisky wires the proxy findings that were declined because the
-// right edit was unambiguous and the file, or the consequence, was not. Where
-// the checker can name one file it now does, and these edit it and then put
-// it in force: nginx and Caddy check the file themselves before the reload,
-// and AfterWrite puts the old one back if either refuses.
+// registerProxyRisky wires the proxy findings whose edit can cut someone off.
+// AfterWrite has nginx and Caddy check the file before the reload, and the old
+// file goes back if either refuses.
 func registerProxyRisky(r *Registry) {
 	r.Register("proxy.tls-deprecated-protocols", buildNginxModernTLS)
 	r.Register("proxy.directory-listing", buildNginxNoAutoindex)
@@ -22,23 +20,17 @@ func registerProxyRisky(r *Registry) {
 	r.Register("proxy.admin-api-exposed", buildCaddyAdminLoopback)
 }
 
-// nginxReload validates the whole live configuration, which is the only way
-// to validate an included fragment, and then reloads. A failure at either
-// step brings the original file back.
+// nginxReload validates the whole live configuration, which is the only way to
+// validate an included fragment, and then reloads.
 //
-// try-reload-or-restart: on a host where nginx is installed
-// and stopped, reload fails and the fix would be undone for nothing, while
-// reload-or-restart would start a service somebody stopped. This reloads a
-// running nginx and leaves a stopped one stopped, with the file fixed for when
-// it starts.
+// try-reload-or-restart leaves a stopped nginx stopped. A plain reload would fail
+// there and undo the fix, and reload-or-restart would start it.
 var nginxReload = [][]string{{"nginx", "-t"}, {"systemctl", "try-reload-or-restart", "nginx"}}
 
 const proxyRevertNote = "If the proxy refuses the new configuration, Hostveil puts the original file back and reloads again. " +
 	"The edit has a checkpoint and rolls back exactly."
 
-// singleConfig is the one file an nginx finding names. The checker marks a
-// finding spread over several as Manual, so more than one here is a finding
-// built by hand.
+// singleConfig is the one file an nginx finding names.
 func singleConfig(f model.Finding) (string, error) {
 	files := strings.Split(f.Evidence["config"], ", ")
 	if len(files) != 1 || files[0] == "" {
@@ -165,11 +157,10 @@ func buildNginxNoAutoindex(f model.Finding) (Fix, error) {
 	}}}, nil
 }
 
-// buildTraefikSecureAPI removes --api.insecure from the service's command
-// list. The dashboard goes with it unless the operator routes api@internal
-// through authentication, which is the Warning, and Traefik reads its flags
-// at start, so the first alternative recreates the container fronting every
-// other service and the second leaves that to the operator.
+// buildTraefikSecureAPI removes --api.insecure from the service's command list.
+// Traefik reads its flags at start, so the first alternative recreates the
+// container that fronts every other service and the second leaves that to the
+// operator.
 func buildTraefikSecureAPI(f model.Finding) (Fix, error) {
 	where := f.Evidence["set-in"]
 	flag, ok := strings.CutPrefix(where, "command: ")
@@ -205,13 +196,7 @@ func buildTraefikSecureAPI(f model.Finding) (Fix, error) {
 	if err != nil {
 		return Fix{}, err
 	}
-	upCmd := make([]string, 0, 2+2*len(allFiles)+3)
-	upCmd = append(upCmd, "docker", "compose")
-	for _, cf := range allFiles {
-		upCmd = append(upCmd, "-f", cf)
-	}
-	upCmd = append(upCmd, "up", "-d", svc)
-	now.AfterWrite = [][]string{upCmd}
+	now.AfterWrite = [][]string{composeArgv(allFiles, "up", "-d", svc)}
 	later := composeEdit(p, "Remove "+flag+"; recreate "+svc+" yourself", benefit, risk+" "+recreateNote(svc), svc, remove)
 	return Fix{Label: "Stop serving Traefik's dashboard without authentication", Kind: model.RemediationReview,
 		IndividualOnly: true, Actions: []Action{now, later}}, nil
@@ -220,8 +205,7 @@ func buildTraefikSecureAPI(f model.Finding) (Fix, error) {
 var caddyAdminLine = regexp.MustCompile(`^([ \t]*)admin[ \t]+[^\s{}#]+`)
 
 // rewriteCaddyGlobalAdmin rewrites the admin directive only inside the
-// top-of-file global options block ({ ... }), never touching site blocks,
-// nested subblocks, or heredocs.
+// top-of-file global options block, never in site blocks or nested subblocks.
 func rewriteCaddyGlobalAdmin(in []byte) ([]byte, bool) {
 	lines := strings.SplitAfter(string(in), "\n")
 	depth := 0
@@ -261,10 +245,8 @@ func rewriteCaddyGlobalAdmin(in []byte) ([]byte, bool) {
 	return in, false
 }
 
-// buildCaddyAdminLoopback puts the admin address back to Caddy's default in
-// a host Caddyfile. Caddy validates the file before the reload, and the
-// reload goes through the API on its old address, which is the last thing
-// that address is used for.
+// buildCaddyAdminLoopback puts the admin address back to Caddy's default in a
+// host Caddyfile.
 func buildCaddyAdminLoopback(f model.Finding) (Fix, error) {
 	p := f.Evidence["config"]
 	if p == "" || f.Metadata["caddy_host"] != "true" {
@@ -290,12 +272,10 @@ func buildCaddyAdminLoopback(f model.Finding) (Fix, error) {
 				{"caddy", "validate", "--config", p, "--adapter", "caddyfile"},
 				{"systemctl", "try-reload-or-restart", "caddy"},
 			},
-			// A reload sends the new config to the admin address the new
-			// config names. After the rollback that is the exposed one again,
-			// while the running Caddy listens on loopback since the fix, and
-			// it refuses the request: "host not allowed: 0.0.0.0:2019", found
-			// on a real Caddy by scripts/e2e/individual.sh. The rollback
-			// sends the restored file to where the API is now.
+			// caddy sends a reload to the admin address the new config names. After
+			// the rollback that is the exposed one, while the running Caddy listens
+			// on loopback and refuses it ("host not allowed: 0.0.0.0:2019"), so the
+			// address is given explicitly.
 			AfterRestore: [][]string{
 				{"caddy", "validate", "--config", p, "--adapter", "caddyfile"},
 				{"caddy", "reload", "--config", p, "--adapter", "caddyfile", "--address", "localhost:2019", "--force"},

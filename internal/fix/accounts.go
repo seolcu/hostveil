@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
-	"strings"
 
 	"github.com/seolcu/hostveil/internal/model"
 )
@@ -28,27 +27,17 @@ func registerAccounts(r *Registry) {
 	r.Register("accounts.emptypassword", buildLockEmptyPasswordAccount)
 }
 
-// buildLockEmptyPasswordAccount locks the first account the finding names
-// and sets no new password: Hostveil has no way to collect one
-// from the operator, and inventing a credential is the same mistake the
-// per-CVE fixes were declined for. `passwd -l` is exec, so EffectiveKind
-// floors this to Review whatever it declares here, and it should, since the
-// account it locks may be the operator's only way to reach the machine
-// (console, su) and /etc/shadow does not say which this is. That risk is
-// disclosed via Warning and left to the operator, the same shape
-// ssh.passwordauth and firewall.inactive already carry.
+// buildLockEmptyPasswordAccount locks the first account the finding names. It
+// sets no password, because Hostveil cannot collect one from the operator. The
+// account may be the operator's only local way in, which the Warning says.
 //
-// Only the first account when several are affected. Locking is per-account
-// exec with no shared state, unlike firewall.inactive's ports which all need
-// to stay open together: batching several accounts into one action would
-// raise the blast radius of a single Fix for no offsetting benefit. The
-// remaining accounts are re-detected on the next scan.
+// It handles one account at a time to limit what a single fix can cut off; the
+// next scan reports the rest.
 func buildLockEmptyPasswordAccount(f model.Finding) (Fix, error) {
-	accounts := strings.Split(f.Evidence["accounts"], ", ")
-	if len(accounts) == 0 || accounts[0] == "" {
-		return Fix{}, fmt.Errorf("finding %s names no accounts", f.ID)
+	account, err := firstAccount(f)
+	if err != nil {
+		return Fix{}, err
 	}
-	account := accounts[0]
 
 	return Fix{
 		FindingID: f.ID,

@@ -16,19 +16,17 @@ func registerNetworkRisky(r *Registry) {
 	r.Register("kube.kubeconfig-readable", buildTightenKubeconfig)
 }
 
-// ufwAfterRules is where ufw reads rules applied after its own, and the
-// DOCKER-USER chain is the one Docker promises never to touch: rules there
-// run before Docker's own accept for a published port.
+// ufwAfterRules is where ufw reads rules applied after its own. Docker never
+// touches the DOCKER-USER chain, and rules there run before its own accept for a
+// published port.
 const ufwAfterRules = "/etc/ufw/after.rules"
 
 const ufwDockerBegin = "# BEGIN UFW AND DOCKER"
 
 // ufwDockerBlock is the ufw-docker project's after.rules block. It sends
-// forwarded traffic through ufw's own forward chain, lets the private ranges
-// through, and drops new connections from anywhere else to a container, so
-// a published port is reachable from outside only where a `ufw route allow`
-// rule says so, which is what an operator reading `ufw status` already
-// believed.
+// forwarded traffic through ufw's forward chain, lets the private ranges through,
+// and drops other new connections to a container, so a published port is
+// reachable from outside only where a `ufw route allow` rule says so.
 const ufwDockerBlock = ufwDockerBegin + `
 *filter
 :ufw-user-forward - [0:0]
@@ -88,11 +86,9 @@ func buildUFWDocker(f model.Finding) (Fix, error) {
 				return []byte(out + "\n" + ufwDockerBlock), nil
 			},
 			AfterWrite: [][]string{{"ufw", "reload"}},
-			// ufw reload rebuilds ufw's own chains and leaves DOCKER-USER, which
-			// is Docker's, as it is: on a real ufw the rollback restored
-			// after.rules while every published port still went through the
-			// block. The finding fires only on an unfiltered DOCKER-USER, so
-			// what is in it now is this block, and emptying it is the restore.
+			// ufw reload leaves DOCKER-USER, which is Docker's, as it is, so the
+			// rollback has to empty it. The finding fires only on an unfiltered
+			// DOCKER-USER, so what is in it now is this block.
 			AfterRestore: [][]string{{"ufw", "reload"}, {"iptables", "-F", "DOCKER-USER"}},
 		}},
 	}, nil
@@ -118,10 +114,8 @@ func buildFirewalldDocker(published string) Fix {
 	}
 }
 
-// buildTightenEnvFiles takes group and other access off a service's
-// env_files. Docker Compose reads them as whoever runs it, and the container
-// never does, so nothing that worked before stops working unless another
-// account was running compose against this project.
+// buildTightenEnvFiles takes group and other access off a service's env_files.
+// Compose reads them as whoever runs it, and the container never does.
 func buildTightenEnvFiles(f model.Finding) (Fix, error) {
 	files, err := composeFiles(f)
 	if err != nil {
@@ -129,10 +123,7 @@ func buildTightenEnvFiles(f model.Finding) (Fix, error) {
 	}
 	dir := filepath.Dir(files[0])
 	var paths []string
-	for _, p := range strings.Split(f.Evidence["env_files"], model.PathListSeparator) {
-		if p == "" {
-			continue
-		}
+	for _, p := range splitPaths(f.Evidence["env_files"]) {
 		if !filepath.IsAbs(p) {
 			p = filepath.Join(dir, p)
 		}
@@ -141,9 +132,9 @@ func buildTightenEnvFiles(f model.Finding) (Fix, error) {
 	if len(paths) == 0 {
 		return Fix{}, fmt.Errorf("finding %s names no env_file", f.ID)
 	}
-	// SafeRoot is the project directory when every file is under it, which is
-	// the ordinary layout and the one where the account that owns the project
-	// could otherwise swap a file for a symlink between scan and apply.
+	// SafeRoot is the project directory when every file is under it: the
+	// account that owns the project could otherwise swap a file for a symlink
+	// between scan and apply.
 	safeRoot := dir
 	for _, p := range paths {
 		if rel, err := filepath.Rel(dir, p); err != nil || strings.HasPrefix(rel, "..") {
@@ -185,9 +176,9 @@ func buildTightenKubeToken(f model.Finding) (Fix, error) {
 	}, nil
 }
 
-// k0sAdminConf is where k0s writes its admin kubeconfig. k0s writes it once,
-// 0640, so a chmod back to that is durable; k3s rewrites its kubeconfig at
-// every start from write-kubeconfig-mode, so a chmod there lasts until then.
+// k0sAdminConf is where k0s writes its admin kubeconfig. k0s writes it once, so
+// a chmod is durable; k3s rewrites its kubeconfig at every start from
+// write-kubeconfig-mode, so a chmod there lasts until then.
 const k0sAdminConf = "/var/lib/k0s/pki/admin.conf"
 
 func buildTightenKubeconfig(f model.Finding) (Fix, error) {

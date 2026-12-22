@@ -13,10 +13,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// verifyRunner stands in for a config validator. accept decides the verdict
-// for the contents of the file it is pointed at, so a test can make the
-// checker approve the original and reject the replacement, or reject both,
-// which is what a validator that cannot run on this host looks like.
+// verifyRunner stands in for a config validator. accept decides the verdict for
+// the contents of the file it is pointed at.
 type verifyRunner struct {
 	absent bool
 	accept func(content string) bool
@@ -45,8 +43,8 @@ func (r *verifyRunner) Run(_ context.Context, _ string, args ...string) ([]byte,
 	return nil, errors.New("bad configuration file")
 }
 
-// verifiedFix registers one edit fix whose Transform appends marker and
-// which validates through the runner.
+// verifiedFix registers one edit fix whose Transform appends marker and which
+// validates through the runner.
 func verifiedFix(marker string) *fix.Registry {
 	r := fix.NewRegistry()
 	r.Register("ssh.testfix", func(f model.Finding) (fix.Fix, error) {
@@ -80,10 +78,8 @@ func verifySetup(t *testing.T, r *verifyRunner, marker string) (*Engine, string,
 	return e, path, f
 }
 
-// A fix that would produce a file the service refuses must
-// not touch the host. sshd keeps serving from the config it already loaded,
-// so a broken sshd_config looks like nothing at all until the next restart,
-// and repairing it then needs the SSH access it just removed.
+// sshd keeps serving from the config it already loaded, so a broken sshd_config
+// goes unnoticed until the restart that removes SSH access.
 func TestAFixThatWouldBreakTheConfigIsRefusedBeforeWriting(t *testing.T) {
 	r := &verifyRunner{accept: func(c string) bool { return !strings.Contains(c, "BROKEN") }}
 	e, path, f := verifySetup(t, r, "BROKEN\n")
@@ -99,18 +95,13 @@ func TestAFixThatWouldBreakTheConfigIsRefusedBeforeWriting(t *testing.T) {
 	if string(after) != "PermitRootLogin no\n" {
 		t.Errorf("the live file was modified by a refused fix:\n%s", after)
 	}
-	// Refused before the backup, so there is nothing to undo and no
-	// checkpoint cluttering the history.
 	if cps, _ := e.ListCheckpoints(); len(cps) != 0 {
 		t.Errorf("a refused fix left %d checkpoint(s)", len(cps))
 	}
 }
 
-// A validator that rejects the file already in service is not judging our
-// edit: it is failing to run. `sshd -t` needs to read the host keys, so on
-// a host where it cannot, it fails on every config including the working
-// one. Blocking the fix there would be the checker's inability masquerading
-// as a verdict.
+// `sshd -t` needs the host keys, so on a host where it cannot read them it fails on
+// every config, including the working one.
 func TestAValidatorThatRejectsTheOriginalIsIgnored(t *testing.T) {
 	r := &verifyRunner{accept: func(string) bool { return false }}
 	e, path, f := verifySetup(t, r, "PasswordAuthentication no\n")
@@ -124,8 +115,6 @@ func TestAValidatorThatRejectsTheOriginalIsIgnored(t *testing.T) {
 	}
 }
 
-// No validator on this host is not a failed validation either, and it must
-// not cost a subprocess.
 func TestAMissingValidatorSkipsTheCheck(t *testing.T) {
 	r := &verifyRunner{absent: true, accept: func(string) bool { return false }}
 	e, path, f := verifySetup(t, r, "PasswordAuthentication no\n")
@@ -141,7 +130,6 @@ func TestAMissingValidatorSkipsTheCheck(t *testing.T) {
 	}
 }
 
-// The ordinary path: validator present, original good, result good.
 func TestAValidFixPassesVerification(t *testing.T) {
 	r := &verifyRunner{accept: func(string) bool { return true }}
 	e, path, f := verifySetup(t, r, "PasswordAuthentication no\n")

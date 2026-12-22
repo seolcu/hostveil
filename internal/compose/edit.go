@@ -8,19 +8,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Doc is a mutable, comment-preserving view of a compose file used by
-// fixes. Every mutation operates in memory; callers render back to bytes
-// with Bytes() and decide when (or whether) to write. This is what lets
-// fix previews compute an exact diff without ever touching the live file.
+// Doc is a mutable, comment-preserving view of a compose file. Mutations stay in
+// memory, and callers render with Bytes and decide whether to write.
 //
-// Rendering favours a *minimal* text edit against the original source so a
-// one-line change stays a one-line diff: re-encoding the whole document
-// through yaml.v3 would otherwise reflow untouched lines (collapse aligned
-// inline comments, drop blank lines between services). Each mutation records
-// the text edit it makes; Bytes() applies those edits to the original bytes
-// and only trusts the result when it is byte-for-byte equivalent to the
-// encoder's output after a round-trip: otherwise it falls back to the
-// full re-encode, so correctness never depends on the text surgery.
+// Re-encoding through yaml.v3 reflows untouched lines, so each mutation also
+// records a minimal text edit. Bytes applies those to the original source and
+// uses the result only when it is equivalent to the re-encoded tree.
 type Doc struct {
 	root       *yaml.Node // document node
 	src        []byte     // original source, for minimal-diff rendering
@@ -44,8 +37,7 @@ type edit struct {
 	end  int    // 1-based last line to delete (editDelete only)
 }
 
-// Load parses compose bytes into an editable Doc, preserving comments and
-// formatting as far as yaml.v3 allows.
+// Load parses compose bytes into an editable Doc.
 func Load(data []byte) (*Doc, error) {
 	var root yaml.Node
 	if err := yaml.Unmarshal(data, &root); err != nil {
@@ -60,25 +52,15 @@ func Load(data []byte) (*Doc, error) {
 	return &Doc{root: &root, src: append([]byte(nil), data...)}, nil
 }
 
-// Bytes renders the (possibly mutated) document back to YAML. It prefers a
-// minimal text edit of the original source and falls back to a full re-encode
-// whenever the minimal result is not provably equivalent.
+// Bytes renders the document back to YAML. It prefers a minimal text edit of the
+// source and falls back to a full re-encode when that is not provably equivalent.
 func (d *Doc) Bytes() ([]byte, error) {
 	full, err := encodeNode(d.root)
 	if err != nil {
 		return nil, err
 	}
-	// The minimal path below is already checked against full (parsed,
-	// re-encoded, and compared byte for byte) before it is trusted. full
-	// itself never was: FuzzEdit found a source (a flow mapping keyed by
-	// another mapping) that yaml.v3 parses but cannot faithfully write back,
-	// so a fix landing on the no-edits-recorded or minimalOff path returned
-	// bytes no parser could read, with the caller none the wiser until the
-	// service that reads the file next fails to start. A fix is only ever
-	// built against a service and key the checker already read, so this
-	// should never fire outside the fuzz corpus, but a write this
-	// package cannot prove readable is exactly the case Auto fixes exist to
-	// never produce.
+	// yaml.v3 can parse a document it cannot write back, such as a flow mapping
+	// keyed by another mapping. A fix must never write bytes no parser can read.
 	if err := verifyReloadable(full); err != nil {
 		return nil, fmt.Errorf("re-encoded document does not parse back as YAML: %w", err)
 	}
@@ -89,11 +71,9 @@ func (d *Doc) Bytes() ([]byte, error) {
 	if !ok {
 		return full, nil
 	}
-	// Trust the minimal rendering only if it parses and, once normalized by
-	// the same encoder, matches the mutated tree exactly. This tolerates the
-	// cosmetic differences we want to keep (blank lines, comment alignment,
-	// which the encoder discards on both sides) while catching any case where
-	// the text surgery didn't reproduce the intended edit.
+	// Trust the minimal rendering only if, normalized by the same encoder, it
+	// matches the mutated tree. That ignores blank lines and comment alignment,
+	// which the encoder discards on both sides.
 	var reparsed yaml.Node
 	if err := yaml.Unmarshal(minimal, &reparsed); err != nil {
 		return full, nil
@@ -108,10 +88,7 @@ func (d *Doc) Bytes() ([]byte, error) {
 	return minimal, nil
 }
 
-// verifyReloadable reports whether b parses as YAML, without caring what it
-// parses into: Bytes' callers already know the shape they expect and will
-// fail their own way if it's wrong. This only guards against handing back
-// something no parser can read at all.
+// verifyReloadable reports whether b parses as YAML at all.
 func verifyReloadable(b []byte) error {
 	var n yaml.Node
 	return yaml.Unmarshal(b, &n)
@@ -131,16 +108,13 @@ func encodeNode(n *yaml.Node) ([]byte, error) {
 	return []byte(b.String()), nil
 }
 
-// renderMinimal applies the recorded edits to the original source. Edits are
-// applied bottom-up so line-index shifts from an insertion don't disturb the
-// anchors of edits above it. Returns ok=false if any edit can't be applied,
-// in which case the caller falls back to a full re-encode.
+// renderMinimal applies the recorded edits to the source, bottom-up so that an
+// insertion does not shift the anchors above it. ok is false if any edit cannot
+// be applied.
 func (d *Doc) renderMinimal() ([]byte, bool) {
 	lines := strings.Split(string(d.src), "\n")
 	es := make([]edit, len(d.edits))
 	copy(es, d.edits)
-	// Descending by anchor line; a stable order is enough since real fixes
-	// record a single edit.
 	for i := 1; i < len(es); i++ {
 		for j := i; j > 0 && es[j-1].line < es[j].line; j-- {
 			es[j-1], es[j] = es[j], es[j-1]
@@ -181,10 +155,9 @@ func (d *Doc) renderMinimal() ([]byte, bool) {
 	return []byte(strings.Join(lines, "\n")), true
 }
 
-// valueEnd returns the index just past the scalar value that starts at
-// 0-based `start`, i.e. before any trailing spaces or "# comment". Quotes are
-// respected so a value never ends inside them. Returns ok=false on an
-// unterminated quote, so the caller falls back.
+// valueEnd returns the index just past the scalar value that starts at 0-based
+// start, before any trailing spaces or "# comment". ok is false on an
+// unterminated quote.
 func valueEnd(line string, start int) (int, bool) {
 	inSingle, inDouble := false, false
 	for i := start; i < len(line); i++ {
@@ -203,7 +176,7 @@ func valueEnd(line string, start int) (int, bool) {
 		case c == '"':
 			inDouble = true
 		case c == ' ' || c == '\t':
-			// Unquoted whitespace ends the value token (any comment follows).
+			// Whitespace outside quotes ends the value.
 			return i, true
 		}
 	}
@@ -223,8 +196,8 @@ func (d *Doc) service(name string) *yaml.Node {
 	return mapGet(services, name)
 }
 
-// AddSecurityOpt appends opt to a service's security_opt list, creating
-// the list if needed. It is a no-op if opt is already present.
+// AddSecurityOpt appends opt to a service's security_opt list, creating the list
+// if needed. It is a no-op if an equivalent opt is present.
 func (d *Doc) AddSecurityOpt(service, opt string) error {
 	svc := d.service(service)
 	if svc == nil {
@@ -242,8 +215,8 @@ func (d *Doc) AddSecurityOpt(service, opt string) error {
 	return d.addSeqItem(service, "security_opt", opt)
 }
 
-// addSeqItem appends item to service.<key>, creating the list if needed. It
-// is a no-op if an equivalent item is already present.
+// addSeqItem appends item to service.<key>, creating the list if needed. It is a
+// no-op if an equivalent item is present.
 func (d *Doc) addSeqItem(service, key, opt string) error {
 	svc := d.service(service)
 	if svc == nil {
@@ -277,15 +250,13 @@ func (d *Doc) addSeqItem(service, key, opt string) error {
 	return nil
 }
 
-// SetScalar sets service.<key> to a scalar value, replacing any existing
-// value.
+// SetScalar sets service.<key> to a string value.
 func (d *Doc) SetScalar(service, key, value string) error {
 	return d.setTyped(service, key, value, "!!str")
 }
 
-// SetBool sets service.<key> to a YAML boolean. SetScalar would tag it as a
-// string, which the encoder then quotes, and compose rejects "true" where it
-// wants true.
+// SetBool sets service.<key> to a YAML boolean. SetScalar would have the encoder
+// quote it, and compose rejects "true" where it wants true.
 func (d *Doc) SetBool(service, key string, value bool) error {
 	v := "false"
 	if value {
@@ -318,9 +289,8 @@ func (d *Doc) setTyped(service, key, value, tag string) error {
 	return nil
 }
 
-// BindPortLoopback rewrites every exposed published port whose host port
-// matches hostPort so it binds to loopback instead of all interfaces. It
-// handles both short ("6379:6379", "[::]:6379:6379") and long-form port entries.
+// BindPortLoopback rebinds every exposed port published on hostPort to loopback,
+// in both the short and the long form.
 func (d *Doc) BindPortLoopback(service, hostPort string) error {
 	svc := d.service(service)
 	if svc == nil {
@@ -353,8 +323,7 @@ func (d *Doc) BindPortLoopback(service, hostPort string) error {
 				if strings.Contains(hostIP, ":") {
 					loopback = "::1"
 				}
-				// Long-form entries add or update a host_ip key; leave that to
-				// the full re-encode.
+				// Adding a key inside a list item is left to the full re-encode.
 				d.minimalOff = true
 				mapSet(entry, "host_ip", scalar(loopback))
 				rewrote = true
@@ -367,11 +336,8 @@ func (d *Doc) BindPortLoopback(service, hostPort string) error {
 	return nil
 }
 
-// RemoveKey deletes service.<key> and everything under it. It is the shape
-// of every removal-type fix (privileged, network_mode, pid, ipc,
-// userns_mode) where the remediation is taking out a line the author put
-// there. A key that is not present is an error, because
-// the fix was built from a finding that said it was.
+// RemoveKey deletes service.<key> and everything under it. An absent key is an
+// error, because the finding said it was there.
 func (d *Doc) RemoveKey(service, key string) error {
 	svc := d.service(service)
 	if svc == nil {
@@ -388,10 +354,9 @@ func (d *Doc) RemoveKey(service, key string) error {
 	return fmt.Errorf("service %q has no %s", service, key)
 }
 
-// RemoveSeqItem deletes the first item of service.<key> for which match
-// returns true. Removing the last item removes the key too, because an empty
-// block sequence renders as a null, which is not what the author wrote and
-// not what the encoder would write either.
+// RemoveSeqItem deletes the first item of service.<key> for which match returns
+// true. Removing the last item removes the key too, because an empty block
+// sequence reads back as null.
 func (d *Doc) RemoveSeqItem(service, key string, match func(*yaml.Node) bool) error {
 	svc := d.service(service)
 	if svc == nil {
@@ -415,9 +380,8 @@ func (d *Doc) RemoveSeqItem(service, key string, match func(*yaml.Node) bool) er
 	return fmt.Errorf("no matching %s entry on service %q", key, service)
 }
 
-// RemoveSecurityOpt deletes opt from a service's security_opt list,
-// comparing the way the checker does: case-insensitively, spaces ignored,
-// treating "=" and ":" as equivalent separators.
+// RemoveSecurityOpt deletes opt from a service's security_opt list, comparing as
+// the checker does: ignoring case and spaces, with "=" equal to ":".
 func (d *Doc) RemoveSecurityOpt(service, opt string) error {
 	want := normalizeSecurityOpt(opt)
 	return d.RemoveSeqItem(service, "security_opt", func(n *yaml.Node) bool {
@@ -425,8 +389,8 @@ func (d *Doc) RemoveSecurityOpt(service, opt string) error {
 	})
 }
 
-// RemoveCapAdd deletes capability from a service's cap_add list. The CAP_
-// prefix is optional in compose, so it is optional here.
+// RemoveCapAdd deletes capability from a service's cap_add list. The CAP_ prefix
+// is optional, as in compose.
 func (d *Doc) RemoveCapAdd(service, capability string) error {
 	want := capName(capability)
 	return d.RemoveSeqItem(service, "cap_add", func(n *yaml.Node) bool {
@@ -471,8 +435,7 @@ func (d *Doc) SetVolumeReadOnly(service, source string) error {
 			entry.Value = rewritten
 			return nil
 		case yaml.MappingNode:
-			// Same reasoning as BindPortLoopback's long form: the insertion
-			// point inside a flow-or-block mapping item is not worth guessing.
+			// As in BindPortLoopback, the long form is left to the re-encode.
 			d.minimalOff = true
 			mapSet(entry, "read_only", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
 			return nil
@@ -513,14 +476,11 @@ func shortVolumeReadOnly(v string) string {
 	return parts[0] + ":" + parts[1] + ":" + strings.Join(opts, ",")
 }
 
-// SetReadOnlyRootfs sets read_only: true and mounts a tmpfs at each of
-// tmpfs, the two halves of one change: a read-only root with nowhere to
-// write /tmp is the version that takes most images down.
+// SetReadOnlyRootfs sets read_only: true and mounts a tmpfs at each of tmpfs,
+// because most images fail with a read-only root and no writable /tmp.
 //
-// When neither key exists both are inserted as one edit, so the minimal
-// rendering keeps their order; anything else falls through to the
-// individual mutations and, if their text edits cannot be proven, the full
-// re-encode.
+// When neither key exists, both are inserted as one edit so that the minimal
+// rendering keeps their order.
 func (d *Doc) SetReadOnlyRootfs(service string, tmpfs []string) error {
 	svc := d.service(service)
 	if svc == nil {
@@ -556,9 +516,8 @@ func (d *Doc) SetReadOnlyRootfs(service string, tmpfs []string) error {
 	return nil
 }
 
-// recordReplace records an in-place replacement of node's scalar value. If the
-// node lacks source position (e.g. it was synthesized), minimal rendering is
-// disabled so the caller falls back to the full re-encode.
+// recordReplace records an in-place replacement of node's scalar value. A node
+// without a source position disables minimal rendering.
 func (d *Doc) recordReplace(node *yaml.Node, newRaw string) {
 	if node == nil || node.Line <= 0 || node.Column <= 0 {
 		d.minimalOff = true
@@ -567,8 +526,7 @@ func (d *Doc) recordReplace(node *yaml.Node, newRaw string) {
 	d.edits = append(d.edits, edit{kind: editReplace, line: node.Line, col: node.Column, text: newRaw})
 }
 
-// recordDelete records the removal of source lines line..end. A node with no
-// source position cannot be located, so minimal rendering is disabled.
+// recordDelete records the removal of source lines line..end.
 func (d *Doc) recordDelete(line, end int) {
 	if line <= 0 || end < line {
 		d.minimalOff = true
@@ -586,8 +544,7 @@ func (d *Doc) recordInsertAfter(anchor int, lines ...string) {
 	d.edits = append(d.edits, edit{kind: editInsert, line: anchor, text: strings.Join(lines, "\n")})
 }
 
-// renderRaw renders value with the same quoting style as the node it replaces,
-// so the minimal text matches what the encoder would emit.
+// renderRaw renders value with the quoting style of the node it replaces.
 func renderRaw(value string, style yaml.Style) string {
 	switch style {
 	case yaml.DoubleQuotedStyle:
@@ -599,8 +556,7 @@ func renderRaw(value string, style yaml.Style) string {
 	}
 }
 
-// mappingChildIndent returns the leading-space count of a mapping's children,
-// derived from its first key's column.
+// mappingChildIndent returns the indentation of a mapping's children.
 func mappingChildIndent(m *yaml.Node) (int, bool) {
 	if m == nil || m.Kind != yaml.MappingNode || len(m.Content) == 0 {
 		return 0, false
@@ -611,8 +567,8 @@ func mappingChildIndent(m *yaml.Node) (int, bool) {
 	return m.Content[0].Column - 1, true
 }
 
-// seqItemPrefix returns the leading text (indent + "- ") of a sequence's first
-// item, taken verbatim from the source so an appended item lines up with it.
+// seqItemPrefix returns the indent and "- " of a sequence's first item, verbatim
+// from the source, so that an appended item lines up with it.
 func seqItemPrefix(src []byte, seq *yaml.Node) (string, bool) {
 	if seq == nil || len(seq.Content) == 0 {
 		return "", false
@@ -629,8 +585,7 @@ func seqItemPrefix(src []byte, seq *yaml.Node) (string, bool) {
 	return lines[first.Line-1][:i+2], true
 }
 
-// blockEndLine returns the largest source line among a node and its
-// descendants, i.e. the last line the node's content occupies.
+// blockEndLine returns the last source line a node's content occupies.
 func blockEndLine(n *yaml.Node) int {
 	if n == nil {
 		return 0
@@ -644,10 +599,9 @@ func blockEndLine(n *yaml.Node) int {
 	return max
 }
 
-// rewriteShortPort turns "6379:6379", "0.0.0.0:6379:6379", or "[::]:6379:6379"
-// into a loopback-bound form when the host port matches and the entry is
-// exposed on all interfaces. Returns ok=false if the entry does not match or
-// is not exposed on all interfaces.
+// rewriteShortPort turns "6379:6379", "0.0.0.0:6379:6379" or "[::]:6379:6379"
+// into a loopback-bound form. ok is false if the host port does not match or the
+// entry is not exposed on all interfaces.
 func rewriteShortPort(value, hostPort string) (string, bool) {
 	proto := ""
 	base := value
@@ -689,8 +643,6 @@ func rewriteShortPort(value, hostPort string) (string, bool) {
 	}
 }
 
-// --- yaml.Node helpers ---
-
 // mapGet returns the value node for key in a mapping node, or nil.
 func mapGet(m *yaml.Node, key string) *yaml.Node {
 	if m == nil || m.Kind != yaml.MappingNode {
@@ -704,8 +656,7 @@ func mapGet(m *yaml.Node, key string) *yaml.Node {
 	return nil
 }
 
-// mapSet sets key to val in a mapping node, replacing an existing value or
-// appending a new key/value pair.
+// mapSet sets key to val in a mapping node, replacing or appending.
 func mapSet(m *yaml.Node, key string, val *yaml.Node) {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		if m.Content[i].Value == key {

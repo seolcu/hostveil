@@ -37,15 +37,11 @@ func (e *Engine) PendingActivation() Activation {
 	return plan
 }
 
-// Activate recreates the services that applied fixes are waiting on, once
-// per compose project, and marks the fixes whose command succeeded as in
-// force.
+// Activate recreates the services that applied fixes are waiting on, once per
+// compose project, and marks the fixes whose command succeeded as in force.
 //
-// It is a separate step from applying because it is the disruptive half: a
-// recreate restarts the service. Applying stays a file edit with a
-// checkpoint, and the operator decides when the restart happens. A batch
-// that edited one service five times recreates it once: the commands are
-// merged here, and no fix runs its own.
+// It is separate from applying because a recreate restarts the service, and the
+// operator decides when that happens.
 func (e *Engine) Activate(ctx context.Context) ActivateOutcome {
 	e.applyMu.Lock()
 	defer e.applyMu.Unlock()

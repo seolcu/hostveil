@@ -9,16 +9,10 @@ import (
 )
 
 // setJSONKey sets a top-level key of a JSON object to raw, a JSON value,
-// changing nothing else in the file.
-//
-// daemon.json is plain JSON, so re-encoding it through encoding/json would be
-// correct. It would also sort every key and reflow the file, turning a
-// one-line change into a diff of the whole document, which is the thing the
-// preview exists to keep readable. So the value's bytes are located with the
-// decoder's own offsets and replaced, or a new member is inserted before the
-// closing brace, and the result is trusted only if it parses to exactly the
-// original object with that one key set. Anything else is an error rather
-// than a guess, the same contract internal/json5 keeps for the agent configs.
+// changing nothing else in the file. Re-encoding through encoding/json would
+// sort every key and turn a one-line change into a diff of the whole document.
+// The result is returned only if it parses to the original object with that one
+// key set.
 func setJSONKey(in []byte, key, raw string) ([]byte, error) {
 	if !json.Valid([]byte(raw)) {
 		return nil, fmt.Errorf("value for %q is not JSON: %s", key, raw)

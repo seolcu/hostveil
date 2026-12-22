@@ -19,14 +19,8 @@ func stateWith(ids ...string) *reportState {
 	return s
 }
 
-// The invariant this type exists to hold. Report is a struct but Findings
-// is a slice, so returning one by value hands the caller the same backing
-// array markFixed writes into. That shipped once: the dashboard read the
-// findings out of /api/result while a fix marked them, and the race
-// detector reported a write in markFixed against json.Encoder.
-//
-// The race detector found it, which means it needed two goroutines and the
-// right interleaving to notice. This asks the question directly.
+// A shared slice would be a data race between markFixed and a reader outside the
+// lock. The race detector needs the right interleaving to notice it.
 func TestSnapshotDoesNotAliasTheStoredFindings(t *testing.T) {
 	s := stateWith("ssh.rootlogin", "ssh.passwordauth")
 
@@ -35,7 +29,6 @@ func TestSnapshotDoesNotAliasTheStoredFindings(t *testing.T) {
 		t.Fatal("snapshot reports no scan has run")
 	}
 
-	// Mutating the state must not reach a snapshot already handed out.
 	s.markFixed(model.NewFinding("ssh.rootlogin", "t", model.SeverityHigh,
 		model.SourceSSH, model.RemediationAuto), false)
 	if snap.Findings[0].Fixed {
@@ -43,7 +36,6 @@ func TestSnapshotDoesNotAliasTheStoredFindings(t *testing.T) {
 			"the snapshot shares the engine's backing array")
 	}
 
-	// And writing through a snapshot must not reach the state.
 	snap2, _ := s.snapshot()
 	snap2.Findings[1].Fixed = true
 	fresh, _ := s.snapshot()
@@ -74,7 +66,6 @@ func TestMarkAndUnmarkFixed(t *testing.T) {
 		t.Fatalf("markFixed hit the wrong findings: %+v", r.Findings)
 	}
 
-	// Matched on the full key where the checkpoint has one.
 	unfixed := s.unmarkFixed(history.Checkpoint{FindingKey: target.Key()})
 	if len(unfixed) != 1 || unfixed[0] != "ssh.rootlogin" {
 		t.Errorf("unmarkFixed returned %v", unfixed)
@@ -85,7 +76,7 @@ func TestMarkAndUnmarkFixed(t *testing.T) {
 	}
 }
 
-// A checkpoint written before FindingKey existed carries only the bare ID.
+// A checkpoint that predates FindingKey carries only the bare ID.
 func TestUnmarkFixedFallsBackToTheBareID(t *testing.T) {
 	s := stateWith("ssh.rootlogin")
 	s.markFixed(model.NewFinding("ssh.rootlogin", "t", model.SeverityHigh,
@@ -96,9 +87,7 @@ func TestUnmarkFixedFallsBackToTheBareID(t *testing.T) {
 	}
 }
 
-// Every exported operation under concurrent use, so the lock discipline is
-// exercised. Run under -race this is the guard for the
-// failure the type was extracted to make structural.
+// Meaningful under -race.
 func TestReportStateIsSafeForConcurrentUse(t *testing.T) {
 	s := stateWith("ssh.rootlogin", "ssh.passwordauth", "ssh.x11")
 	target := model.NewFinding("ssh.rootlogin", "t", model.SeverityHigh,

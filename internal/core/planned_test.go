@@ -10,15 +10,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// PlannedDomains is a promise about a scan that has not happened yet, and the
-// only thing that can break it is the selection drifting from the one ScanWith
-// applies. So the test runs the scan and compares the plan against the domains
-// that reported.
-//
-// A plan that over-counts is the failure worth naming: the terminal draws a
-// bar out of it, and a bar that reaches eleven of twelve and stops there reads
-// as a hang, which is the state the progress display was added to
-// rule out.
+// A plan that names more domains than the scan runs leaves the progress bar short
+// of its end, which reads as a hang.
 func TestThePlanNamesTheDomainsTheScanActuallyRuns(t *testing.T) {
 	sources := []model.Source{model.SourceSSH, model.SourceFirewall, model.SourceSysctl, model.SourceUpdates}
 	checkers := make([]check.Checker, 0, len(sources))
@@ -63,9 +56,7 @@ func TestThePlanNamesTheDomainsTheScanActuallyRuns(t *testing.T) {
 	}
 }
 
-// And the order is the registry's, because that is the order the terminal
-// lists the domains in while they are still waiting. Sorting them somewhere
-// else would reorder the screen for no reason a reader could see.
+// The terminal lists the waiting domains in this order.
 func TestThePlanKeepsRegistryOrder(t *testing.T) {
 	sources := []model.Source{model.SourceUpdates, model.SourceSSH, model.SourceSysctl}
 	checkers := make([]check.Checker, 0, len(sources))

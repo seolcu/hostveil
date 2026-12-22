@@ -10,18 +10,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// registerAgent wires the agent-runtime fixes into the registry.
-//
-// Two shapes. The mode findings chmod a path under the runtime's state
-// directory; the config-key findings rewrite one value in the runtime's own
-// config file, which became possible when internal/json5 arrived: see
-// Default's doc comment for what that unblocked and what it did not.
-//
-// Exact IDs, for the same reason registerFilePerms
-// spells its five out: TestEveryRegisteredFixIsValid rejects globs so that
-// widening what the registry claims to fix is a deliberate act. It matters
-// more here than anywhere: three of this domain's findings are still
-// declined, and a glob would silently claim them.
+// registerAgent wires the agent-runtime fixes into the registry. Exact IDs
+// only: a glob would claim findings nobody has reviewed a fix for.
 func registerAgent(r *Registry) {
 	for _, id := range []string{
 		"agent.config-perms",
@@ -51,9 +41,9 @@ func registerAgent(r *Registry) {
 		"a restart of the OpenClaw gateway"))
 }
 
-// riskyAgentKey wraps buildAgentConfigKey for the agent findings that were
-// declined for what the edit can cut off. Hostveil knows what to write. The edit is the same json5 one; what this adds is the Warning, the
-// note that the gateway reads its config at start, and IndividualOnly.
+// riskyAgentKey wraps buildAgentConfigKey for the edits that can cut someone
+// off: it adds the Warning, the restart the gateway needs to read its config,
+// and IndividualOnly.
 func riskyAgentKey(warning, takesEffectOn string) Builder {
 	return func(f model.Finding) (Fix, error) {
 		fx, err := buildAgentConfigKey(f)
@@ -64,19 +54,14 @@ func riskyAgentKey(warning, takesEffectOn string) Builder {
 			fx.Actions[i].Warning = warning + " The edit has a checkpoint and rolls back exactly."
 			fx.Actions[i].TakesEffectOn = takesEffectOn
 		}
-		if fx.Actions[0].Benefit == "" {
-			fx.Actions[0].Benefit = agentBenefit[f.ID]
-		}
 		fx.Kind = model.RemediationReview
 		fx.IndividualOnly = true
 		return fx, nil
 	}
 }
 
-// agentBenefit and agentAltBenefit name what each config-key fix
-// buys, keyed by finding ID since buildAgentConfigKey is one generic builder
-// shared across all four. agentAltBenefit only needs an entry for
-// agent.exec-unrestricted, the one finding with a second alternative.
+// agentBenefit and agentAltBenefit say what each config-key fix gets the
+// operator, for the first and second alternative.
 var agentBenefit = map[string]string{
 	"agent.exec-unrestricted": "Stops the agent executing shell commands at all without an explicit " +
 		"human decision each time; closes the most direct path from \"the agent was tricked by its " +
@@ -89,36 +74,27 @@ var agentBenefit = map[string]string{
 	"agent.ssrf-private-network": "Stops the agent's own tool calls reaching internal or private " +
 		"network addresses on the operator's behalf; closes the classic SSRF pivot from \"the agent " +
 		"fetched a URL\" to \"the agent probed the internal network.\"",
+	"agent.sandbox-off": "Every session except your own direct chat runs its tools in a container, " +
+		"so a prompt injected through a group, a channel or a message from a stranger reaches a sandbox instead " +
+		"of your real filesystem.",
+	"agent.gateway-exposed": loopbackGatewayBenefit,
+	"agent.auth-disabled":   loopbackGatewayBenefit,
 }
 
-func init() {
-	agentBenefit["agent.sandbox-off"] = "Every session except your own direct chat runs its tools in a container, " +
-		"so a prompt injected through a group, a channel or a message from a stranger reaches a sandbox instead " +
-		"of your real filesystem."
-	agentBenefit["agent.gateway-exposed"] = "Nothing on the network can drive the agent any more; only processes " +
-		"on this host, and you through a tunnel, can reach it."
-	agentBenefit["agent.auth-disabled"] = agentBenefit["agent.gateway-exposed"]
-	agentAltBenefit["agent.sandbox-off"] = "Every session, your own included, runs its tools in a container: the " +
-		"strongest setting, at the cost of your direct chat losing the host too."
-}
+const loopbackGatewayBenefit = "Nothing on the network can drive the agent any more; only processes " +
+	"on this host, and you through a tunnel, can reach it."
 
 var agentAltBenefit = map[string]string{
 	"agent.exec-unrestricted": "Keeps the agent able to run commands, but only after a human is asked " +
 		"first; still stops an unattended compromise from acting through it.",
+	"agent.sandbox-off": "Every session, your own included, runs its tools in a container: the " +
+		"strongest setting, at the cost of your direct chat losing the host too.",
 }
 
-// buildAgentConfigKey rewrites the config keys the checker named.
-//
-// Everything it needs comes from evidence: "config" is the file, "set" is the
-// assignment list that settles the finding, and "set-alt" is a second,
-// independent alternative where the safe value is a choice. The values are not re-derived here, because internal/fix
-// cannot import the checker and a second table of what "safe" means is a
-// second answer to the question.
-//
-// A finding whose evidence carries no "set" is an error. Hostveil never
-// assembles a fix from a guess. That is the same refusal sysctlPairs makes, and it
-// is what keeps agent.sandbox-off (whose safe value nothing in Hostveil
-// knows) from being handed a value invented at this layer.
+// buildAgentConfigKey rewrites the config keys the checker named. Evidence
+// "config" is the file, "set" the assignments that settle the finding, and
+// "set-alt" an independent alternative. A finding without "set" is an error:
+// the safe values live in the checker, and Hostveil must not guess one here.
 func buildAgentConfigKey(f model.Finding) (Fix, error) {
 	path := f.Evidence["config"]
 	if path == "" {
@@ -159,17 +135,12 @@ func agentEditAction(root, path, benefit string, as []assignment) Action {
 		Benefit: benefit,
 		Kind:    ActionEdit,
 		Path:    path,
-		// The path is under a user's home, and the account owns every
-		// component of it. See fix.Action.NoFollow.
+		// The account owns every component of the path. See Action.NoFollow.
 		NoFollow: true,
 		SafeRoot: root,
-		// No VerifyCmd: neither runtime ships a config validator, and there
-		// is nothing on the host that would answer. The equivalent guarantee
-		// is inside the transform: json5.Doc.Bytes re-parses what it
-		// produced and refuses to return it unless the tree matches the
-		// original with exactly these keys changed. An sshd -t answers "will
-		// the service accept this"; this answers "did the edit do only what
-		// it said", which is the claim that can be made here.
+		// No VerifyCmd: neither runtime ships a config validator.
+		// json5.Doc.Bytes re-parses its output and refuses it unless exactly
+		// these keys changed.
 		Transform: func(in []byte) ([]byte, error) {
 			doc, err := json5.Load(in)
 			if err != nil {
@@ -177,10 +148,8 @@ func agentEditAction(root, path, benefit string, as []assignment) Action {
 			}
 			for _, a := range as {
 				if !doc.Has(a.key) {
-					// The key was there when the scan read it. That it is
-					// not there now means the file changed underneath, and
-					// writing anything on that basis would be a fix aimed at
-					// a config the operator has not seen.
+					// The file changed after the scan, so the edit would be aimed
+					// at a config the operator has not seen.
 					return nil, fmt.Errorf("%s no longer sets %s; re-scan before fixing", path, a.key)
 				}
 				if err := doc.Set(a.key, a.value); err != nil {
@@ -205,10 +174,8 @@ type assignment struct {
 	value any
 }
 
-// agentAssignments parses one evidence field into assignments. The value of
-// each pair is a JSON literal, which is what keeps `false` distinguishable
-// from `"false"` across a string the checker and the fix both have to agree
-// on.
+// agentAssignments parses one evidence field into assignments. Each value is a
+// JSON literal, which keeps `false` distinguishable from `"false"`.
 func agentAssignments(f model.Finding, field string) ([]assignment, error) {
 	raw := f.Evidence[field]
 	if raw == "" {
@@ -244,8 +211,8 @@ func keysOfAssignments(as []assignment) []string {
 	return out
 }
 
-// renderAssignments spells each pair the way it will appear in the file, so
-// the action label and the diff say the same thing.
+// renderAssignments spells each pair the way it will appear in the file, so the
+// action label and the diff agree.
 func renderAssignments(as []assignment) []string {
 	out := make([]string, 0, len(as))
 	for _, a := range as {

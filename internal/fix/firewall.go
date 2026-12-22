@@ -8,37 +8,17 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// registerFirewall wires the "turn the firewall on" fix.
-//
-// This was declined for a long time, and the reason was right: enabling a
-// default-deny policy on a box you reached over SSH drops every connection no
-// rule allows (including the one issuing the command) and an exec fix
-// writes no checkpoint, so a lockout has no undo. The finding's how-to-fix
-// told the operator to allow their SSH port first, which is advice a person
-// can follow in order and a tool could not, because the checker recorded no
-// port.
-//
-// It records one now, read from the kernel's socket table: the port sshd is
-// serving on, which may differ from the one its config claims. The fix allows that port and only then enables the firewall,
-// as two commands of a single action, in that order.
-//
-// It stays Review. The commands cannot be rolled back, the host's other
-// services stop being reachable the moment the policy takes effect, and both
-// of those are things an operator should decide in advance. Hostveil can
-// now carry the change out.
+// registerFirewall wires the fixes that turn a default-deny policy on. The
+// checker reads sshd's ports from the kernel's socket table, and every fix
+// allows those ports before the policy, because nothing can roll a lockout back.
 func registerFirewall(r *Registry) {
 	r.Register("firewall.inactive", buildEnableFirewall)
 	r.Register("firewall.default-allow", buildFixDefaultAllow)
 }
 
 func buildEnableFirewall(f model.Finding) (Fix, error) {
-	// No port, no fix. A firewall enabled without knowing which port to keep
-	// open is the lockout this refused to risk for years, and "I could not
-	// tell" must not silently become "22".
-	// Every port sshd is listening on. Two at once is how an
-	// operator changes the SSH port without locking themselves out (the old
-	// and the new both open until the new one is proven) and allowing one of
-	// them before a default-deny policy severs the other, with no checkpoint.
+	// No port, no fix: guessing 22 could lock the operator out. All ports are
+	// allowed, because an operator moving SSH to a new port has two open.
 	ports, err := parseSSHPorts(f.Evidence["ssh_port"])
 	if err != nil {
 		return Fix{}, fmt.Errorf("finding %s does not name the port(s) sshd is listening on, "+
@@ -52,34 +32,20 @@ func buildEnableFirewall(f model.Finding) (Fix, error) {
 		return Fix{}, fmt.Errorf("finding %s reports neither ufw nor firewalld, and nftables "+
 			"and iptables take rules this fix cannot write safely", f.ID)
 	}
-	// A Proxmox VE host that also has ufw installed must not have ufw turned
-	// on under it. The hypervisor's own firewall manages the same chains,
-	// and a default-deny INPUT drops the web interface on 8006 and the
-	// cluster's corosync and migration traffic along with everything else,
-	// on the machine every guest depends on, with no checkpoint to undo it.
+	// Proxmox VE's own firewall manages the same chains. A default-deny INPUT
+	// from ufw would drop the web interface on 8006 and the cluster's corosync
+	// and migration traffic.
 	if strings.Contains(f.Evidence["available"], "pve-firewall") {
 		return Fix{}, fmt.Errorf("finding %s is on a Proxmox VE host, where the datacenter "+
 			"firewall is the one to enable; leave ufw off", f.ID)
 	}
-	list := make([]string, 0, len(ports))
-	for _, p := range ports {
-		list = append(list, strconv.Itoa(p))
-	}
-	spelled := strings.Join(list, " and ")
-	allow := make([][]string, 0, len(list)+1)
-	for _, p := range list {
-		allow = append(allow, []string{"ufw", "allow", p + "/tcp"})
-	}
-	allow = append(allow, []string{"ufw", "--force", "enable"})
+	spelled := joinPorts(ports)
+	commands := append(ufwAllow(ports), []string{"ufw", "--force", "enable"})
 
 	return Fix{
 		FindingID: f.ID,
 		Label:     "Enable ufw, allowing SSH on port " + spelled + " first",
-		// Declared Auto (one mechanical action) and demoted to Review by
-		// EffectiveKind because it is exec, which is the same route
-		// updates.disabled takes. Validate reserves the Review kind for
-		// fixes with two or more *alternatives* to choose between, and this
-		// has one procedure whose steps are ordered.
+		// One ordered procedure; EffectiveKind floors it to Review as exec.
 		Kind: model.RemediationAuto,
 		Actions: []Action{{
 			Label: "Allow SSH on " + spelled + "/tcp, then enable ufw with a default-deny inbound policy",
@@ -89,17 +55,13 @@ func buildEnableFirewall(f model.Finding) (Fix, error) {
 				"runs, including anything a container publishes. There is no rollback checkpoint: " +
 				"exec fixes are not file-backed, so undoing it means `ufw disable` by hand.",
 			Kind:     ActionExec,
-			Commands: allow,
+			Commands: commands,
 		}},
 	}, nil
 }
 
-// buildFixDefaultAllow flips a running firewall's default inbound policy
-// from allow to deny. It is buildEnableFirewall's fix applied to a firewall
-// that is already running (same evidence, same ordering
-// (allow SSH first, then tighten the policy), same reason it stays Review)
-// restricted to ufw for the same reason: firewalld's target flip has no
-// registered fix yet.
+// buildFixDefaultAllow flips a running firewall's default inbound policy from
+// allow to deny, allowing SSH first.
 func buildFixDefaultAllow(f model.Finding) (Fix, error) {
 	ports, err := parseSSHPorts(f.Evidence["ssh_port"])
 	if err != nil {
@@ -117,23 +79,13 @@ func buildFixDefaultAllow(f model.Finding) (Fix, error) {
 		return Fix{}, fmt.Errorf("finding %s reports %q, and only ufw's and firewalld's default "+
 			"policy have a registered fix", f.ID, f.Evidence["firewall"])
 	}
-	list := make([]string, 0, len(ports))
-	for _, p := range ports {
-		list = append(list, strconv.Itoa(p))
-	}
-	spelled := strings.Join(list, " and ")
-	commands := make([][]string, 0, len(list)+2)
-	for _, p := range list {
-		commands = append(commands, []string{"ufw", "allow", p + "/tcp"})
-	}
-	commands = append(commands, []string{"ufw", "default", "deny", "incoming"}, []string{"ufw", "reload"})
+	spelled := joinPorts(ports)
+	commands := append(ufwAllow(ports), []string{"ufw", "default", "deny", "incoming"}, []string{"ufw", "reload"})
 
 	return Fix{
 		FindingID: f.ID,
 		Label:     "Allow SSH on port " + spelled + ", then deny inbound traffic by default",
-		// Same shape as firewall.inactive: one ordered procedure of exec
-		// commands, declared Auto and floored to Review by EffectiveKind.
-		Kind: model.RemediationAuto,
+		Kind:      model.RemediationAuto,
 		Actions: []Action{{
 			Label: "Allow SSH on " + spelled + "/tcp, then set ufw's default inbound policy to deny",
 			Benefit: "Flips a firewall that is already running from allow-by-default to deny-by-default, " +
@@ -148,10 +100,9 @@ func buildFixDefaultAllow(f model.Finding) (Fix, error) {
 	}, nil
 }
 
-// parseSSHPorts reads the comma-separated list of ports the checker observed
-// sshd listening on. Every one has to be a real port: a list Hostveil cannot
-// fully parse is one it cannot fully allow, and allowing the part it
-// understood before a default-deny policy is how the other part gets severed.
+// parseSSHPorts reads the comma-separated list of ports sshd listens on. One
+// unparseable entry fails the whole list, because allowing only the rest before a
+// default-deny policy could sever the operator.
 func parseSSHPorts(raw string) ([]int, error) {
 	if strings.TrimSpace(raw) == "" {
 		return nil, fmt.Errorf("no port recorded")
@@ -167,12 +118,9 @@ func parseSSHPorts(raw string) ([]int, error) {
 	return out, nil
 }
 
-// enableFirewalld starts a firewalld that is installed and stopped, the way
-// buildEnableFirewall enables ufw: SSH allowed first, while the daemon is
-// still off, and the default zone set to reject what nothing allowed, then
-// the daemon started. firewall-offline-cmd writes the permanent
-// configuration without the daemon, which is the only way to put the SSH
-// allow in place before the policy is.
+// enableFirewalld starts a firewalld that is installed and stopped.
+// firewall-offline-cmd writes the permanent configuration without the daemon,
+// so the SSH allow is in place before the policy is.
 func enableFirewalld(f model.Finding, ports []int) Fix {
 	spelled := joinPorts(ports)
 	var cmds [][]string
@@ -185,9 +133,7 @@ func enableFirewalld(f model.Finding, ports []int) Fix {
 	return Fix{
 		FindingID: f.ID,
 		Label:     "Start firewalld, allowing SSH on port " + spelled + " first",
-		// One ordered procedure, declared Auto and floored to Review by
-		// EffectiveKind as exec, like the ufw one.
-		Kind: model.RemediationAuto,
+		Kind:      model.RemediationAuto,
 		Actions: []Action{{
 			Label: "Allow SSH on " + spelled + "/tcp in firewalld's default zone, set it to reject by default, " +
 				"then enable and start firewalld",
@@ -203,10 +149,9 @@ func enableFirewalld(f model.Finding, ports []int) Fix {
 	}
 }
 
-// firewalldDenyByDefault is buildFixDefaultAllow for firewalld: SSH allowed
-// in the zone at runtime and permanently, then the zone's target set back to
-// firewalld's default, which rejects, and the configuration reloaded; a
-// target is permanent-only, so the reload is what puts it in force.
+// firewalldDenyByDefault is buildFixDefaultAllow for firewalld. SSH is allowed
+// at runtime and permanently first. A zone target is permanent-only, so the
+// reload is what puts it in force.
 func firewalldDenyByDefault(f model.Finding, ports []int) Fix {
 	zone := f.Evidence["zone"]
 	spelled := joinPorts(ports)
@@ -236,6 +181,14 @@ func firewalldDenyByDefault(f model.Finding, ports []int) Fix {
 			Commands: cmds,
 		}},
 	}
+}
+
+func ufwAllow(ports []int) [][]string {
+	cmds := make([][]string, 0, len(ports)+2)
+	for _, p := range ports {
+		cmds = append(cmds, []string{"ufw", "allow", strconv.Itoa(p) + "/tcp"})
+	}
+	return cmds
 }
 
 func joinPorts(ports []int) string {

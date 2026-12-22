@@ -6,28 +6,16 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// ApplyBatch applies every Auto (single-action) fix among the given
-// findings in one call, skipping Review fixes (which need a choice) and
-// anything without an auto fix. It is the shared implementation behind
-// "fix everything safe", so no UI reimplements the batch loop.
+// ApplyBatch applies every Auto fix among the given findings and skips the rest.
+// It is the shared implementation of "fix everything safe".
 func (e *Engine) ApplyBatch(ctx context.Context, findings []model.Finding) model.BatchOutcome {
 	return e.applyBatch(ctx, findings, false)
 }
 
-// ApplyBatchWithReviewed is the same loop with the Review fixes included,
-// each applied through its *first* alternative, which every builder in the
-// registry writes as the primary remediation, the one the finding's how-to-fix
-// describes.
-//
-// It exists because "fix everything Hostveil can" and "fix everything that
-// needs no human" are different requests, and only the second had a command.
-// The classification does not move: a Review fix is still one that can cut off
-// access to the host or has more than one defensible answer, and the caller
-// has to say, in the command, that it accepts them. What changes is that
-// accepting them no longer means running the tool once per finding.
-//
-// The batch still refuses anything the registry does not answer, so this can
-// never apply a fix that was not written.
+// ApplyBatchWithReviewed also applies the Review fixes, each through its first
+// action, which every builder writes as the primary remediation. A Review fix
+// can cut off access to the host or have several defensible answers, so the
+// caller must have had the operator accept that.
 func (e *Engine) ApplyBatchWithReviewed(ctx context.Context, findings []model.Finding) model.BatchOutcome {
 	return e.applyBatch(ctx, findings, true)
 }
@@ -38,11 +26,8 @@ func (e *Engine) applyBatch(ctx context.Context, findings []model.Finding, revie
 
 	out := model.BatchOutcome{Failed: map[string]string{}}
 	for _, f := range findings {
-		// Between fixes. A fix is backup→write→checkpoint and
-		// must finish what it started; the safe place to stop is the gap
-		// before the next one. Everything after the interruption lands in
-		// Skipped, and Interrupted says those were never reached: otherwise a batch cut short reads exactly like
-		// one that ran to completion.
+		// Stop only between fixes, because one that started must finish.
+		// Interrupted tells the findings never reached from the skipped ones.
 		if ctx.Err() != nil {
 			out.Interrupted = true
 			out.Skipped = append(out.Skipped, f.ID)
@@ -62,65 +47,47 @@ func (e *Engine) applyBatch(ctx context.Context, findings []model.Finding, revie
 			continue
 		}
 		out.Applied = append(out.Applied, f.ID)
-		// A subset of Applied: the fix was applied, and
-		// what is left is the restart. The batch does not re-check, so this
-		// comes from the action's own TakesEffectOn, which is the whole
-		// reason that declaration lives on the fix: no re-check runs here.
+		// A subset of Applied: what is left for these is the restart. The batch
+		// does not re-check, so it comes from the action's TakesEffectOn.
 		if res.Pending {
 			out.Pending = append(out.Pending, f.ID)
 		}
 	}
 	out.NewScore = e.state.rescore()
-	// Rendered here, after the score, so every interface reports the same
-	// outcome in the same words.
+	// After the score, so every interface reports the outcome in the same words.
 	out.Message = out.Summary()
 	return out
 }
 
-// applyOneLocked is one iteration of applyBatch's loop, factored out so
-// ApplyOne can offer the same eligibility rule and no-verify semantics to a
-// caller that wants to apply findings one at a time: the web dashboard's
-// per-item progress modal, specifically, which needs real per-fix results
-// without paying for ApplyFix's verify step on every item (see ApplyFix's
-// doc comment: a checker re-run per fix is what the batch path exists to
-// avoid). The caller must already hold applyMu.
+// applyOneLocked is one iteration of applyBatch's loop, shared with ApplyOne. The
+// caller must hold applyMu.
 //
-// eligible is false for a finding the batch would report as Skipped
-// (already fixed, not Auto/reviewed-Review, unregistered, or a
-// shape-mismatched fix); err is non-nil only for a finding the batch would
-// report as Failed: a defect in Hostveil.
+// eligible is false for a finding the batch would report as Skipped. err is
+// non-nil only for one it would report as Failed.
 func (e *Engine) applyOneLocked(ctx context.Context, f model.Finding, reviewed bool) (res model.FixOutcome, eligible bool, err error) {
 	eligible = f.Remediation == model.RemediationAuto ||
 		(reviewed && f.Remediation == model.RemediationReview)
-	// Fixed, not !Active: this asks whether Hostveil has already applied
-	// something here, and for a pending fix it has. Asking Active would
-	// re-apply it on every batch until the operator restarted the service,
-	// writing a checkpoint each time over a file that had not changed.
+	// Fixed, not !Active: a pending fix has already been applied, and applying
+	// it again would write a checkpoint for a file that has not changed.
 	if f.Fixed || !eligible {
 		return model.FixOutcome{}, false, nil
 	}
 	fx, ok, err := e.buildFix(f)
-	// A fix that exists and could not be built is a defect in Hostveil,
-	// not a property of the finding; a malformed registration, or
-	// evidence the checker did not write. Reporting it as Skipped made it
-	// indistinguishable from "there is no fix for this", which is the one
-	// reading that guarantees the operator never looks.
+	// A fix that exists and could not be built is a defect in Hostveil.
+	// Reporting it as Skipped would read as "there is no fix for this".
 	if err != nil {
 		return model.FixOutcome{}, true, err
 	}
 	if !ok || len(fx.Actions) == 0 {
 		return model.FixOutcome{}, false, nil
 	}
-	// Asked of the fix: the finding's copy is set by
-	// classify, and a caller handing in a finding it built itself would skip
-	// the check the batch exists to make.
+	// Asked of the fix, because a caller's own finding may not have been
+	// through classify.
 	if fx.IndividualOnly {
 		return model.FixOutcome{}, false, nil
 	}
-	// An Auto fix is one action by definition (fix.Validate enforces it),
-	// and a batch that silently picked one of several would be choosing
-	// for the operator. A reviewed batch takes the first alternative
-	// because that is where every builder puts the primary remediation.
+	// Taking one of several actions would be choosing for the operator, which
+	// only a reviewed batch has permission to do.
 	if !reviewed && len(fx.Actions) != 1 {
 		return model.FixOutcome{}, false, nil
 	}
@@ -128,19 +95,13 @@ func (e *Engine) applyOneLocked(ctx context.Context, f model.Finding, reviewed b
 	return res, true, err
 }
 
-// ApplyOne applies a single finding under the same eligibility rule and
-// no-verify semantics as ApplyBatch's loop: the batch's own iteration,
-// exposed as one call. It exists for a caller that wants real per-item
-// progress over a set of findings (the web dashboard's "Fix all safe" /
-// "Fix selected" progress modal) without looping over ApplyFix, whose
-// verify step is reserved for the single-finding path a person
-// is watching (see ApplyFix's doc comment) and would otherwise re-run a
-// checker (for compose, every container on the host; for cve, Trivy)
-// once per finding in what is supposed to be a batch.
+// ApplyOne applies a single finding under the same eligibility rule as
+// ApplyBatch, without ApplyFix's verify step. The web dashboard calls it per
+// finding to show progress, where a re-check each time would inspect every
+// container or run Trivy once per fix.
 //
-// eligible reports whether this finding was one ApplyBatch would have acted
-// on at all; a caller driving a progress loop counts it as skipped, not
-// failed, when eligible is false and err is nil.
+// eligible reports whether ApplyBatch would have acted on this finding. A caller
+// counts it as skipped when eligible is false and err is nil.
 func (e *Engine) ApplyOne(ctx context.Context, f model.Finding, reviewed bool) (outcome model.FixOutcome, eligible bool, err error) {
 	e.applyMu.Lock()
 	defer e.applyMu.Unlock()

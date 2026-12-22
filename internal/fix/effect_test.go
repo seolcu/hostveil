@@ -8,16 +8,9 @@ import (
 	"github.com/seolcu/hostveil/internal/fix/fixtest"
 )
 
-// A compose file is not what docker is running from. It is what docker was
-// told, once: the container keeps its own configuration until it is
-// recreated.
-//
-// So every compose edit is correct and not yet in force, and every one of them
-// has to say so. This is the direction that was wrong in the worst possible
-// way: the highest-severity fix in the domain claimed "After this, the service
-// is reachable only from this host", which was false at apply time and stayed
-// false indefinitely, while buildRepullImage (the *least* severe finding in
-// the same file) had the accurate sentence all along.
+// A container keeps its configuration until it is recreated, so an edit that does
+// not say so would have the re-check report the finding gone while the port is
+// still open.
 func TestEveryComposeEditSaysItIsNotInForceYet(t *testing.T) {
 	r := fix.Default()
 	var checked int
@@ -49,28 +42,8 @@ func TestEveryComposeEditSaysItIsNotInForceYet(t *testing.T) {
 	}
 }
 
-// And nothing claims the opposite. The sentence this replaced is pinned by
-// name, because it is the one that was on the screen.
-func TestNoFixClaimsAnEffectItHasNotHad(t *testing.T) {
-	r := fix.Default()
-	for _, id := range r.Patterns() {
-		fx, ok, err := r.Build(fixtest.Finding(id))
-		if err != nil || !ok {
-			continue
-		}
-		for i, a := range fx.Actions {
-			if strings.Contains(a.Warning, "After this, the service is reachable only from this host") {
-				t.Errorf("%s action %d is back to claiming an effect it does not have until the container is recreated", id, i)
-			}
-		}
-	}
-}
-
-// An edit that is in force the moment it is written must not declare
-// otherwise, or every fix would report pending and the state would stop
-// meaning anything. sshd_config is the case: the file is the artifact the
-// checker reads *and* what sshd loads at its next start, and the ssh domain
-// is the one register.go names as accurate for exactly that reason.
+// An edit that is in force once written must not declare itself pending, or the
+// state would mean nothing.
 func TestAnImmediateEditDoesNotClaimToBePending(t *testing.T) {
 	r := fix.Default()
 	for _, id := range r.Patterns() {

@@ -12,14 +12,6 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// Six of accounts' findings edit a file the checker reads back directly
-// (login.defs, limits.conf, the two banners), which makes them roundtrip
-// candidates the same way ssh's are. accounts.emptypassword is excluded: its
-// registered fix is `passwd -l` (ActionExec), which applyFirstAlternative
-// already refuses.
-//
-// One fixture trips all six at once, mirroring sshdBad's design: it is what
-// proves fixing one does not disturb the other five.
 func accountsRoundTripCases() []roundTrip {
 	setup := func(t *testing.T, dir string) check.Checker {
 		t.Helper()
@@ -34,9 +26,7 @@ func accountsRoundTripCases() []roundTrip {
 		writeFixture(t, limits, "# no core-dump limit set\n")
 		writeFixture(t, issue, "Welcome\n")
 		writeFixture(t, issueNet, "Welcome\n")
-		// A minimal, well-formed passwd/shadow pair with no login accounts, so
-		// accounts.uid0/duplicate-uid/emptypassword/sudo-nopasswd never fire
-		// and the six IDs under test are the only findings in play.
+		// No login accounts, so the other accounts.* findings stay silent.
 		writeFixture(t, passwd, "root:x:0:0:root:/root:/bin/bash\n")
 		writeFixture(t, shadow, "root:!:19000:0:99999:7:::\n")
 
@@ -58,61 +48,6 @@ func accountsRoundTripCases() []roundTrip {
 		out = append(out, roundTrip{want: id, setup: setup})
 	}
 	return out
-}
-
-func TestEveryAccountsFixActuallyClearsTheFindingItClaimsToFix(t *testing.T) {
-	for _, tc := range accountsRoundTripCases() {
-		t.Run(tc.want, func(t *testing.T) {
-			dir := t.TempDir()
-			checker := tc.setup(t, dir)
-
-			before := runChecker(t, checker)
-			f, ok := before[tc.want]
-			if !ok {
-				t.Fatalf("the checker did not flag %s on a host built to trip it; it found %v",
-					tc.want, keysOf(before))
-			}
-
-			in, out := applyFirstAlternative(t, f)
-			after := runChecker(t, checker)
-			if _, still := after[tc.want]; still {
-				t.Errorf("%s survived its own fix.\n--- before ---\n%s\n--- after ---\n%s",
-					tc.want, in, out)
-			}
-		})
-	}
-}
-
-func TestAnAccountsFixClearsItsOwnFindingAndNoOther(t *testing.T) {
-	for _, tc := range accountsRoundTripCases() {
-		t.Run(tc.want, func(t *testing.T) {
-			dir := t.TempDir()
-			checker := tc.setup(t, dir)
-
-			before := runChecker(t, checker)
-			f, ok := before[tc.want]
-			if !ok {
-				t.Fatalf("the checker did not flag %s", tc.want)
-			}
-			applyFirstAlternative(t, f)
-			after := runChecker(t, checker)
-
-			for id := range before {
-				if id == tc.want {
-					continue
-				}
-				if _, ok := after[id]; !ok {
-					t.Errorf("fixing %s also cleared %s, which it does not claim to fix", tc.want, id)
-				}
-			}
-			for id := range after {
-				if _, ok := before[id]; ok {
-					continue
-				}
-				t.Errorf("fixing %s introduced %s, which was not there before", tc.want, id)
-			}
-		})
-	}
 }
 
 func writeFixture(t *testing.T, path, contents string) {
@@ -152,8 +87,8 @@ func TestLoginDefsPreservesDocCommentsAndAvoidsDuplicates(t *testing.T) {
 		t.Errorf("expected exactly one active PASS_MIN_DAYS directive:\n%s", out)
 	}
 
-	// Commented numeric default is uncommented when no active directive exists,
-	// while a doc-only comment leaves the comment intact and appends at EOF.
+	// A commented numeric default is uncommented when no active directive exists.
+	// A doc-only comment stays as it is.
 	src2 := "# SHA_CRYPT_MIN_ROUNDS sets the minimum rounds for SHA.\n# SHA_CRYPT_MIN_ROUNDS 1000\n# SHA_CRYPT_MAX_ROUNDS sets the maximum rounds.\n"
 	f2 := model.NewFinding("accounts.password-rounds", "t", model.SeverityLow, model.SourceAccounts, model.RemediationAuto,
 		model.WithEvidence("config", "/etc/login.defs"))

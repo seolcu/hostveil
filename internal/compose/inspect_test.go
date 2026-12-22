@@ -35,9 +35,8 @@ const twoContainers = `[
  }
 ]`
 
-// Compose-managed containers are already audited through their compose file.
-// Including them here would report every finding twice (once fixable, once
-// not) which is worse than not seeing them at all.
+// These are audited through their compose file, and including them here would
+// report every finding twice.
 func TestComposeManagedContainersAreExcluded(t *testing.T) {
 	cs, err := parseInspect([]byte(twoContainers))
 	if err != nil {
@@ -74,8 +73,6 @@ func TestInspectMapsSecurityRelevantFields(t *testing.T) {
 		t.Error("a null healthcheck must stay nil so the rule fires")
 	}
 
-	// The port is published on all interfaces: the thing that makes a
-	// datastore reachable from the internet.
 	if len(s.Ports) != 1 {
 		t.Fatalf("Ports = %+v", s.Ports)
 	}
@@ -83,8 +80,8 @@ func TestInspectMapsSecurityRelevantFields(t *testing.T) {
 		t.Errorf("0.0.0.0:6379 should read as exposed, got %+v", s.Ports[0])
 	}
 
-	// /etc mounted read-write is a bind; a named volume is not, so the
-	// sensitive-path rule never considers it.
+	// The sensitive-path rule considers only binds, so a named volume must not
+	// be one.
 	if len(s.Volumes) != 2 {
 		t.Fatalf("Volumes = %+v", s.Volumes)
 	}
@@ -97,33 +94,20 @@ func TestInspectMapsSecurityRelevantFields(t *testing.T) {
 	}
 }
 
+// Docker writes bind options as a comma-joined list ("rw,z" under SELinux).
 func TestReadOnlyBindDetected(t *testing.T) {
-	in := `[{"Name":"/x","Config":{"Image":"a"},"HostConfig":{"Binds":["/var/run/docker.sock:/var/run/docker.sock:ro"]}}]`
-	cs, err := parseInspect([]byte(in))
-	if err != nil {
-		t.Fatal(err)
-	}
-	v := cs[0].Service.Volumes[0]
-	if !v.ReadOnly {
-		t.Errorf(":ro not detected: %+v", v)
-	}
-}
-
-// Docker writes bind options as a comma-joined list ("rw,z" under SELinux),
-// so :ro has to be found inside it.
-func TestReadOnlyInsideCommaJoinedOptions(t *testing.T) {
-	in := `[{"Name":"/x","Config":{"Image":"a"},"HostConfig":{"Binds":["/etc:/etc:ro,z"]}}]`
-	cs, err := parseInspect([]byte(in))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !cs[0].Service.Volumes[0].ReadOnly {
-		t.Error("ro not detected inside a comma-joined option list")
+	for _, opts := range []string{"ro", "ro,z"} {
+		in := `[{"Name":"/x","Config":{"Image":"a"},"HostConfig":{"Binds":["/etc:/etc:` + opts + `"]}}]`
+		cs, err := parseInspect([]byte(in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v := cs[0].Service.Volumes[0]; !v.ReadOnly {
+			t.Errorf(":%s not detected: %+v", opts, v)
+		}
 	}
 }
 
-// A container port with no host binding is not reachable from the host, so
-// it must not read as published.
 func TestUnpublishedPortNotMarkedPublished(t *testing.T) {
 	in := `[{"Name":"/x","Config":{"Image":"a"},"HostConfig":{"PortBindings":{"80/tcp":null,"443/tcp":[{"HostIp":"","HostPort":""}]}}}]`
 	cs, err := parseInspect([]byte(in))
@@ -135,9 +119,8 @@ func TestUnpublishedPortNotMarkedPublished(t *testing.T) {
 	}
 }
 
-// PortBindings is a map, so iteration order is random. Findings carry these
-// values as evidence, and unstable evidence makes every rescan report a
-// change that did not happen.
+// PortBindings is a map, and an unstable order would make every rescan report a
+// change in the evidence.
 func TestPortOrderIsStable(t *testing.T) {
 	in := `[{"Name":"/x","Config":{"Image":"a"},"HostConfig":{"PortBindings":{
 	 "80/tcp":[{"HostIp":"0.0.0.0","HostPort":"8080"}],
@@ -195,8 +178,6 @@ func TestHealthcheckPresenceMapped(t *testing.T) {
 		t.Error("a defined healthcheck should be mapped as present")
 	}
 
-	// An entry of {"Test": ["NONE"]}... is still a Test list, but an empty
-	// one means no healthcheck at all.
 	empty := `[{"Name":"/x","Config":{"Image":"a","Healthcheck":{"Test":[]}},"HostConfig":{}}]`
 	cs, err = parseInspect([]byte(empty))
 	if err != nil {

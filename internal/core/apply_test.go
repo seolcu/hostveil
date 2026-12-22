@@ -24,8 +24,7 @@ func fixEngine(t *testing.T) *Engine {
 	})
 }
 
-// TestPreviewIsPure is the regression guard against v2's SimulateDiff
-// hazard: computing a preview must never alter the target file.
+// Computing a preview must never alter the target file.
 func TestPreviewIsPure(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")
@@ -52,8 +51,7 @@ func TestPreviewIsPure(t *testing.T) {
 	}
 }
 
-// TestApplyRollbackRoundTrip verifies the differentiator end to end: apply
-// changes the file, rollback restores it byte-for-byte.
+// Apply changes the file and rollback restores it byte for byte.
 func TestApplyRollbackRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")
@@ -85,7 +83,6 @@ func TestApplyRollbackRoundTrip(t *testing.T) {
 		t.Error("file unchanged after apply")
 	}
 
-	// Rollback restores the exact original bytes.
 	rb, err := engine.Rollback(outcome.CheckpointID)
 	if err != nil {
 		t.Fatalf("rollback: %v", err)
@@ -98,18 +95,12 @@ func TestApplyRollbackRoundTrip(t *testing.T) {
 	if string(restored) != orig {
 		t.Errorf("rollback did not restore original bytes:\nwant:\n%s\ngot:\n%s", orig, restored)
 	}
-	// Mode restored. This used to pass vacuously: nothing had changed the
-	// mode, so "preserved" was true by default. Loosen it between apply and
-	// rollback so the assertion has something to catch: os.WriteFile
-	// ignores its perm argument on an existing file, which is why rollback
-	// needs an explicit chmod.
 	if fi, err := os.Stat(path); err == nil && fi.Mode().Perm() != 0o640 {
 		t.Errorf("rollback did not restore mode: %v", fi.Mode().Perm())
 	}
 }
 
-// The regression guard for that vacuity: a mode changed after the checkpoint
-// was written must be put back by rollback.
+// A mode changed after the checkpoint was written must be put back by rollback.
 func TestRollbackRestoresAChangedMode(t *testing.T) {
 	engine := fixEngine(t)
 	dir := t.TempDir()
@@ -128,7 +119,6 @@ func TestRollbackRestoresAChangedMode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply: %v", err)
 	}
-	// Something else loosens the file after the fix was applied.
 	if err := os.Chmod(path, 0o666); err != nil {
 		t.Fatal(err)
 	}
@@ -144,13 +134,9 @@ func TestRollbackRestoresAChangedMode(t *testing.T) {
 	}
 }
 
-// TestRollbackUnmarksFixedAndRescores guards the long-lived-session case.
-// The CLI hides this bug because it builds a fresh engine per invocation,
-// but a TUI or web session holds one engine for its lifetime: if Rollback
-// restores the files without undoing ApplyFix's mark-fixed→rescore tail,
-// the finding stays filtered out of every UI's active list and the gauge
-// keeps crediting a fix that no longer exists; a rollback that looks like
-// it did nothing.
+// A TUI or web session holds one engine for its lifetime. If rollback did not
+// undo the mark, the finding would stay hidden and the score would keep crediting
+// a fix that is gone.
 func TestRollbackUnmarksFixedAndRescores(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")
@@ -166,8 +152,6 @@ func TestRollbackUnmarksFixedAndRescores(t *testing.T) {
 		model.WithEvidence("port", "6379"))
 
 	engine := fixEngine(t)
-	// Seed the in-memory report the way a real scan would, so mark/unmark
-	// and rescore have something to act on.
 	engine.state.current = model.Report{
 		Findings: []model.Finding{f},
 		Domains:  []model.DomainResult{{Source: model.SourceCompose, State: model.ScanDone, FindingCount: 1}},
@@ -182,14 +166,8 @@ func TestRollbackUnmarksFixedAndRescores(t *testing.T) {
 	if !engine.state.current.Findings[0].Fixed {
 		t.Fatal("apply did not mark the finding fixed")
 	}
-	// No longer asserted here: that the score went up. A
-	// compose edit is not in force until the container is recreated, so this
-	// apply leaves the number alone: see
-	// TestAnInForceFixMovesTheScoreAndAPendingOneDoesNot, which owns that
-	// claim now and owns both halves of it. What this test is about is the
-	// rollback tail, and for that the pending case is the harder one: the
-	// score never moved, so an unmark that silently did nothing would look
-	// exactly like a correct one.
+	// The score has not moved, because a compose edit is not in force until the
+	// container is recreated.
 	if !engine.state.current.Findings[0].Pending {
 		t.Fatal("a compose edit is not in force when it is written; apply did not record that")
 	}
@@ -212,21 +190,9 @@ func TestRollbackUnmarksFixedAndRescores(t *testing.T) {
 	}
 }
 
-// TestAnInForceFixMovesTheScoreAndAPendingOneDoesNot is the pair that pins
-// this whole rule, and it has to be a pair.
-//
-// The score is what Hostveil says about the host, so it may only move when the
-// host has moved. A fix whose artifact is what the domain reads (a file mode
-// is the plainest case, since chmod IS the state) is in force the moment it
-// is applied, and the number must follow. A fix whose artifact is read by
-// something that has not read it again is not, and the number must not: the
-// compose file says one thing and the running container still does another.
-//
-// Asserting only the second half would pass for an engine that had simply
-// stopped scoring fixes at all, which is the failure mode this replaced;
-// a number that ignores what happened is no better than one that overstates
-// it. So the first half is the control, and neither assertion means anything
-// without the other.
+// The score describes the host, so a fix that is in force must move it and one
+// that is not must not. Asserting only the second half would pass for an engine
+// that never scores fixes.
 func TestAnInForceFixMovesTheScoreAndAPendingOneDoesNot(t *testing.T) {
 	inForce, _ := permFinding(t, 0o644, "0640")
 	pending := composeFindingOn(t, "compose.ds018")
@@ -257,8 +223,6 @@ func TestAnInForceFixMovesTheScoreAndAPendingOneDoesNot(t *testing.T) {
 			if out.Pending != tc.wantPending {
 				t.Fatalf("Pending = %v, want %v (verified %s)", out.Pending, tc.wantPending, out.Verified)
 			}
-			// Fixed either way. Applied and in force are two facts, and this
-			// change keeps them separate: see model.FixVerification.
 			if !engine.state.current.Findings[0].Fixed {
 				t.Error("the fix was applied and the finding is not marked fixed")
 			}
@@ -272,8 +236,6 @@ func TestAnInForceFixMovesTheScoreAndAPendingOneDoesNot(t *testing.T) {
 					before, out.NewScore.Overall)
 			}
 
-			// And the operator is told which it was. A score that stays put
-			// with nothing saying why is the complaint this rule invites.
 			if tc.wantPending && out.TakesEffectOn == "" {
 				t.Error("a pending fix did not say what would put it in force")
 			}
@@ -281,14 +243,8 @@ func TestAnInForceFixMovesTheScoreAndAPendingOneDoesNot(t *testing.T) {
 	}
 }
 
-// TestABatchChargesAPendingFixToo is the path-independence half.
-//
-// ApplyBatch does not re-check (twenty compose findings would
-// mean twenty enumerations of every container on the host) so if pending were
-// decided by verification, the batch
-// would be the optimistic path and `fix --all` would score a host higher than
-// applying the same fixes one at a time. Action.TakesEffectOn is on the fix
-// so both paths reach the same answer with no re-check.
+// A batch does not re-check, so if pending came from the re-check, `fix --all`
+// would score a host higher than the same fixes applied one at a time.
 func TestABatchChargesAPendingFixToo(t *testing.T) {
 	f := composeFindingOn(t, "compose.ds006")
 
@@ -310,15 +266,11 @@ func TestABatchChargesAPendingFixToo(t *testing.T) {
 	if len(out.Pending) != 1 || out.Pending[0] != f.ID {
 		t.Fatalf("Pending = %v, want [%s]", out.Pending, f.ID)
 	}
-	// Without this the change trades a dishonest number for an inexplicable
-	// one: "Applied 1. New score: 50/100." with 50 unchanged reads as a tool
-	// that did nothing.
+	// Without this, a score that did not move reads as a tool that did nothing.
 	if !strings.Contains(out.Message, "not in force") {
 		t.Errorf("the summary does not explain the score that did not move: %q", out.Message)
 	}
-	// The batch must not offer it again. It was applied; what is outstanding
-	// is the restart, and re-applying would write a second checkpoint over a
-	// file that has not changed.
+	// Applying it again would write a second checkpoint for an unchanged file.
 	again := engine.ApplyBatch(context.Background(), engine.state.current.Findings)
 	if len(again.Applied) != 0 {
 		t.Errorf("a second batch re-applied a pending fix: %v", again.Applied)
@@ -340,9 +292,8 @@ func composeFindingOn(t *testing.T, id string) model.Finding {
 		model.WithEvidence("port", "6379"))
 }
 
-// TestRollbackUnmarksOnlyTheCheckpointedService pins the reason checkpoints
-// record a full source|id|service key: two services can raise the same
-// finding ID, and rolling one back must not resurrect the other.
+// Two services can raise the same finding ID, and rolling one back must not
+// un-fix the other. This is why checkpoints record the full key.
 func TestRollbackUnmarksOnlyTheCheckpointedService(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")
@@ -389,9 +340,8 @@ func TestRollbackUnmarksOnlyTheCheckpointedService(t *testing.T) {
 	}
 }
 
-// TestListCheckpointsHidesStorageInternals: the web UI serves this straight
-// to the browser, so it must carry paths and a materialized Reversible flag
-// and nothing about how backups are stored.
+// The web UI serves this to the browser, so it must not expose how backups are
+// stored.
 func TestListCheckpointsHidesStorageInternals(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")
@@ -430,7 +380,7 @@ func TestListCheckpointsHidesStorageInternals(t *testing.T) {
 	}
 }
 
-// TestSSHFixRoundTrip covers a non-compose (line-based) edit fix.
+// A line-based edit fix, where the other round trips edit compose files.
 func TestSSHFixRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "sshd_config")
@@ -462,10 +412,7 @@ func TestSSHFixRoundTrip(t *testing.T) {
 	}
 }
 
-// TestApplyBacksUpBeforeWriting ensures a failed write still leaves a
-// recoverable checkpoint (backup happens before the write).
-// TestApplyBatchOnlyAppliesAuto verifies the batch path applies Auto fixes
-// and skips Review/Manual, leaving those for individual handling.
+// The batch applies Auto fixes and leaves Review and Manual ones alone.
 func TestApplyBatchOnlyAppliesAuto(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")
@@ -542,8 +489,7 @@ func TestModeFixRoundTrip(t *testing.T) {
 	}
 }
 
-// The contents are not the fix's business, and copying them into the
-// checkpoint would spill /etc/shadow's hashes into another file.
+// Copying the contents would put /etc/shadow's hashes into another file.
 func TestModeCheckpointStoresNoContents(t *testing.T) {
 	engine := fixEngine(t)
 	f, _ := permFinding(t, 0o666, "0640")
@@ -562,7 +508,13 @@ func TestModeCheckpointStoresNoContents(t *testing.T) {
 			continue
 		}
 		found = true
-		// Still reversible; it restores modes.
+		stored, err := engine.store.Get(cp.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(stored.Files) != 1 || stored.Files[0].Blob != "" {
+			t.Errorf("files = %+v, want one entry with no backed-up contents", stored.Files)
+		}
 		if !cp.Reversible {
 			t.Error("a mode checkpoint must be reversible")
 		}
@@ -572,7 +524,6 @@ func TestModeCheckpointStoresNoContents(t *testing.T) {
 	}
 }
 
-// Preview must never touch the host: the same contract previewEdit has.
 func TestModePreviewIsPure(t *testing.T) {
 	engine := fixEngine(t)
 	f, path := permFinding(t, 0o666, "0640")
@@ -592,8 +543,8 @@ func TestModePreviewIsPure(t *testing.T) {
 	}
 }
 
-// A fix that tightened three of four files while silently skipping the one
-// it could not stat would report success and leave the host exposed.
+// Skipping the file it could not stat would report success with that file still
+// exposed.
 func TestModeFixAbortsWhenAPathIsMissing(t *testing.T) {
 	engine := fixEngine(t)
 	f, path := permFinding(t, 0o666, "0640")
@@ -607,11 +558,8 @@ func TestModeFixAbortsWhenAPathIsMissing(t *testing.T) {
 	}
 }
 
-// A directory already at its target mode must produce no change at all.
-// tighten() carries the type bits through so that planModes sees a
-// fixed point here; when it dropped fs.ModeDir the comparison against the
-// full mode never matched, and applyMode would checkpoint and chmod a
-// compliant directory while reporting success for work it had not done.
+// If tighten dropped the directory's type bits, a compliant directory would be
+// checkpointed and reported as fixed.
 func TestModeFixOnCompliantDirectoryIsANoOp(t *testing.T) {
 	engine := fixEngine(t)
 	dir := filepath.Join(t.TempDir(), "credentials")
@@ -639,8 +587,6 @@ func TestModeFixOnCompliantDirectoryIsANoOp(t *testing.T) {
 	}
 }
 
-// A directory that is too permissive must still be tightened, and
-// must still be a directory afterwards.
 func TestModeFixTightensLooseDirectory(t *testing.T) {
 	engine := fixEngine(t)
 	dir := filepath.Join(t.TempDir(), "credentials")
@@ -668,9 +614,7 @@ func TestModeFixTightensLooseDirectory(t *testing.T) {
 	}
 }
 
-// Auto means "safe to apply unattended", so `fix --all` must pick
-// a mode fix up. ApplyBatch takes only single-action Auto fixes, which is
-// exactly the shape ActionMode produces.
+// Auto means safe to apply unattended, so `fix --all` must include a mode fix.
 func TestApplyBatchIncludesModeFixes(t *testing.T) {
 	engine := fixEngine(t)
 	f, path := permFinding(t, 0o666, "0640")
@@ -685,15 +629,8 @@ func TestApplyBatchIncludesModeFixes(t *testing.T) {
 	}
 }
 
-// TestConcurrentFixesToOneFileDoNotLoseEachOther pins the serialization in
-// applyMu.
-//
-// applyEdit is a read-modify-write, and the web dashboard serves requests
-// concurrently. Without the lock, two fixes to one compose file both read the
-// original, both transform their own copy, and the later write erases the
-// earlier fix, while both checkpoints record success and both findings are
-// marked Fixed. The loss is silent, in the subsystem whose entire promise is
-// that changes are recorded and reversible.
+// Without applyMu, two fixes to one compose file both read the original and the
+// later write erases the earlier fix, while both checkpoints record success.
 func TestConcurrentFixesToOneFileDoNotLoseEachOther(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "docker-compose.yml")
@@ -702,7 +639,6 @@ func TestConcurrentFixesToOneFileDoNotLoseEachOther(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Two independent Auto fixes that edit the same file in different places.
 	findings := []model.Finding{
 		model.NewFinding("compose.ds006", "no-new-privileges", model.SeverityMedium,
 			model.SourceCompose, model.RemediationAuto,
@@ -730,7 +666,6 @@ func TestConcurrentFixesToOneFileDoNotLoseEachOther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Both edits must be present. Either one missing means a write was lost.
 	for _, want := range []string{"no-new-privileges", "127.0.0.1:8080:80"} {
 		if !strings.Contains(string(after), want) {
 			t.Errorf("a concurrent fix was lost; %q missing from:\n%s", want, after)
@@ -738,10 +673,7 @@ func TestConcurrentFixesToOneFileDoNotLoseEachOther(t *testing.T) {
 	}
 }
 
-// TestCurrentIsASnapshot guards against the data race `go test -race` found
-// between /api/result and an in-flight fix: Report is a struct but Findings
-// is a slice, so returning it by value used to hand callers the same backing
-// array markFixed writes into.
+// A caller reading findings that markFixed writes to would be a data race.
 func TestCurrentIsASnapshot(t *testing.T) {
 	e := fixEngine(t)
 	e.state.mu.Lock()
@@ -763,15 +695,9 @@ func TestCurrentIsASnapshot(t *testing.T) {
 	}
 }
 
-// A mode fix must not chmod through a symlink. fileperms and agent findings
-// both carry paths, and the agent ones point into a user's home where that
-// account decides what the path is. A symlink there aimed at /etc/passwd
-// would turn "tighten your agent config" into root breaking the host's
-// account database.
-//
-// The fix refuses the whole plan, because a mode fix that silently
-// tightened some of its paths would report success over a file it left
-// exposed.
+// The account that owns the path could aim a symlink at /etc/passwd. The whole
+// plan is refused, because tightening some of its paths would report success over
+// one left exposed.
 func TestModeFixRefusesToFollowASymlink(t *testing.T) {
 	dir := t.TempDir()
 	victim := filepath.Join(dir, "passwd")
@@ -801,11 +727,8 @@ func TestModeFixRefusesToFollowASymlink(t *testing.T) {
 	}
 }
 
-// A batch cut short must say so. Ctrl-C in the TUI maps straight to tea.Quit
-// with no guard while a batch is in flight, so the process exits mid-loop:
-// the checkpoints for whatever landed are on disk, and without this flag the
-// outcome is indistinguishable from a batch that ran to completion and found
-// the rest ineligible.
+// Quitting the TUI ends a batch mid-loop. The outcome must differ from a batch
+// that found the rest ineligible.
 func TestInterruptedBatchReportsWhatItDidNotReach(t *testing.T) {
 	engine := fixEngine(t)
 
@@ -834,10 +757,7 @@ func TestInterruptedBatchReportsWhatItDidNotReach(t *testing.T) {
 	if len(out.Skipped) != len(findings) {
 		t.Errorf("skipped %d, want all %d unreached findings listed", len(out.Skipped), len(findings))
 	}
-	// The flag is only worth setting if it reaches the operator, and every
-	// interface now shows Message and nothing else about the outcome. The
-	// dashboard used to render its own summary and omit the interruption
-	// entirely, so a batch cut short read exactly like a completed one.
+	// Every interface shows only Message.
 	if !strings.Contains(out.Message, "Interrupted") {
 		t.Errorf("Message = %q, want it to say the batch was interrupted", out.Message)
 	}
@@ -846,7 +766,6 @@ func TestInterruptedBatchReportsWhatItDidNotReach(t *testing.T) {
 	}
 }
 
-// The flag must not fire on the ordinary path, or it means nothing.
 func TestCompletedBatchIsNotMarkedInterrupted(t *testing.T) {
 	engine := fixEngine(t)
 	path := filepath.Join(t.TempDir(), "docker-compose.yml")
@@ -869,14 +788,8 @@ func TestCompletedBatchIsNotMarkedInterrupted(t *testing.T) {
 	}
 }
 
-// A checkpoint must not outlive the write it describes.
-//
-// The backup is taken first: nothing is written until there is
-// something to go back to. But when the write then fails, the checkpoint that
-// survives says a reversible fix was applied to a file that never changed:
-// `hostveil history` lists it with a full diff, and its AppliedSHA256 asserts
-// to the external-edit guard, permanently, that Hostveil wrote bytes it did
-// not.
+// A checkpoint for a write that failed would list a fix that never happened, and
+// its AppliedSHA256 would weaken the external-edit check for that path.
 func TestAFailedWriteLeavesNoCheckpointBehind(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through a read-only directory")
@@ -892,9 +805,8 @@ func TestAFailedWriteLeavesNoCheckpointBehind(t *testing.T) {
 		model.RemediationAuto, model.WithService("cache"), model.WithMetadata("file", path),
 		model.WithEvidence("port", "6379"))
 
-	// The write goes through a temp file beside the target, so an unwritable
-	// directory fails it, after the backup, which is the ordering that
-	// produces the stale checkpoint.
+	// The write stages a temp file beside the target, so an unwritable directory
+	// fails it after the backup.
 	if err := os.Chmod(dir, 0o555); err != nil {
 		t.Fatal(err)
 	}
@@ -915,8 +827,8 @@ func TestAFailedWriteLeavesNoCheckpointBehind(t *testing.T) {
 	}
 }
 
-// slowRegistry builds a fix whose transform takes a while, so a test can
-// observe what another operation does while the lock is held.
+// slowRegistry builds a fix whose transform takes a while, so a test can observe
+// what another operation does while the lock is held.
 func slowRegistry(d time.Duration) *fix.Registry {
 	r := fix.NewRegistry()
 	r.Register("compose.ds018", func(f model.Finding) (fix.Fix, error) {
@@ -934,13 +846,7 @@ func slowRegistry(d time.Duration) *fix.Registry {
 	return r
 }
 
-// "applyEdit refuses to write if the backup fails" is the first line of the
-// apply-order invariant, and nothing tested it. Reordering the two statements
-// passed the whole suite.
-//
-// It is the ordering that makes editing somebody's sshd_config a reasonable
-// thing to ask for: without a backup there is nothing to go back to, so a
-// write that happens first is a change with no undo.
+// Without a backup, a write is a change with no undo.
 func TestNoBackupMeansNoWrite(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through a read-only directory")
@@ -951,8 +857,8 @@ func TestNoBackupMeansNoWrite(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// The state directory is what Save writes into, so a read-only one fails
-	// the backup while leaving the target perfectly writable.
+	// Save writes into the state directory, so this fails the backup and leaves
+	// the target writable.
 	stateDir := t.TempDir()
 	e := New(Config{Fixes: fix.Default(), Store: history.NewStore(stateDir)})
 	if err := os.Chmod(stateDir, 0o555); err != nil {
@@ -976,13 +882,7 @@ func TestNoBackupMeansNoWrite(t *testing.T) {
 	}
 }
 
-// "One fix at a time, and a scan is a fix for this purpose."
-//
-// The apply-versus-apply half of that has a test. The half that is
-// surprising (that a scan takes the same lock) did not, and it is the half
-// the sentence was written to explain: a scan reads the files a fix is
-// part-way through writing, so a report built during one describes a host that
-// existed at no single moment.
+// A scan during a fix would read files the fix is part-way through writing.
 func TestAScanWaitsForAFixToFinish(t *testing.T) {
 	e := New(Config{
 		Registry: check.NewRegistry(),

@@ -13,11 +13,10 @@ import (
 	"github.com/seolcu/hostveil/internal/fix"
 	"github.com/seolcu/hostveil/internal/history"
 	"github.com/seolcu/hostveil/internal/model"
-	"github.com/seolcu/hostveil/internal/platform"
 )
 
 func TestScanFindingsMarshalsEmptyArrayNotNull(t *testing.T) {
-	reg := check.NewRegistry(regressionChecker{src: model.SourceSSH})
+	reg := check.NewRegistry(&stubChecker{src: model.SourceSSH})
 	e := New(Config{Registry: reg, Store: history.NewStore(t.TempDir()), Runner: &restartRunner{}})
 
 	rep := e.Scan(context.Background(), nil)
@@ -53,7 +52,7 @@ func TestRescoreKeepsUnaskedOptInAxesOutAndUnmarkClearsActivation(t *testing.T) 
 		}}}, nil
 	})
 	e := New(Config{
-		Registry: check.NewRegistry(regressionChecker{src: model.SourceCompose, findings: []model.Finding{f}}),
+		Registry: check.NewRegistry(&stubChecker{src: model.SourceCompose, findings: []model.Finding{f}}),
 		Fixes:    fixes,
 		Store:    history.NewStore(t.TempDir()),
 		Runner:   &restartRunner{},
@@ -204,15 +203,4 @@ func TestApplyModeDiscardsCheckpointWhenFirstChangeFails(t *testing.T) {
 	if len(cps) != 0 {
 		t.Errorf("checkpoint should be discarded when 0 paths changed, got %d", len(cps))
 	}
-}
-
-type regressionChecker struct {
-	src      model.Source
-	findings []model.Finding
-}
-
-func (s regressionChecker) Source() model.Source                                   { return s.src }
-func (s regressionChecker) Available(context.Context, platform.Env) (bool, string) { return true, "" }
-func (s regressionChecker) Check(context.Context, platform.Env) ([]model.Finding, error) {
-	return s.findings, nil
 }

@@ -18,19 +18,14 @@ func systemdFinding(dropin string) model.Finding {
 		model.WithMetadata("dropin", dropin))
 }
 
-// The drop-in fix through the real engine: preview, apply, roll back.
-//
-// The whole claim this fix rests on is that creating a file is reversible by
-// deleting it, which is what the checker's own instructions already tell the
-// operator ("Remove the file to undo it"). That is a claim about the recovery
-// layer, so it is worth watching happen.
+// The drop-in fix through the real engine. Its directory does not exist, and undoing it
+// means deleting the file.
 func TestTheSystemdDropInIsWrittenAndCanBeUndone(t *testing.T) {
 	dir := t.TempDir()
 	dropin := filepath.Join(dir, "gitea.service.d", "50-hostveil.conf")
 	f := systemdFinding(dropin)
 	e := fixEngine(t)
 
-	// Preview reads a file that is not there and shows what would be created.
 	pv, err := e.PreviewFix(f)
 	if err != nil {
 		t.Fatal(err)
@@ -60,11 +55,8 @@ func TestTheSystemdDropInIsWrittenAndCanBeUndone(t *testing.T) {
 		t.Fatal("no checkpoint, so nothing to undo with")
 	}
 
-	// The re-check cannot see this one: the systemd checker asks systemctl for
-	// the effective configuration, and systemd has not re-read the file. So
-	// the operator is told what has to happen, and the outcome has to carry
-	// the unit for that sentence to be built from. This engine has no checker
-	// registered, so the verification itself is exercised on the model below.
+	// The checker asks systemctl, which has not re-read the file, so the operator
+	// has to be told which unit to restart.
 	if out.RestartHint != "gitea.service" {
 		t.Errorf("RestartHint = %q; without it the note cannot name what to restart", out.RestartHint)
 	}

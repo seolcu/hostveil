@@ -1,14 +1,8 @@
-// Package diff produces a compact unified diff between two texts. Fixes
-// make small, localized edits, so a straightforward LCS-based diff is both
-// correct and readable in previews.
+// Package diff produces a compact unified diff between two texts.
 //
-// The output is the last thing an operator reads before authorizing a write
-// to a file like /etc/ssh/sshd_config, which makes two properties matter
-// more than they would in a general-purpose diff. It must show every byte
-// the apply would change: a change the preview cannot render is consent
-// obtained on a false basis. And it must show little else: a one-line edit
-// to a several-hundred-line compose file that echoes the whole file buries
-// the very line being authorized.
+// The output is what an operator reads before authorizing a write to a file
+// like /etc/ssh/sshd_config. It must show every byte the apply would change,
+// and it must not bury a one-line edit in the rest of a long file.
 package diff
 
 import (
@@ -16,16 +10,12 @@ import (
 	"strings"
 )
 
-// contextLines is how many unchanged lines surround each change. Three is
-// the conventional unified-diff default and is enough to locate an edit in
-// a config file without reproducing it.
+// contextLines is how many unchanged lines surround each change, the usual
+// unified-diff default.
 const contextLines = 3
 
 // noNewline is the standard marker for a final line with no line ending.
-// Without it a missing trailing newline is invisible: both sides split to
-// the same lines, the diff renders as pure context, and the operator is
-// asked to approve a change they cannot see while applyEdit writes
-// different bytes.
+// Without it a missing trailing newline would be invisible in the preview.
 const noNewline = "\\ No newline at end of file"
 
 // Unified returns a unified diff of a→b labeled with path. It returns the
@@ -38,10 +28,9 @@ func Unified(path, a, b string) string {
 	bl, bHasEOL := splitLines(b)
 	ops := lcsDiff(al, bl)
 
-	// When the sides differ only in whether the final line is terminated,
-	// every line matches and the LCS emits nothing but context. Split that
-	// final equal line into a delete and an add so each side can carry its
-	// own marker, which is what git does for the same case.
+	// When only the final line's terminator differs, every line matches. Split
+	// that line into a delete and an add, as git does, so each side can carry
+	// its own marker.
 	if aHasEOL != bHasEOL && len(ops) > 0 {
 		if last := ops[len(ops)-1]; last.kind == opEqual {
 			ops = append(ops[:len(ops)-1],
@@ -75,11 +64,8 @@ type op struct {
 
 func (o op) changed() bool { return o.kind != opEqual }
 
-// splitLines splits s into lines and reports whether it ended with a
-// newline. The terminator is not part of the last line, but whether it was
-// there is a real difference between two texts, so it is returned rather
-// than discarded. The empty string has no final line to be unterminated,
-// so it reports true.
+// splitLines splits s into lines and reports whether it ended with a newline.
+// The empty string has no final line, so it reports true.
 func splitLines(s string) (lines []string, hasEOL bool) {
 	if s == "" {
 		return nil, true
@@ -93,9 +79,8 @@ func splitLines(s string) (lines []string, hasEOL bool) {
 // hunkRange is a half-open range of ops forming one hunk.
 type hunkRange struct{ start, end int }
 
-// hunks groups changed ops into hunks, each padded by contextLines of
-// surrounding equal lines. Ranges that would touch or overlap are merged,
-// so two edits three lines apart render as one hunk.
+// hunks groups changed ops into hunks, each padded by contextLines of equal
+// lines. Ranges that would touch or overlap are merged.
 func hunks(ops []op) []hunkRange {
 	var out []hunkRange
 	for i := 0; i < len(ops); {
@@ -103,8 +88,8 @@ func hunks(ops []op) []hunkRange {
 			i++
 			continue
 		}
-		// Walk forward absorbing later changes while the equal run between
-		// them is short enough that two hunks would repeat context anyway.
+		// Absorb later changes while the equal run between them is short enough
+		// that two hunks would repeat context.
 		last := i
 		for j := i + 1; j < len(ops); j++ {
 			if !ops[j].changed() {
@@ -124,9 +109,8 @@ func hunks(ops []op) []hunkRange {
 	return out
 }
 
-// writeHunk emits one hunk: the @@ header naming both line ranges, then the
-// lines. A no-newline marker follows the final line of whichever side lacks
-// a terminator.
+// writeHunk emits one hunk: the @@ header, then the lines. A no-newline marker
+// follows the final line of whichever side lacks a terminator.
 func writeHunk(out *strings.Builder, ops []op, aTotal, bTotal int, aHasEOL, bHasEOL bool) {
 	aStart, aCount, bStart, bCount := hunkBounds(ops)
 	fmt.Fprintf(out, "@@ -%s +%s @@\n", rangeSpec(aStart, aCount), rangeSpec(bStart, bCount))
@@ -140,9 +124,8 @@ func writeHunk(out *strings.Builder, ops []op, aTotal, bTotal int, aHasEOL, bHas
 		case opAdd:
 			fmt.Fprintf(out, "+%s\n", o.line)
 		}
-		// The marker belongs to the side whose last line this is. An equal
-		// line is the last of both, and reaches here only when the two
-		// sides agree about the terminator.
+		// An equal line is the last of both sides, and reaches here only when
+		// they agree about the terminator.
 		lastOfA := o.kind != opAdd && o.aLine == aTotal
 		lastOfB := o.kind != opDel && o.bLine == bTotal
 		if (lastOfA && !aHasEOL) || (lastOfB && !bHasEOL) {
@@ -151,9 +134,8 @@ func writeHunk(out *strings.Builder, ops []op, aTotal, bTotal int, aHasEOL, bHas
 	}
 }
 
-// hunkBounds returns the 1-based start and the line count for each side.
-// A side contributing no lines gets start 0, which is the unified-diff
-// convention for an empty range.
+// hunkBounds returns the 1-based start and the line count for each side. A side
+// with no lines starts at 0, the unified-diff convention for an empty range.
 func hunkBounds(ops []op) (aStart, aCount, bStart, bCount int) {
 	for _, o := range ops {
 		if o.kind != opAdd {
@@ -179,21 +161,12 @@ func rangeSpec(start, count int) string {
 	return fmt.Sprintf("%d,%d", start, count)
 }
 
-// lcsDiff computes edit operations for the whole of a→b, trimming the
-// matching head and tail before handing the rest to the quadratic core.
+// lcsDiff computes edit operations for the whole of a and b, trimming the
+// matching head and tail before the quadratic core.
 //
-// The trim is what makes previewing a fix affordable. The LCS table is
-// O(len(a)·len(b)) in both time and memory, and a fix is by construction a
-// small localized edit: previewing a one-line change to a 10,000-line
-// compose file built a 100-million-cell table; 784 MiB of allocation to
-// produce 408 bytes of diff, enough to OOM the 1 GB VPS this tool is aimed
-// at. Every line outside the changed region is common to both sides, so
-// trimming leaves the core a handful of lines regardless of file size.
-//
-// Trimming cannot change the output. The lines removed here are pairwise
-// equal, so any LCS of the full inputs contains them, and emitting them as
-// context around whatever the core returns reconstructs exactly the op
-// sequence the untrimmed DP would have produced. (FuzzUnified pins this.)
+// The LCS table costs O(len(a)·len(b)) memory: for a one-line change to a
+// 10,000-line file that is 784 MiB, enough to exhaust a 1 GB VPS. The trimmed
+// lines are pairwise equal, so they are in every LCS and the output is the same.
 func lcsDiff(a, b []string) []op {
 	head := 0
 	for head < len(a) && head < len(b) && a[head] == b[head] {
@@ -209,8 +182,7 @@ func lcsDiff(a, b []string) []op {
 	for i := 0; i < head; i++ {
 		ops = append(ops, op{kind: opEqual, line: a[i], aLine: i + 1, bLine: i + 1})
 	}
-	// Line numbers inside the core are relative to the trimmed slices, so
-	// shift them back onto the original files.
+	// Line numbers inside the core are relative to the trimmed slices.
 	for _, o := range lcsCore(a[head:len(a)-tail], b[head:len(b)-tail]) {
 		if o.aLine > 0 {
 			o.aLine += head
@@ -231,24 +203,13 @@ func lcsDiff(a, b []string) []op {
 	return ops
 }
 
-// maxCoreCells caps the LCS table lcsCore is willing to build.
-//
-// The trim above makes the core tiny for the edits Hostveil
-// performs, but it can only trim what matches: when internal/compose falls
-// back to re-encoding a whole YAML file, the reflow leaves no common head or
-// tail at all and the core sees both files entire. Ten million cells is
-// roughly 80 MiB: well past any real diff, and well short of the 784 MiB
-// that OOMs the 1 GB VPS this tool is aimed at.
-//
-// Past the cap the diff degrades to whole-file replace:
-// a fix must not be blocked because its preview is expensive to render, and
-// "every line changed" is an accurate description of a reflowed file.
+// maxCoreCells caps the LCS table lcsCore builds, at roughly 80 MiB. The trim
+// cannot help when internal/compose re-encodes a whole file, because nothing
+// matches. Past the cap the diff becomes a whole-file replace, so that an
+// expensive preview does not block a fix.
 const maxCoreCells = 10_000_000
 
-// replaceAll is the degenerate diff: delete every line of a, add every line
-// of b. It is what the LCS would produce for inputs with nothing in common,
-// and what the cap falls back to when computing the real answer would cost
-// more memory than the host can spare.
+// replaceAll is the diff that deletes every line of a and adds every line of b.
 func replaceAll(a, b []string) []op {
 	ops := make([]op, 0, len(a)+len(b))
 	for i, line := range a {
@@ -260,8 +221,7 @@ func replaceAll(a, b []string) []op {
 	return ops
 }
 
-// lcsCore computes edit operations via a longest-common-subsequence DP. It
-// runs on inputs whose common head and tail have already been removed.
+// lcsCore computes edit operations via a longest-common-subsequence table.
 func lcsCore(a, b []string) []op {
 	if len(a)*len(b) > maxCoreCells {
 		return replaceAll(a, b)

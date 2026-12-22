@@ -7,9 +7,8 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// An Auto sysctl fix tries to load the file it wrote, so on an ordinary host
-// the running kernel has the value when the fix reports success and the next
-// scan, which reads /proc/sys, sees it resolved.
+// The checker reads /proc/sys, so the fix loads the file it wrote; otherwise the
+// next scan would report the finding again.
 func TestAutoSysctlLoadsTheFileItWrote(t *testing.T) {
 	f := model.NewFinding("sysctl.log-martians", "Suspicious source addresses are not logged",
 		model.SeverityLow, model.SourceSysctl, model.RemediationAuto,
@@ -44,8 +43,6 @@ func TestAutoSysctlLoadsTheFileItWrote(t *testing.T) {
 	}
 }
 
-// With no recorded runtime value there is nothing to restore it to, and the
-// rollback restores the file alone.
 func TestAutoSysctlWithoutARecordedValueRestoresTheFileOnly(t *testing.T) {
 	fx, err := buildSysctl(sysctlFinding(""))
 	if err != nil {
@@ -56,8 +53,7 @@ func TestAutoSysctlWithoutARecordedValueRestoresTheFileOnly(t *testing.T) {
 	}
 }
 
-// A protocol module nothing has loaded is Auto, and blocking it is in force
-// at once. A loaded one keeps the Review floor and waits for a reboot.
+// A loaded module keeps the Review floor and waits for a reboot.
 func TestModuleBlockIsAutoOnlyWhenTheModuleIsNotLoaded(t *testing.T) {
 	r := Default()
 	for _, tc := range []struct {
@@ -91,8 +87,7 @@ func TestModuleBlockIsAutoOnlyWhenTheModuleIsNotLoaded(t *testing.T) {
 	}
 }
 
-// With root's password locked, prohibit-password removes no working login,
-// so the fix is a single Auto action. Otherwise it stays a Review choice.
+// With root's password locked, prohibit-password removes no working login.
 func TestRootLoginIsAutoWhenRootHasNoPassword(t *testing.T) {
 	base := []model.FindingOption{model.WithEvidence("config", "/etc/ssh/sshd_config")}
 	locked := model.NewFinding("ssh.rootlogin", "x", model.SeverityHigh, model.SourceSSH, model.RemediationAuto,

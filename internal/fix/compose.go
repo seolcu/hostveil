@@ -16,17 +16,13 @@ func registerCompose(r *Registry) {
 	r.Register("compose.ds018", buildBindLoopback)
 	r.Register("compose.ds019", buildBindLoopback)
 	r.Register("compose.dr002", buildBindLoopback)
-	// Registered by exact ID, never as "cve.*": the glob would sweep up
-	// every per-CVE finding, which the registry declines.
+	// Exact ID, never "cve.*": the glob would also match per-CVE findings,
+	// which the registry declines.
 	r.Register("cve.outdated-image", buildRepullImage)
 }
 
-// composeEdit builds an edit action for a compose file.
-//
-// Every one of them carries TakesEffectOn, because a compose file is not what
-// docker is running from: it is what docker was told, once. The container
-// keeps its old configuration until it is recreated, so an edit here is
-// correct and not yet in force, and the re-check has to say which.
+// composeEdit builds an edit action for a compose file. A container keeps its
+// old configuration until it is recreated, so every one carries TakesEffectOn.
 func composeEdit(path, label, benefit, warning, service string, mutate func(*compose.Doc) error) Action {
 	return Action{
 		Label:         label,
@@ -49,14 +45,8 @@ func composeEdit(path, label, benefit, warning, service string, mutate func(*com
 	}
 }
 
-// composeFiles is every config file the project is composed from, in the
-// order docker applies them.
-//
-// The older "file" key is the first of those, kept because it names the
-// project in a message. It was also what every builder edited, which is the
-// bug this list exists to close: on a layered project the merged state is what
-// docker runs, and the first file is not necessarily the one that decides
-// anything.
+// composeFiles is every config file the project is composed from, in the order
+// docker applies them. Metadata "file" holds only the first of them.
 func composeFiles(f model.Finding) ([]string, error) {
 	if list := f.Metadata["files"]; list != "" {
 		return strings.Split(list, model.PathListSeparator), nil
@@ -67,12 +57,16 @@ func composeFiles(f model.Finding) ([]string, error) {
 	return nil, fmt.Errorf("finding %s has no compose file path", f.ID)
 }
 
-// composeScalarTarget is the file to edit when adding or replacing a scalar
-// key: security_opt, restart, mem_limit.
-//
-// Compose resolves scalars last-wins, so the file that decides is the last one
-// defining the service. Writing into an earlier one would be overwritten by
-// the merge and the fix would report a success docker never sees.
+// composeArgv is `docker compose -f <each file> <args>`.
+func composeArgv(files []string, args ...string) []string {
+	argv := []string{"docker", "compose"}
+	for _, file := range files {
+		argv = append(argv, "-f", file)
+	}
+	return append(argv, args...)
+}
+
+// composeServiceName is the service as its compose file names it.
 func composeServiceName(f model.Finding) string {
 	if svc := f.Metadata["service"]; svc != "" {
 		return svc
@@ -80,6 +74,9 @@ func composeServiceName(f model.Finding) string {
 	return f.Service
 }
 
+// composeScalarTarget is the file to edit when adding or replacing a scalar
+// key: security_opt, restart, mem_limit. Compose resolves scalars last-wins, so
+// it is the last file defining the service.
 func composeScalarTarget(f model.Finding) (string, error) {
 	files, err := composeFiles(f)
 	if err != nil {
@@ -102,20 +99,10 @@ func composeScalarTarget(f model.Finding) (string, error) {
 		f.ID, len(files), svc)
 }
 
-// composePortTarget is the file to edit when rebinding a published port, and
-// it is a different question from the scalar one because compose *appends*
-// port mappings across files. A wide binding in any one file
-// exposes the service however the others bind it, so rewriting one file while
-// another still publishes 0.0.0.0 changes nothing docker will do.
-//
-// One file publishing it wide: that is the file, and on the common layout
-// (a base binding to loopback and an override republishing it) this is the
-// override, which is the file the old code did not edit.
-//
-// Several: Hostveil declines. It is the same answer persistSysctl gives when
-// the file it would write is outranked. A fix that cannot name the deciding
-// file has not got one, and editing the first and reporting success is worse
-// than saying so.
+// composePortTarget is the file to edit when rebinding a published port. Compose
+// appends port mappings across files, so a wide binding in any one file exposes
+// the service however the others bind it. When several files publish it wide,
+// rewriting one changes nothing, and the fix is declined.
 func composePortTarget(f model.Finding, port string) (string, error) {
 	files, err := composeFiles(f)
 	if err != nil {
@@ -124,24 +111,14 @@ func composePortTarget(f model.Finding, port string) (string, error) {
 	if len(files) == 1 {
 		return files[0], nil
 	}
-	svcName := composeServiceName(f)
-	var publishes []string
-	for _, path := range files {
-		proj, err := compose.ParseFile(path)
-		if err != nil {
-			continue
-		}
-		svc, ok := proj.Services[svcName]
-		if !ok {
-			continue
-		}
+	publishes := composeFilesWhere(files, composeServiceName(f), func(svc compose.Service) bool {
 		for _, p := range svc.Ports {
 			if p.HostPort == port && p.ExposedOnAllInterfaces() {
-				publishes = append(publishes, path)
-				break
+				return true
 			}
 		}
-	}
+		return false
+	})
 	switch len(publishes) {
 	case 1:
 		return publishes[0], nil
@@ -152,6 +129,22 @@ func composePortTarget(f model.Finding, port string) (string, error) {
 		return "", fmt.Errorf("finding %s: port %s is published on every interface by %s, and compose appends port mappings across files; rewriting one would leave the others binding 0.0.0.0",
 			f.ID, port, strings.Join(publishes, " and "))
 	}
+}
+
+// composeFilesWhere returns the files that define the service in a way has
+// accepts. A file that does not parse is skipped.
+func composeFilesWhere(files []string, svcName string, has func(compose.Service) bool) []string {
+	var out []string
+	for _, path := range files {
+		proj, err := compose.ParseFile(path)
+		if err != nil {
+			continue
+		}
+		if svc, ok := proj.Services[svcName]; ok && has(svc) {
+			out = append(out, path)
+		}
+	}
+	return out
 }
 
 func buildAddNoNewPrivileges(f model.Finding) (Fix, error) {
@@ -188,17 +181,10 @@ func buildAddRestart(f model.Finding) (Fix, error) {
 	}, nil
 }
 
-// memLimits are the alternatives offered for ds010. Hostveil cannot know
-// what a service uses, so it offers defensible starting points and
-// lets the user pick.
-//
-// The typical container leads, because Actions[0] is the recommendation and
-// `fix --all --review` applies it without asking. This list used to lead with
-// 512m, the smallest, while the warning printed beside every alternative
-// said "Start generous, watch `docker stats`, and tighten later". A reviewed
-// batch therefore capped every unlimited container on the host at 512m, which
-// is what OOM-kills a media transcoder or a JVM. Leading with the smallest
-// value is the one order that contradicts the fix's own advice.
+// memLimits are the alternatives offered for ds010. Hostveil cannot know what a
+// service uses, so it offers starting points. The first must not be the smallest:
+// `fix --all --review` applies it unasked, and 512m gets a JVM or a media
+// transcoder OOM-killed.
 var memLimits = []struct{ value, kind string }{
 	{"1g", "typical application container"},
 	{"512m", "small service (proxy, exporter, static site)"},
@@ -228,29 +214,20 @@ func buildSetMemLimit(f model.Finding) (Fix, error) {
 	}, nil
 }
 
-// buildRepullImage remediates the per-image CVE rollup by re-pulling the
-// image the service already asked for.
+// buildRepullImage remediates the per-image CVE rollup by re-pulling the image
+// the service already asked for. It refuses digest-pinned references, which the
+// checker also declares Manual.
 //
-// It refuses digest-pinned references. The checker declares those Manual
-// too, so the rule is encoded at both ends and Engine.classify takes the
-// stricter: neither side alone can produce a fix button that leads
-// nowhere. Keep both: for a while classify did not take the stricter when
-// the checker's side was Manual, and this refusal was the only thing
-// holding the promise.
-//
-// applyExec runs argv with no shell and no working directory, so the
-// compose file must be named explicitly with -f. That also sets the project
-// directory to the file's parent, keeping relative env_file and build paths
-// resolvable.
+// applyExec has no working directory, so the compose file is named with -f. That
+// also sets the project directory to the file's parent, which keeps relative
+// env_file and build paths resolvable.
 func buildRepullImage(f model.Finding) (Fix, error) {
 	files, err := composeFiles(f)
 	if err != nil {
 		return Fix{}, err
 	}
-	// The bare service name: CVE image findings qualify the
-	// service with its compose project to keep two projects' same-named
-	// services distinct in Finding.Key(), and `docker compose -f <file>` wants
-	// the name as written in that file.
+	// The bare service name: CVE image findings qualify f.Service with the
+	// compose project, and `docker compose` wants the name in the file.
 	svc := f.Metadata["service"]
 	if svc == "" {
 		return Fix{}, fmt.Errorf("finding %s has no service to update", f.ID)
@@ -260,13 +237,8 @@ func buildRepullImage(f model.Finding) (Fix, error) {
 	}
 
 	noRollback := "There is no rollback checkpoint: exec fixes are not file-backed, so Hostveil cannot undo this."
-	base := make([]string, 0, 2+2*len(files)+3)
-	base = append(base, "docker", "compose")
-	for _, p := range files {
-		base = append(base, "-f", p)
-	}
-	pull := append(append([]string(nil), base...), "pull", svc)
-	up := append(append([]string(nil), base...), "up", "-d", svc)
+	pull := composeArgv(files, "pull", svc)
+	up := composeArgv(files, "up", "-d", svc)
 	fileFlags := strings.Join(files, " -f ")
 
 	return Fix{
@@ -310,10 +282,7 @@ func buildBindLoopback(f model.Finding) (Fix, error) {
 		return Fix{}, err
 	}
 	svc := f.Service
-	// It says "once recreated" because until then it is not true. The old
-	// wording: "After this, the service is reachable only from this host":
-	// was false at apply time and stayed false indefinitely, on the highest
-	// severity fix in the compose domain.
+	// "Once recreated": the port stays open until then.
 	warning := "Once " + svc + " is recreated, it is reachable only from this host. If you access it from another machine, use an SSH tunnel, VPN, or reverse proxy. " + recreateNote(svc)
 	return Fix{
 		Label: fmt.Sprintf("Bind %s port %s to localhost", svc, hostPort),
@@ -327,14 +296,8 @@ func buildBindLoopback(f model.Finding) (Fix, error) {
 	}, nil
 }
 
-// recreateNote is the sentence every compose edit carries, because none of
-// them changes anything that is running.
-//
-// buildRepullImage has said this since it was written: "This changes nothing
-// that is running: the image is downloaded but the container keeps using the
-// old one until you recreate it", and it was the only fix in the domain that
-// did, on the least severe finding in it. The port-rebinding fixes said the
-// opposite.
+// recreateNote is the sentence every compose edit carries, because none of them
+// changes anything that is running.
 func recreateNote(svc string) string {
 	return "This edits the file. The running container changes only after `docker compose up -d " + svc + "`."
 }

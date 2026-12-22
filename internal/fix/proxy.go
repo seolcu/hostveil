@@ -6,20 +6,14 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// registerProxy wires the proxy-domain fixes into the registry. The first
-// one: every other proxy.* finding is declined (register.go)
-// because its remediation is either ambiguous (Traefik's
-// dashboard) or a fact about a config whose syntax and structure varies too
-// much per vhost to edit safely (deprecated TLS protocols, directory
-// listing). Enabling a single, named, upstream-shipped fail2ban jail has
-// neither problem.
+// registerProxy wires the scan-jail fix into the registry. The other proxy fixes
+// are in proxy_risky.go.
 func registerProxy(r *Registry) {
 	r.Register("proxy.no-scan-jail", buildEnableScanJail)
 }
 
-// scanJailPath is a hostveil-owned drop-in, never shared with anything the
-// operator or the fail2ban package itself might write, which is what lets
-// each action's Transform return a fixed body.
+// scanJailPath is a hostveil-owned drop-in that neither the operator nor the
+// fail2ban package writes, so each action's Transform returns a fixed body.
 const scanJailPath = "/etc/fail2ban/jail.d/hostveil-nginx-scan.conf"
 
 func buildEnableScanJail(f model.Finding) (Fix, error) {
@@ -34,10 +28,8 @@ func buildEnableScanJail(f model.Finding) (Fix, error) {
 		Label: "Enable fail2ban's nginx-botsearch jail",
 		Kind:  model.RemediationReview,
 		Actions: []Action{
-			// Index 0 is what `fix --all --review` applies unattended
-			// (Fix's own doc comment); fail2ban's own upstream default
-			// bantime, the safer of the two for something applied without
-			// a human looking at it first.
+			// First because `fix --all --review` applies it unattended: fail2ban's
+			// own default bantime.
 			scanJailAction("Enable it (fail2ban's own default: 10 minute ban)", benefit, warning, logLines, ""),
 			scanJailAction("Enable it with a longer ban (1 week)", benefit, warning, logLines, "bantime = 1w\n"),
 		},
@@ -60,31 +52,15 @@ func scanJailAction(label, benefit, warning, logLines, extra string) Action {
 	}
 }
 
-// scanJailLogLines always states an explicit backend and logpath, never
-// conditionally.
+// scanJailLogLines always states an explicit backend and logpath. Without
+// `backend = auto` fail2ban reads the systemd journal for a filter that defines
+// a journalmatch, as nginx-botsearch does, and nginx does not log requests there,
+// so the jail would watch nothing.
 //
-// Verified against a real fail2ban process:
-// fail2ban's "auto" backend prefers the systemd journal over a jail's own
-// logpath whenever the filter defines a journalmatch, which nginx-botsearch
-// does, and nginx does not write request-level entries to the journal, so
-// a bare `enabled = true` with nothing else silently watches nothing at
-// all. "Currently failed: 0" against real repeated-404 traffic, even with
-// logpath itself restated to the exact value fail2ban's own default already
-// resolves to; only adding an explicit `backend = auto` switched it onto
-// the log files, at which point a scripted probe past maxretry produced a
-// real ban within seconds. logpath names both files: the
-// filter matches an access-log-style 404 line as well as an error-log-style
-// failed-open line, and which one a given host populates depends
-// on whether the request reaches a static-file lookup at all; a bare vhost
-// returning its own 404 never does, so only the access log carries it.
-//
-// The path itself still prefers the checker's own evidence over a literal
-// default, and falls back to fail2ban's %(nginx_access_log)s/
-// %(nginx_error_log)s macros when there is no
-// evidence; those macros are what stay portable across a distribution
-// Hostveil has not specifically checked, the same reasoning
-// internal/check/sysctl's origin-following applies to not re-deriving what
-// a config already gets right.
+// Both logs are named because the filter matches a 404 in the access log and a
+// failed open in the error log, and a vhost that returns its own 404 only
+// writes the first. Without evidence the paths are fail2ban's own macros, which
+// each distribution defines.
 func scanJailLogLines(f model.Finding) string {
 	access := firstLogPath(f.Evidence["access-log"], "%(nginx_access_log)s")
 	errLog := firstLogPath(f.Evidence["error-log"], "%(nginx_error_log)s")
@@ -93,11 +69,8 @@ func scanJailLogLines(f model.Finding) string {
 		"          " + errLog + "\n"
 }
 
-// firstLogPath takes the first of a comma-joined evidence value, or a
-// fallback when the checker recorded none. Evidence beyond the first path
-// is informational for a reader of the finding; fail2ban's own logpath
-// override here is a courtesy default. It does not try to enumerate every
-// log target an unusual config might have.
+// firstLogPath takes the first of a comma-joined evidence value, or a fallback
+// when the checker recorded none.
 func firstLogPath(evidence, fallback string) string {
 	if evidence == "" {
 		return fallback

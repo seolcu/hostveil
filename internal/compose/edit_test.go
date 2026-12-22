@@ -23,7 +23,7 @@ func TestAddSecurityOpt(t *testing.T) {
 	if !strings.Contains(string(out), "no-new-privileges:true") {
 		t.Errorf("security_opt not added:\n%s", out)
 	}
-	// Idempotent: applying again does not duplicate.
+	// Applying it again does not duplicate it.
 	_ = d.AddSecurityOpt("app", "no-new-privileges:true")
 	out2, _ := d.Bytes()
 	if strings.Count(string(out2), "no-new-privileges") != 1 {
@@ -51,7 +51,6 @@ func TestBindPortLoopback(t *testing.T) {
 	if !strings.Contains(string(out), "127.0.0.1:6379:6379") {
 		t.Errorf("port not rebound to loopback:\n%s", out)
 	}
-	// The edited file must still parse and no longer be exposed.
 	proj, err := Parse("x.yml", out)
 	if err != nil {
 		t.Fatalf("edited file no longer parses: %v", err)
@@ -70,8 +69,8 @@ func TestEditMissingServiceErrors(t *testing.T) {
 	}
 }
 
-// FuzzEdit ensures the AST editors never panic and always render parseable
-// YAML, even on odd-but-valid compose inputs.
+// FuzzEdit checks that the editors never panic and always render YAML that a
+// later fix can load.
 func FuzzEdit(f *testing.F) {
 	f.Add("services:\n  a:\n    image: x\n    ports:\n      - \"80:80\"\n")
 	f.Add("services:\n  a:\n    image: x\n    security_opt:\n      - seccomp:unconfined\n")
@@ -97,18 +96,14 @@ func FuzzEdit(f *testing.F) {
 		if err != nil {
 			return
 		}
-		// The editor's invariant: whatever it renders must round-trip back
-		// through the editor (valid YAML mapping), so a later fix never
-		// reads a corrupted document.
 		if _, err := Load(out); err != nil {
 			t.Fatalf("edit produced un-reloadable YAML: %v\ninput:\n%s\noutput:\n%s", err, yaml, out)
 		}
 	})
 }
 
-// TestMinimalDiffPreservesUnchangedLines guards issue #521: a single-field fix
-// must change only the affected line, leaving aligned inline comments and
-// blank lines between services untouched (no whole-file reflow).
+// A single-field fix changes only the affected line, and leaves aligned comments
+// and blank lines alone.
 func TestMinimalDiffPreservesUnchangedLines(t *testing.T) {
 	src := `# A media server stack.
 services:
@@ -147,9 +142,7 @@ services:
 	}
 }
 
-// TestMinimalDiffFallsBackWhenAmbiguous ensures rendering still produces valid,
-// intended YAML even when the source layout defeats the minimal path (here a
-// flow sequence), by falling back to the full re-encode.
+// A flow sequence defeats the minimal path.
 func TestMinimalDiffFallbackStillCorrect(t *testing.T) {
 	d := loadOrFail(t, "services:\n  cache:\n    image: redis\n    ports: [\"6379:6379\"]\n")
 	if err := d.BindPortLoopback("cache", "6379"); err != nil {

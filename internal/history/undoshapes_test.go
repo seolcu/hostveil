@@ -8,18 +8,8 @@ import (
 	"time"
 )
 
-// Save has two siblings and neither had a test.
-//
-// A checkpoint describes what undoing a fix means, and for most fixes that is
-// "write these bytes back". Two shapes cannot be said that way. SaveModes is
-// for a fix that changed a file's permissions and not its contents, so there
-// is nothing to write. SaveCreations is for a fix that wrote a file which did
-// not exist (a sysctl drop-in, an apt auto-upgrades file) where undoing it
-// means **deleting** the file.
-//
-// That second one is the most dangerous operation in this package. Everywhere
-// else a rollback that goes wrong writes the wrong bytes; here it removes a
-// file, and rollback keeps no backup of its own. Both were at 0% coverage.
+// Undoing a mode-only fix writes no bytes, and undoing a fix that created a
+// file deletes that file.
 
 func creationStore(t *testing.T) (*Store, string) {
 	t.Helper()
@@ -88,8 +78,7 @@ func TestRollingBackACreationDeletesTheFile(t *testing.T) {
 	}
 }
 
-// An operator who deleted the drop-in by hand and then rolled back should get
-// success.
+// An operator who deleted the drop-in by hand should still get success.
 func TestRollingBackACreationThatIsAlreadyGoneSucceeds(t *testing.T) {
 	s, _ := creationStore(t)
 	target := filepath.Join(t.TempDir(), "gone.conf")
@@ -108,12 +97,8 @@ func TestRollingBackACreationThatIsAlreadyGoneSucceeds(t *testing.T) {
 	}
 }
 
-// The one that matters. rollback()'s comment says a created file the operator
-// has since edited "declines here and is never deleted out from under
-// them", and that rests on apply.go recording AppliedSHA256 *before* calling
-// SaveCreations and on SaveCreations preserving it. Both are true and neither
-// was checked, on the single code path in this repository whose undo is a
-// delete and whose mistake cannot be undone.
+// The undo here is a delete with no backup, so it depends on SaveCreations
+// preserving AppliedSHA256.
 func TestRollingBackACreationDeclinesWhenTheOperatorHasEditedIt(t *testing.T) {
 	s, _ := creationStore(t)
 	target := filepath.Join(t.TempDir(), "60-hostveil.conf")
@@ -148,7 +133,6 @@ func TestRollingBackACreationDeclinesWhenTheOperatorHasEditedIt(t *testing.T) {
 		t.Error("the operator's edit did not survive the refusal")
 	}
 
-	// --force is the escape hatch, and it must delete.
 	if _, err := s.RollbackForce(cp.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -185,8 +169,7 @@ func TestSaveModesRestoresThePriorModeAndTouchesNoBytes(t *testing.T) {
 		t.Errorf("recorded mode is %v, want the mode the file had before the fix", cp.Files[0].Mode)
 	}
 
-	// The fix tightens it; rollback must put it back, and must not rewrite
-	// the contents on the way: a mode fix never had a copy of them.
+	// A mode fix has no copy of the contents, so rollback must not write any.
 	if err := os.Chmod(target, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -209,9 +192,8 @@ func TestSaveModesRestoresThePriorModeAndTouchesNoBytes(t *testing.T) {
 	}
 }
 
-// Every shape has to survive the round trip through disk, because that is how
-// a rollback in a later process reads it. A Created flag or a Mode that did
-// not marshal would turn a delete into a write, or a chmod into nothing.
+// A later process reads the checkpoint from disk. A Created flag lost on the
+// way would turn a delete into a write.
 func TestUndoShapesSurviveTheMetadataRoundTrip(t *testing.T) {
 	s, dir := creationStore(t)
 	created := filepath.Join(t.TempDir(), "created.conf")
@@ -229,7 +211,6 @@ func TestUndoShapesSurviveTheMetadataRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A fresh Store, so nothing is served from memory.
 	list, err := NewStore(dir).List()
 	if err != nil {
 		t.Fatal(err)
@@ -257,14 +238,8 @@ func TestUndoShapesSurviveTheMetadataRoundTrip(t *testing.T) {
 	}
 }
 
-// A rollback that cannot finish must still say what it did.
-//
-// The pre-flight checks exist because "some files restored and others not is a
-// state neither the host nor the report describes": their own words. They
-// cannot make it impossible, though: a disk fills, a path vanishes between the
-// check and the write. When that happens the loop used to return on the first
-// error, leaving the earlier paths already written and the caller holding
-// nothing but an error, with no way to name a single file that had moved.
+// A disk can fill between the pre-flight checks and the write. The operator
+// then has to know which files were restored.
 func TestAPartialRestoreNamesBothHalves(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root writes through a read-only directory")
@@ -272,9 +247,8 @@ func TestAPartialRestoreNamesBothHalves(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir)
 
-	// Two files backed up together. The second lives in a directory that
-	// becomes unwritable before the rollback, so the first restores and the
-	// second cannot.
+	// The second file's directory becomes unwritable before the rollback, so the
+	// first restores and the second cannot.
 	okDir, badDir := filepath.Join(dir, "ok"), filepath.Join(dir, "bad")
 	for _, d := range []string{okDir, badDir} {
 		if err := os.MkdirAll(d, 0o755); err != nil {
@@ -314,15 +288,12 @@ func TestAPartialRestoreNamesBothHalves(t *testing.T) {
 	if len(partial.Failed) != 1 || partial.Failed[0] != b {
 		t.Errorf("failed = %v, want just %s", partial.Failed, b)
 	}
-	// And the half that could be restored was: stopping at the
-	// first error would have left this one untouched if it sorted second.
 	if got, _ := os.ReadFile(a); string(got) != "before\n" {
 		t.Errorf("the restorable file was not restored: %q", got)
 	}
 }
 
-// A mode-only entry whose file the operator deleted is not a failed rollback.
-// The Created branch tolerates exactly this; the chmod did not.
+// The operator deleted the file, so there is no mode left to restore.
 func TestRestoringTheModeOfADeletedFileIsNotAFailure(t *testing.T) {
 	dir := t.TempDir()
 	s := NewStore(dir)

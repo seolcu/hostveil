@@ -1,14 +1,9 @@
 package fix
 
-// checkFirst is one thing to confirm before applying a fix, by finding ID.
-// It is written for the dashboard's reader, who may not know what an
-// sshd_config is: each entry names a check they can do and the answer that
-// means "go ahead". Registry.Build copies it onto every action of the fix
-// that does not set its own.
-//
-// It covers the fixes that can lock the operator out, take a service down
-// or cannot be undone. TestEveryCheckFirstNamesARegisteredFix holds every key
-// to a registration.
+// checkFirst is one thing to confirm before applying a fix, by finding ID. It is
+// written for a reader who may not know what an sshd_config is: each entry names
+// a check they can do and the answer that means "go ahead". It covers the fixes
+// that can lock the operator out, take a service down or cannot be undone.
 var checkFirst = map[string]string{ //nolint:gosec // G101: finding IDs mapped to advice; the "password" in them names an SSH option
 	"ssh.passwordauth":       "Open a second terminal and log in with your SSH key. Apply this only if that login works without a password.",
 	"ssh.rootlogin":          "Log in as your normal user and run `sudo -v`. Apply this only if that works.",

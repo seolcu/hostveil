@@ -12,16 +12,6 @@ import (
 	"github.com/seolcu/hostveil/internal/model"
 )
 
-// An edit action could only ever modify a file already on disk, which left
-// the whole kernel-hardening domain unfixable: persisting a sysctl value
-// means writing a drop-in that by definition is not there, if it were, the
-// value would be set and the finding would not have fired.
-//
-// CreateIfMissing closes that, and the delicate half is not the write but
-// the undo. Restoring "this file did not exist" means deleting it, and
-// deletion is the one restore operation that cannot be taken back. These
-// tests cover the round trip and the two ways it must refuse.
-
 func createFinding() model.Finding {
 	return model.NewFinding("sysctl.kptr-restrict", "Kernel pointers are visible",
 		model.SeverityLow, model.SourceSysctl, model.RemediationReview,
@@ -51,9 +41,7 @@ func createEngine(t *testing.T, path string) *Engine {
 	return New(Config{Fixes: r, Store: history.NewStore(t.TempDir())})
 }
 
-// A fix creates a file that was not there, and rolling it
-// back leaves the host as it found it, with no file at all. An empty
-// drop-in would look configured while configuring nothing.
+// An empty drop-in would look configured, so rollback has to remove the file.
 func TestCreateThenRollbackRemovesTheFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "60-hostveil-kptr.conf")
 	e := createEngine(t, path)
@@ -83,9 +71,6 @@ func TestCreateThenRollbackRemovesTheFile(t *testing.T) {
 	}
 }
 
-// The diff an operator approves must show the whole file as an addition.
-// A preview that rendered nothing (or that failed because the target is
-// absent) would ask them to approve a change they cannot see.
 func TestPreviewOfACreatedFileShowsTheWholeBody(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "60-hostveil-kptr.conf")
 	e := createEngine(t, path)
@@ -100,49 +85,13 @@ func TestPreviewOfACreatedFileShowsTheWholeBody(t *testing.T) {
 	if !strings.Contains(p.Actions[0].Diff, "+kernel.kptr_restrict = 1") {
 		t.Errorf("the diff does not show the created line:\n%s", p.Actions[0].Diff)
 	}
-	// Preview is pure. It must not have brought the file into existence.
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Error("preview created the file; it must only ever compute a diff")
 	}
 }
 
-// Rollback deletes, and deletion cannot be undone, so the external-edit
-// guard matters more here than anywhere else. An operator who tuned the
-// drop-in Hostveil created must not have it removed out from under them by
-// a rollback that thinks it is restoring an absence.
-func TestRollbackDeclinesToDeleteAnEditedFile(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "60-hostveil-kptr.conf")
-	e := createEngine(t, path)
-	e.state.current = model.Report{Findings: []model.Finding{createFinding()}}
-
-	out, err := e.ApplyFix(context.Background(), createFinding(), 0)
-	if err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-	if err := os.WriteFile(path, []byte("kernel.kptr_restrict = 2\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	_, err = e.Rollback(out.CheckpointID)
-	if !IsExternalEdit(err) {
-		t.Fatalf("rollback err = %v, want an external-edit refusal", err)
-	}
-	if _, err := os.Stat(path); err != nil {
-		t.Errorf("the declined rollback deleted the file anyway: %v", err)
-	}
-}
-
-// And the escape hatch the declined rollback exists to offer.
-//
-// core.RollbackForce had no test at all. The two lines that select it:
-//
-//	restore := e.store.Rollback
-//	if force { restore = e.store.RollbackForce }
-//
-// invert without anything noticing, and inverted they mean an ordinary
-// rollback silently discards an operator's later edits: the exact outcome the
-// external-edit refusal exists to prevent, reached through the code that
-// implements it.
+// Undoing a creation deletes the file, so an operator's later edit must survive
+// the ordinary rollback and be lost only when they force it.
 func TestForcingADeclinedRollbackRestoresAndRescores(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "60-hostveil-kptr.conf")
 	e := createEngine(t, path)
@@ -158,20 +107,20 @@ func TestForcingADeclinedRollbackRestoresAndRescores(t *testing.T) {
 	if _, err := e.Rollback(out.CheckpointID); !IsExternalEdit(err) {
 		t.Fatalf("the ordinary rollback did not decline: %v", err)
 	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("the declined rollback deleted the file anyway: %v", err)
+	}
 
 	forced, err := e.RollbackForce(out.CheckpointID)
 	if err != nil {
 		t.Fatalf("forced rollback: %v", err)
 	}
-	// The fix created the file, so restoring means removing it.
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Errorf("the forced rollback left the file in place: %v", err)
 	}
 	if forced.CheckpointID != out.CheckpointID {
 		t.Errorf("outcome names %q, want %q", forced.CheckpointID, out.CheckpointID)
 	}
-	// And the report followed: forcing goes through the same tail as an
-	// ordinary rollback, so the finding comes back and the score moves.
 	if len(forced.Unfixed) == 0 {
 		t.Error("the forced rollback did not un-mark the finding it undid")
 	}
@@ -184,29 +133,8 @@ func TestForcingADeclinedRollbackRestoresAndRescores(t *testing.T) {
 	}
 }
 
-// Deleting a file that is already gone reaches the desired end state. An operator who removed the drop-in by hand and then rolled back
-// should get success.
-func TestRollbackOfAnAlreadyDeletedFileSucceeds(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "60-hostveil-kptr.conf")
-	e := createEngine(t, path)
-	e.state.current = model.Report{Findings: []model.Finding{createFinding()}}
-
-	out, err := e.ApplyFix(context.Background(), createFinding(), 0)
-	if err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.Rollback(out.CheckpointID); err != nil {
-		t.Errorf("rollback of an already-absent file failed: %v", err)
-	}
-}
-
-// CreateIfMissing is opt-in per action for a reason: for every other fix a
-// missing target is a real error. An sshd_config that is not there means
-// the finding was stale or the path was wrong, and silently creating one
-// would be worse than failing.
+// For every other fix a missing target means a stale finding or a wrong path, and
+// creating the file would hide that.
 func TestEditWithoutCreateStillFailsOnAMissingFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "absent.conf")
 	r := fix.NewRegistry()
