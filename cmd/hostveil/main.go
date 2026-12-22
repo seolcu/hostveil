@@ -14,7 +14,7 @@ import (
 )
 
 // version is the build version, overridden via -ldflags at release time.
-var version = "v3-dev"
+var version = "v4-dev"
 
 func main() {
 	ctx, stop := notifyContext(context.Background())

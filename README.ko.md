@@ -57,10 +57,10 @@ curl -fsSL https://hostveil.seolcu.com/install.sh | bash
 sudo apt install ./hostveil_<version>_linux_amd64.deb   # 또는 dnf install ./hostveil-<version>.x86_64.rpm
 ```
 
-Go 1.26 이상이 있으면 소스에서 빌드할 수 있습니다.
+Go 1.26 이상이 있으면 `main` 브랜치를 직접 빌드할 수 있습니다.
 
 ```bash
-go install github.com/seolcu/hostveil/cmd/hostveil@latest
+go install github.com/seolcu/hostveil/cmd/hostveil@main
 ```
 
 Docker, `iproute2`, Trivy는 없어도 됩니다. 필요한 도구가 없는 영역은 건너뜁니다.
