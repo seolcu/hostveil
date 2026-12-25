@@ -248,33 +248,77 @@ func Probe(ctx context.Context, r platform.CommandRunner) (Status, string) {
 }
 
 // hasHostFirewall reports whether an nft ruleset has a base chain hooked at input
-// whose default policy drops or rejects. Docker's tables never set one, so they
-// do not count as a host firewall.
+// that refuses what its rules do not accept, by its policy or by a last rule that
+// matches everything. Docker's tables never have one, so they do not count as a
+// host firewall.
 func hasHostFirewall(out string) bool {
 	lower := strings.ToLower(out)
-	inChain := false
+	inChain, accepted := false, false
 	for _, line := range strings.Split(lower, "\n") {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "chain ") {
+		if strings.HasPrefix(line, "chain ") || line == "}" {
 			inChain = false
 		}
 		if strings.Contains(line, "hook input") {
-			inChain = true
+			inChain, accepted = true, false
 		}
-		if inChain && (strings.Contains(line, "policy drop") || strings.Contains(line, "policy reject")) {
+		if !inChain {
+			continue
+		}
+		if strings.Contains(line, "policy drop") || strings.Contains(line, "policy reject") {
 			return true
+		}
+		switch nftCatchAll(line) {
+		case "accept":
+			accepted = true
+		case "drop", "reject":
+			if !accepted {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-// hasDropPolicy reports whether `iptables -S INPUT` shows a default-deny policy.
-// ACCEPT rules say nothing about traffic that matches none of them.
+// nftCatchAll returns the verdict of a rule with no match expression, and "" for
+// any other line. A counter may come before the verdict and reject options after it.
+func nftCatchAll(line string) string {
+	line, _, _ = strings.Cut(line, " comment ")
+	f := strings.Fields(line)
+	if len(f) > 0 && f[0] == "counter" {
+		f = f[1:]
+		if len(f) >= 4 && f[0] == "packets" && f[2] == "bytes" {
+			f = f[4:]
+		}
+	}
+	if len(f) == 0 || (f[0] != "reject" && len(f) > 1) {
+		return ""
+	}
+	switch f[0] {
+	case "accept", "drop", "reject":
+		return f[0]
+	}
+	return ""
+}
+
+// hasDropPolicy reports whether `iptables -S INPUT` refuses traffic that no rule
+// accepts, by the chain's policy or by a rule that matches everything. Oracle
+// Cloud images and RHEL's iptables-services keep the ACCEPT policy and end the
+// chain with such a REJECT.
 func hasDropPolicy(out string) bool {
+	accepted := false
 	for _, line := range strings.Split(strings.ToLower(out), "\n") {
-		switch strings.TrimSpace(line) {
-		case "-p input drop", "-p input reject":
+		line = strings.TrimSpace(line)
+		switch {
+		case line == "-p input drop", line == "-p input reject":
 			return true
+		case line == "-a input -j accept":
+			accepted = true
+		case line == "-a input -j drop", line == "-a input -j reject",
+			strings.HasPrefix(line, "-a input -j reject --reject-with "):
+			if !accepted {
+				return true
+			}
 		}
 	}
 	return false

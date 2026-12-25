@@ -290,3 +290,36 @@ LISTEN 0 128 [::1]:9000 [::]:* users:(("sshd",pid=736,fd=3))
 		}
 	}
 }
+
+func TestAFinalCatchAllRuleIsAFirewall(t *testing.T) {
+	for name, tc := range map[string]struct {
+		out  string
+		want bool
+	}{
+		"oracle cloud":     {"-P INPUT ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n-A INPUT -j REJECT --reject-with icmp-host-prohibited\n", true},
+		"drop":             {"-P INPUT ACCEPT\n-A INPUT -j DROP\n", true},
+		"conditional drop": {"-P INPUT ACCEPT\n-A INPUT -s 10.0.0.1/32 -j DROP\n", false},
+		"accepted before":  {"-P INPUT ACCEPT\n-A INPUT -j ACCEPT\n-A INPUT -j DROP\n", false},
+	} {
+		if got := hasDropPolicy(tc.out); got != tc.want {
+			t.Errorf("iptables %s: got %v, want %v", name, got, tc.want)
+		}
+	}
+	chain := func(hook, rules string) string {
+		return "table ip filter {\n\tchain X {\n\t\ttype filter hook " + hook + " priority filter; policy accept;\n" + rules + "\t}\n\tchain other {\n\t\tdrop\n\t}\n}\n"
+	}
+	for name, tc := range map[string]struct {
+		out  string
+		want bool
+	}{
+		"counter reject":   {chain("input", "\t\ttcp dport 22 counter packets 1 bytes 2 accept\n\t\tcounter packets 9 bytes 540 reject with icmp host-prohibited\n"), true},
+		"plain drop":       {chain("input", "\t\tdrop\n"), true},
+		"conditional drop": {chain("input", "\t\tip saddr 10.0.0.1 drop\n"), false},
+		"accepted before":  {chain("input", "\t\taccept\n\t\tdrop\n"), false},
+		"forward only":     {chain("forward", "\t\tdrop\n"), false},
+	} {
+		if got := hasHostFirewall(tc.out); got != tc.want {
+			t.Errorf("nft %s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
