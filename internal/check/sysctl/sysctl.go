@@ -141,10 +141,11 @@ func defaultRules() []Rule {
 			Desc: "In a SYN flood, an attacker opens thousands of connections and never completes " +
 				"them, until the server accepts no new ones. SYN cookies keep services reachable " +
 				"during such an attack and change nothing the rest of the time.",
-			Keys:    []string{"net.ipv4.tcp_syncookies"},
-			Want:    "net.ipv4.tcp_syncookies = 1",
-			Set:     []string{"net.ipv4.tcp_syncookies=1"},
-			Flagged: isNot(1),
+			Keys: []string{"net.ipv4.tcp_syncookies"},
+			Want: "net.ipv4.tcp_syncookies = 1",
+			Set:  []string{"net.ipv4.tcp_syncookies=1"},
+			// 2 sends cookies for every connection, so only 0 is off.
+			Flagged: is(0),
 		},
 		{
 			ID: "sysctl.accept-redirects", Title: "ICMP redirects are accepted",

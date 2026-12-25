@@ -382,3 +382,12 @@ func TestAUnitSystemdHasNotLoadedIsAudited(t *testing.T) {
 		t.Errorf("both units must be audited, got %v", services)
 	}
 }
+
+func TestANumericRootUserIsRoot(t *testing.T) {
+	if !(unit{User: "0"}).root() {
+		t.Error("User=0 runs as root")
+	}
+	if (unit{User: "1000"}).root() {
+		t.Error("User=1000 does not run as root")
+	}
+}

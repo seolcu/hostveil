@@ -387,3 +387,18 @@ func TestASubdirectoryIsNotAnUnreadableFile(t *testing.T) {
 		t.Errorf("nginx does not read a directory a glob matches: %v", err)
 	}
 }
+
+func TestAnUnparsableDaemonJSONIsAGap(t *testing.T) {
+	for body, want := range map[string]bool{"{\"log-driver\": \"none\",}": false, "": true} {
+		root := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(root, "etc/docker"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(root, "etc/docker/daemon.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := (&Checker{Root: root}).checkDockerLog(); ok != want {
+			t.Errorf("%q: answered = %v, want %v", body, ok, want)
+		}
+	}
+}

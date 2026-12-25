@@ -290,3 +290,64 @@ LISTEN 0 128 [::1]:9000 [::]:* users:(("sshd",pid=736,fd=3))
 		}
 	}
 }
+
+func TestAFinalCatchAllRuleIsAFirewall(t *testing.T) {
+	for name, tc := range map[string]struct {
+		out  string
+		want bool
+	}{
+		"oracle cloud":     {"-P INPUT ACCEPT\n-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n-A INPUT -j REJECT --reject-with icmp-host-prohibited\n", true},
+		"drop":             {"-P INPUT ACCEPT\n-A INPUT -j DROP\n", true},
+		"conditional drop": {"-P INPUT ACCEPT\n-A INPUT -s 10.0.0.1/32 -j DROP\n", false},
+		"accepted before":  {"-P INPUT ACCEPT\n-A INPUT -j ACCEPT\n-A INPUT -j DROP\n", false},
+	} {
+		if got := hasDropPolicy(tc.out); got != tc.want {
+			t.Errorf("iptables %s: got %v, want %v", name, got, tc.want)
+		}
+	}
+	chain := func(hook, rules string) string {
+		return "table ip filter {\n\tchain X {\n\t\ttype filter hook " + hook + " priority filter; policy accept;\n" + rules + "\t}\n\tchain other {\n\t\tdrop\n\t}\n}\n"
+	}
+	for name, tc := range map[string]struct {
+		out  string
+		want bool
+	}{
+		"counter reject":   {chain("input", "\t\ttcp dport 22 counter packets 1 bytes 2 accept\n\t\tcounter packets 9 bytes 540 reject with icmp host-prohibited\n"), true},
+		"plain drop":       {chain("input", "\t\tdrop\n"), true},
+		"conditional drop": {chain("input", "\t\tip saddr 10.0.0.1 drop\n"), false},
+		"accepted before":  {chain("input", "\t\taccept\n\t\tdrop\n"), false},
+		"forward only":     {chain("forward", "\t\tdrop\n"), false},
+	} {
+		if got := hasHostFirewall(tc.out); got != tc.want {
+			t.Errorf("nft %s: got %v, want %v", name, got, tc.want)
+		}
+	}
+}
+
+// These chains end in a catch-all drop that IPv4 traffic does not reach.
+func TestACatchAllThatIPv4DoesNotReachIsNotAFirewall(t *testing.T) {
+	for _, out := range []string{
+		"-P INPUT ACCEPT\n-A INPUT -j RETURN\n-A INPUT -j DROP\n",
+		"-P INPUT ACCEPT\n-A INPUT -g OPEN\n-A INPUT -j DROP\n",
+	} {
+		if hasDropPolicy(out) {
+			t.Errorf("iptables: read as a firewall:\n%s", out)
+		}
+	}
+	chain := func(family, rules string) string {
+		return "table " + family + " filter {\n\tchain INPUT {\n\t\ttype filter hook input priority filter; policy accept;\n" + rules + "\t}\n}\n"
+	}
+	for _, out := range []string{
+		chain("ip6", "\t\tcounter packets 0 bytes 0 drop\n"),
+		chain("bridge", "\t\tdrop\n"),
+		chain("inet", "\t\treturn\n\t\tdrop\n"),
+		chain("inet", "\t\tgoto open\n\t\tdrop\n"),
+	} {
+		if hasHostFirewall(out) {
+			t.Errorf("nft: read as a firewall:\n%s", out)
+		}
+	}
+	if !hasHostFirewall(chain("ip6", "\t\tdrop\n") + chain("ip", "\t\tdrop\n")) {
+		t.Error("an IPv4 catch-all after an IPv6 one is a firewall")
+	}
+}

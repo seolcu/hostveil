@@ -136,20 +136,25 @@ func askSudo(ctx context.Context, r platform.CommandRunner, user string) ([]byte
 // apart. Asking about root first settles it: a failure there means every later
 // failure would be a refusal. A host whose sudoers grants root nothing is
 // reported as a gap, which is the safe error.
-func passwordlessSudoers(ctx context.Context, r platform.CommandRunner, users []string) ([]string, error) {
+//
+// A sudo that timed out or was killed has no exit status and gave no answer about
+// that account. Such accounts are returned in unanswered.
+func passwordlessSudoers(ctx context.Context, r platform.CommandRunner, users []string) (found, unanswered []string, err error) {
 	if _, err := r.LookPath("sudo"); err != nil {
-		return nil, errNoSudo
+		return nil, nil, errNoSudo
 	}
 	if _, err := askSudo(ctx, r, "root"); err != nil {
-		return nil, errNotRoot
+		return nil, nil, errNotRoot
 	}
-	var found []string
 	for _, u := range users {
 		if u == "root" {
 			continue
 		}
 		out, err := askSudo(ctx, r, u)
 		if err != nil {
+			if code, exited := platform.ExitCode(err); !exited || code < 0 {
+				unanswered = append(unanswered, u)
+			}
 			continue // no sudo rights
 		}
 		if grantsPasswordlessRoot(string(out)) {
@@ -157,5 +162,5 @@ func passwordlessSudoers(ctx context.Context, r platform.CommandRunner, users []
 		}
 	}
 	sort.Strings(found)
-	return found, nil
+	return found, unanswered, nil
 }

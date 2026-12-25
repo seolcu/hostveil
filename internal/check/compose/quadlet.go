@@ -41,6 +41,19 @@ func discoverQuadlets(dirs []string) (out []quadletUnit, unread []string) {
 				}
 				continue
 			}
+			// Podman reads web.container.d/*.conf after web.container.
+			dropIns, blocked := check.Glob(filepath.Join(p+".d", "*.conf"))
+			unread = append(unread, blocked...)
+			for _, d := range dropIns {
+				more, err := platform.ReadFileBounded(d, 1<<20)
+				if err != nil {
+					if !check.Absent(err) {
+						unread = append(unread, d)
+					}
+					continue
+				}
+				data = append(append(data, '\n'), more...)
+			}
 			name := strings.TrimSuffix(filepath.Base(p), ".container")
 			out = append(out, quadletUnit{
 				Path:    p,
@@ -95,6 +108,17 @@ func applyQuadletKey(svc *compose.Service, key, val string) {
 		if strings.EqualFold(val, "host") {
 			svc.NetworkMode = "host"
 		}
+	case "userns":
+		svc.UsernsMode = val
+	case "healthcmd":
+		// "none" turns the image's healthcheck off, which Healthcheck.Disabled reads.
+		if val != "" {
+			svc.Healthcheck = &compose.Healthcheck{Test: compose.StringOrList{val}}
+		}
+	case "memory":
+		svc.MemLimit = val
+	case "seccompprofile":
+		svc.SecurityOpt = append(svc.SecurityOpt, "seccomp="+val)
 	case "user":
 		svc.User = val
 	case "readonly":
@@ -124,6 +148,8 @@ func applyQuadletKey(svc *compose.Service, key, val string) {
 			switch arg {
 			case "--privileged", "--privileged=true":
 				svc.Privileged = true
+			case "--network=host", "--net=host":
+				svc.NetworkMode = "host"
 			case "--pid=host":
 				svc.Pid = "host"
 			case "--ipc=host":
@@ -154,9 +180,24 @@ func parseQuadletPort(spec string) (compose.Port, bool) {
 		spec = base
 		proto = p
 	}
+	// The colons of a bracketed IPv6 address are part of the first field.
+	ipv6 := ""
+	if strings.HasPrefix(spec, "[") {
+		addr, rest, ok := strings.Cut(spec[1:], "]")
+		if !ok {
+			return compose.Port{}, false
+		}
+		ipv6, spec = addr, rest
+	}
 	parts := strings.Split(spec, ":")
+	if ipv6 != "" {
+		parts[0] = ipv6
+	}
 	switch len(parts) {
 	case 2:
+		if ipv6 != "" {
+			return compose.Port{}, false
+		}
 		return compose.Port{
 			HostPort:      parts[0],
 			ContainerPort: parts[1],
@@ -165,7 +206,7 @@ func parseQuadletPort(spec string) (compose.Port, bool) {
 		}, true
 	case 3:
 		return compose.Port{
-			HostIP:        strings.Trim(parts[0], "[]"),
+			HostIP:        parts[0],
 			HostPort:      parts[1],
 			ContainerPort: parts[2],
 			Protocol:      proto,
