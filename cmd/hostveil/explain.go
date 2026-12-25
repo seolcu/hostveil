@@ -49,6 +49,9 @@ func cmdExplain(ctx context.Context, args []string) int {
 
 	engine := newEngineWithAI(useAI)
 	report := scanWithProgress(ctx, engine, core.ScanOptions{})
+	if interrupted(ctx) {
+		return 1
+	}
 	finding, err := findFinding(report, findingID, service)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hostveil: %v\n", err)
@@ -83,6 +86,10 @@ func explainAll(ctx context.Context, useAI bool, only, skip string) int {
 	engine := newEngineWithAI(useAI)
 	startUpdateCheck(ctx)
 	report := scanWithProgress(ctx, engine, scanOpts)
+
+	if interrupted(ctx) {
+		return 1
+	}
 
 	adv := engine.Advise(ctx, report.Findings, useAI)
 	fmt.Println(adv.Plain)

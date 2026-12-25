@@ -71,3 +71,23 @@ func TestAnInterruptedScanKeepsTheEarlierReport(t *testing.T) {
 		})
 	}
 }
+
+// "no safe fixes" and "the scan did not find it" are answers about the host, and
+// an interrupted scan has none.
+func TestFixAndExplainReportAnInterruptedScan(t *testing.T) {
+	t.Setenv("HOSTVEIL_NO_UPDATE_CHECK", "1")
+	for _, args := range [][]string{
+		{"fix", "--all"}, {"fix", "compose.ds018"}, {"explain"}, {"explain", "compose.ds018"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			fixtureHost(t)
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			var code int
+			msg := captureStderr(t, func() { code, _ = runCmd(t, func() int { return run(ctx, args) }) })
+			if code != 1 || !strings.Contains(msg, "interrupted") {
+				t.Errorf("exit %d, want 1 and the reason; stderr:\n%s", code, msg)
+			}
+		})
+	}
+}

@@ -156,7 +156,7 @@ func interrupted(ctx context.Context) bool {
 	if ctx.Err() == nil {
 		return false
 	}
-	fmt.Fprintln(os.Stderr, "hostveil: the scan was interrupted, so there is no report")
+	fmt.Fprintln(os.Stderr, "hostveil: the scan was interrupted before it finished")
 	return true
 }
 

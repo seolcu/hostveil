@@ -76,6 +76,10 @@ func cmdFix(ctx context.Context, args []string) int {
 	engine := newEngine()
 	report := scanWithProgress(ctx, engine, core.ScanOptions{})
 
+	if interrupted(ctx) {
+		return 1
+	}
+
 	finding, err := findFinding(report, findingID, service)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hostveil: %v\n", err)
@@ -141,6 +145,11 @@ func fixAll(ctx context.Context, yes, review bool) int {
 				reviewed = append(reviewed, f)
 			}
 		}
+	}
+	// With --yes and something to apply, the batch reports the interruption
+	// itself and applies nothing.
+	if (!yes || len(auto)+len(reviewed) == 0) && interrupted(ctx) {
+		return 1
 	}
 	// Deferred so it prints even when there is nothing to batch; otherwise
 	// "nothing to fix" would hide that these fixes exist.
