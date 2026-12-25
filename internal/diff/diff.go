@@ -7,6 +7,7 @@ package diff
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
 
@@ -28,16 +29,7 @@ func Unified(path, a, b string) string {
 	bl, bHasEOL := splitLines(b)
 	ops := lcsDiff(al, bl)
 
-	// When only the final line's terminator differs, every line matches. Split
-	// that line into a delete and an add, as git does, so each side can carry
-	// its own marker.
-	if aHasEOL != bHasEOL && len(ops) > 0 {
-		if last := ops[len(ops)-1]; last.kind == opEqual {
-			ops = append(ops[:len(ops)-1],
-				op{kind: opDel, line: last.line, aLine: last.aLine},
-				op{kind: opAdd, line: last.line, bLine: last.bLine})
-		}
-	}
+	ops = splitUnterminated(ops, len(al), len(bl), aHasEOL, bHasEOL)
 
 	var out strings.Builder
 	fmt.Fprintf(&out, "--- %s\n+++ %s\n", path, path)
@@ -45,6 +37,31 @@ func Unified(path, a, b string) string {
 		writeHunk(&out, ops[h.start:h.end], len(al), len(bl), aHasEOL, bHasEOL)
 	}
 	return out.String()
+}
+
+// splitUnterminated turns an equal line into a delete and an add when only one
+// side lacks its terminator, as git does, so each side can carry its own marker.
+// Text appended to a file with no final newline changes that line too.
+func splitUnterminated(ops []op, aTotal, bTotal int, aHasEOL, bHasEOL bool) []op {
+	for i, o := range ops {
+		if o.kind != opEqual {
+			continue
+		}
+		if (o.aLine == aTotal && !aHasEOL) == (o.bLine == bTotal && !bHasEOL) {
+			continue
+		}
+		// The line is the last of one side, so the ops after it are all adds or
+		// all deletes. The add goes after the deletes.
+		del := op{kind: opDel, line: o.line, aLine: o.aLine}
+		add := op{kind: opAdd, line: o.line, bLine: o.bLine}
+		rest := ops[i+1:]
+		out := append(slices.Clone(ops[:i]), del)
+		if len(rest) > 0 && rest[0].kind == opDel {
+			return append(append(out, rest...), add)
+		}
+		return append(append(out, add), rest...)
+	}
+	return ops
 }
 
 type opKind int
