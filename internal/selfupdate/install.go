@@ -21,7 +21,10 @@ func Provenance(ctx context.Context, r platform.CommandRunner, p Product, archiv
 	if !platform.Has(r, "gh") {
 		return false, nil
 	}
-	if _, err := r.Run(ctx, "gh", "attestation", "verify", archive, "--repo", p.Repo); err != nil {
+	// Without the workflow, an attestation from any other workflow in the
+	// repository would pass. install.sh asks for the same one.
+	workflow := p.Repo + "/.github/workflows/release.yml"
+	if _, err := r.Run(ctx, "gh", "attestation", "verify", archive, "--repo", p.Repo, "--signer-workflow", workflow); err != nil {
 		return true, fmt.Errorf("the archive was not installed. Its checksum matched, "+
 			"but GitHub could not confirm that %s's release workflow built it: %w", p.Repo, err)
 	}
