@@ -213,7 +213,7 @@ func buildEnableAutoUpdates(f model.Finding) (Fix, error) {
 		if f.Evidence["installed"] == "true" {
 			return enableAptPeriodic(f)
 		}
-		return execFix("Turn on automatic security updates (unattended-upgrades)",
+		built := execFix("Turn on automatic security updates (unattended-upgrades)",
 			"Install unattended-upgrades and turn it on",
 			autoUpdatesBenefit,
 			"Updates install by themselves from then on, and an update can restart its service. "+noRollback+" "+
@@ -221,7 +221,9 @@ func buildEnableAutoUpdates(f model.Finding) (Fix, error) {
 			[][]string{
 				{"apt-get", "install", "-y", "unattended-upgrades"},
 				{"systemctl", "enable", "--now", "unattended-upgrades.service"},
-			}), nil
+			})
+		built.Actions[0].Timeout = 20 * time.Minute
+		return built, nil
 	case "dnf-automatic":
 		return enableDnfAutomatic(f)
 	default:
