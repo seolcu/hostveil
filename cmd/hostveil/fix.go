@@ -331,6 +331,9 @@ func printPreview(f model.Finding, p model.FixPreview, idx int) {
 	if a.Warning != "" {
 		fmt.Printf("\n⚠  %s\n", a.Warning)
 	}
+	if a.CheckFirst != "" {
+		fmt.Printf("\nBefore you apply: %s\n", a.CheckFirst)
+	}
 	switch a.Type {
 	case "edit", "mode":
 		fmt.Printf("\n%s\n", a.Diff)
@@ -340,6 +343,9 @@ func printPreview(f model.Finding, p model.FixPreview, idx int) {
 				fmt.Printf("  $ %s\n", strings.Join(cmd, " "))
 			}
 			fmt.Println()
+		}
+		if a.Irreversible {
+			fmt.Print("⚠  Hostveil cannot roll this back.\n\n")
 		}
 	case "exec":
 		fmt.Println("\nThese commands will run. Hostveil cannot roll them back:")

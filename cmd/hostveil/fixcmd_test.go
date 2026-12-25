@@ -13,6 +13,7 @@ import (
 	"github.com/seolcu/hostveil/internal/core"
 	"github.com/seolcu/hostveil/internal/fix"
 	"github.com/seolcu/hostveil/internal/history"
+	"github.com/seolcu/hostveil/internal/model"
 )
 
 // These tests drive `fix` and `rollback` through a fake Docker daemon and a real
@@ -312,4 +313,17 @@ func rollbackIDFrom(t *testing.T, listing string) string {
 		t.Fatalf("could not read a checkpoint ID from:\n%s", listing)
 	}
 	return rest
+}
+
+// The TUI and the dashboard show both on the screen that asks for the answer.
+func TestPreviewSaysWhatToCheckAndWhatCannotBeUndone(t *testing.T) {
+	p := model.FixPreview{Actions: []model.ActionPreview{{
+		Type: "edit", Label: "l", Diff: "d", CheckFirst: "Log in with a key first.", Irreversible: true,
+	}}}
+	out := captureStdout(t, func() { printPreview(model.Finding{ID: "ssh.rootlogin"}, p, 0) })
+	for _, want := range []string{"Before you apply: Log in with a key first.", "cannot roll this back"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the preview does not say %q:\n%s", want, out)
+		}
+	}
 }
