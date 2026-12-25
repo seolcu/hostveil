@@ -31,7 +31,7 @@ func cmdTUI(ctx context.Context, args []string) int {
 
 	if !isInteractive() {
 		fmt.Fprintln(os.Stderr, "hostveil: the TUI needs an interactive terminal. Use `hostveil scan` instead.")
-		return 0
+		return 1
 	}
 	startUpdateCheck(ctx)
 	dir := stateDir()

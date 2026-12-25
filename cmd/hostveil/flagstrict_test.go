@@ -135,3 +135,13 @@ func TestExplainRejectsFlagsOfTheOtherForm(t *testing.T) {
 		}
 	}
 }
+
+func TestTUIWithoutATerminalFails(t *testing.T) {
+	var code int
+	_ = captureStderr(t, func() {
+		code, _ = runCmd(t, func() int { return cmdTUI(context.Background(), nil) })
+	})
+	if code != 1 {
+		t.Errorf("exit = %d, want 1, because nothing was opened", code)
+	}
+}
