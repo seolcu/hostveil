@@ -566,3 +566,37 @@ func TestIncludeWithATrailingComment(t *testing.T) {
 		t.Errorf("values = %v, want a.conf read and b.conf left alone", cfg.values)
 	}
 }
+
+// sshd ends a Match block with the file it is in, so the lines after the Include
+// are global.
+func TestAMatchBlockInAnIncludeEndsWithThatFile(t *testing.T) {
+	dir := t.TempDir()
+	dropIns := filepath.Join(dir, "sshd_config.d")
+	if err := os.MkdirAll(dropIns, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	main := filepath.Join(dir, "sshd_config")
+	for path, body := range map[string]string{
+		filepath.Join(dropIns, "10-sftp.conf"): "Match User sftp\n    X11Forwarding yes\n",
+		filepath.Join(dropIns, "20-x.conf"):    "MaxAuthTries 2\n",
+		main:                                   "Include sshd_config.d/*.conf\nPasswordAuthentication no\nPermitRootLogin yes\n",
+	} {
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, gaps, err := parseConfigFile(main)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"passwordauthentication": "no", "permitrootlogin": "yes", "maxauthtries": "2", "x11forwarding": "",
+	} {
+		if got := cfg.values[key]; got != want {
+			t.Errorf("%s = %q, want %q", key, got, want)
+		}
+	}
+	if len(gaps.matchIn) != 1 || filepath.Base(gaps.matchIn[0]) != "10-sftp.conf" {
+		t.Errorf("the Match block must still be reported as a gap, got %v", gaps.matchIn)
+	}
+}
