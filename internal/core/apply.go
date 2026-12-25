@@ -134,6 +134,12 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 	if err != nil {
 		return model.FixOutcome{}, err
 	}
+	// The file already says what the fix would write, as when a pending fix is
+	// applied again. A new checkpoint would offer a rollback that undoes
+	// nothing, so the outcome names the one from the first time.
+	if !creating && len(a.AfterWrite) == 0 && bytes.Equal(orig, next) {
+		return model.FixOutcome{RestartHint: f.Service, CheckpointID: e.checkpointOf(f.Key())}, nil
+	}
 	d := diff.Unified(a.Path, string(orig), string(next))
 
 	// Before the backup and the write: a file the service would refuse must not
@@ -264,6 +270,18 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		out.CheckpointID = saved.ID
 	}
 	return out, nil
+}
+
+// checkpointOf returns the newest checkpoint that can still undo the finding's
+// fix, or "" when there is none.
+func (e *Engine) checkpointOf(key string) string {
+	cps, _ := e.store.List()
+	for _, cp := range cps {
+		if cp.FindingKey == key && cp.Reversible() && !cp.RolledBack() {
+			return cp.ID
+		}
+	}
+	return ""
 }
 
 // discardAfter discards the checkpoint of a fix that changed nothing, and

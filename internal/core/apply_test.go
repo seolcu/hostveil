@@ -972,3 +972,31 @@ func TestAWriteThatFailsAfterTheRenameKeepsItsBackup(t *testing.T) {
 		t.Errorf("the rollback did not restore the original:\n%s", after)
 	}
 }
+
+// A finding stays while its fix waits for a restart, so a scan can offer it again.
+func TestApplyingAnEditThatIsInPlaceSavesNoCheckpoint(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "docker-compose.yml")
+	if err := os.WriteFile(path, []byte("services:\n  app:\n    image: myapp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := model.NewFinding("compose.ds006", "no-new-privileges", model.SeverityMedium,
+		model.SourceCompose, model.RemediationAuto,
+		model.WithService("app"), model.WithMetadata("file", path))
+	engine := fixEngine(t)
+
+	first, err := engine.ApplyFix(context.Background(), f, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := engine.ApplyFix(context.Background(), f, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Success || !out.Pending || out.CheckpointID != first.CheckpointID {
+		t.Errorf("second apply: success=%v pending=%v checkpoint=%q, want a pending success with %q",
+			out.Success, out.Pending, out.CheckpointID, first.CheckpointID)
+	}
+	if cps, _ := engine.ListCheckpoints(); len(cps) != 1 {
+		t.Errorf("want the first fix's checkpoint alone, got %d", len(cps))
+	}
+}
