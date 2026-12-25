@@ -153,7 +153,7 @@ func addAuditRules(header string, rules []string) func([]byte) ([]byte, error) {
 			out += "\n"
 		}
 		for _, r := range rules {
-			if !strings.Contains(out, r) {
+			if !hasLine(out, r) {
 				out += r + "\n"
 			}
 		}

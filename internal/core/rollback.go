@@ -61,6 +61,9 @@ func (e *Engine) rollback(id string, force bool) (model.RollbackOutcome, error) 
 		out.RestoredFiles = append(out.RestoredFiles, bf.Path)
 	}
 	out.Unfixed = e.state.unmarkFixed(cp)
+	for _, later := range e.undoneWith(cp) {
+		out.Unfixed = append(out.Unfixed, e.state.unmarkFixed(later)...)
+	}
 	out.NewScore = e.state.rescore()
 	// The restored file needs the restart that put the edited one in force. A
 	// failure is only reported, because there is nothing further back to
@@ -71,4 +74,33 @@ func (e *Engine) rollback(id string, force bool) (model.RollbackOutcome, error) 
 	// Best effort: see history.Checkpoint.RestoreNow.
 	_ = runEach(context.Background(), e.runner, cp.RestoreNow)
 	return out, nil
+}
+
+// undoneWith returns the later checkpoints whose changes a rollback of cp has
+// taken back as well. A rollback restores whole files, so an edit made on top of
+// cp's goes with it, and its finding stands again.
+func (e *Engine) undoneWith(cp history.Checkpoint) []history.Checkpoint {
+	contents, modes := map[string]bool{}, map[string]bool{}
+	for _, bf := range cp.Files {
+		modes[bf.Path] = true
+		contents[bf.Path] = bf.Blob != "" || bf.Created
+	}
+	// A damaged record cannot name its finding, so the readable ones are all
+	// there is to go by.
+	cps, _ := e.store.List()
+	var out []history.Checkpoint
+	for _, later := range cps {
+		if later.ID == cp.ID || later.RolledBack() || !later.CreatedAt.After(cp.CreatedAt) {
+			continue
+		}
+		for _, bf := range later.Files {
+			// Restoring a mode leaves a later edit of the contents in place.
+			modeOnly := bf.Blob == "" && !bf.Created
+			if contents[bf.Path] || (modeOnly && modes[bf.Path]) {
+				out = append(out, later)
+				break
+			}
+		}
+	}
+	return out
 }

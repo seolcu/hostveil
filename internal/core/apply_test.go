@@ -323,20 +323,42 @@ func TestRollbackUnmarksOnlyTheCheckpointedService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply cache: %v", err)
 	}
-	if _, err := engine.ApplyFix(context.Background(), queue, 0); err != nil {
+	queueOut, err := engine.ApplyFix(context.Background(), queue, 0)
+	if err != nil {
 		t.Fatalf("apply queue: %v", err)
 	}
 
-	if _, err := engine.Rollback(cacheOut.CheckpointID); err != nil {
+	if _, err := engine.Rollback(queueOut.CheckpointID); err != nil {
 		t.Fatalf("rollback: %v", err)
 	}
 	for _, f := range engine.state.current.Findings {
-		if f.Service == "cache" && f.Fixed {
-			t.Error("cache finding should be un-fixed after rolling its checkpoint back")
+		if f.Service == "queue" && f.Fixed {
+			t.Error("queue finding should be un-fixed after rolling its checkpoint back")
 		}
-		if f.Service == "queue" && !f.Fixed {
-			t.Error("queue finding was un-fixed by an unrelated service's rollback")
+		if f.Service == "cache" && !f.Fixed {
+			t.Error("cache finding was un-fixed by the rollback of a later fix")
 		}
+	}
+
+	// The first fix's backup predates the second fix, so restoring it takes both
+	// back and neither finding may stay fixed.
+	if _, err := engine.ApplyFix(context.Background(), queue, 0); err != nil {
+		t.Fatalf("apply queue again: %v", err)
+	}
+	out, err := engine.Rollback(cacheOut.CheckpointID)
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != orig {
+		t.Fatalf("the rollback did not restore the first backup:\n%s", got)
+	}
+	for _, f := range engine.state.current.Findings {
+		if f.Fixed {
+			t.Errorf("%s still counts as fixed, but its port is published again", f.Service)
+		}
+	}
+	if len(out.Unfixed) != 2 {
+		t.Errorf("Unfixed = %v, want both findings", out.Unfixed)
 	}
 }
 
@@ -914,5 +936,67 @@ func TestAScanWaitsForAFixToFinish(t *testing.T) {
 		t.Errorf("the scan finished at %v, before the fix released the lock at %v; "+
 			"a scan that overlaps a fix reads a host part-way through being edited",
 			scanEnded.Sub(scanStarted), finished.Sub(scanStarted))
+	}
+}
+
+// The write syncs the directory after its rename, and that can fail with the new
+// file already in place. Discarding the backup then would leave no way back.
+func TestAWriteThatFailsAfterTheRenameKeepsItsBackup(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can open an unreadable directory")
+	}
+	r := &verifyRunner{accept: func(string) bool { return true }}
+	e, path, f := verifySetup(t, r, "PasswordAuthentication no\n")
+	dir := filepath.Dir(path)
+	// Writable and searchable, so the rename works and opening it to sync fails.
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	_, err := e.ApplyFix(context.Background(), f, 0)
+	if err == nil || !strings.Contains(err.Error(), "was already changed") {
+		t.Fatalf("the error must say that the file changed: %v", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cps, _ := e.ListCheckpoints()
+	if len(cps) != 1 {
+		t.Fatalf("want the backup kept, got %d checkpoint(s)", len(cps))
+	}
+	if _, err := e.Rollback(cps[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != "PermitRootLogin no\n" {
+		t.Errorf("the rollback did not restore the original:\n%s", after)
+	}
+}
+
+// A finding stays while its fix waits for a restart, so a scan can offer it again.
+func TestApplyingAnEditThatIsInPlaceSavesNoCheckpoint(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "docker-compose.yml")
+	if err := os.WriteFile(path, []byte("services:\n  app:\n    image: myapp\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := model.NewFinding("compose.ds006", "no-new-privileges", model.SeverityMedium,
+		model.SourceCompose, model.RemediationAuto,
+		model.WithService("app"), model.WithMetadata("file", path))
+	engine := fixEngine(t)
+
+	first, err := engine.ApplyFix(context.Background(), f, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := engine.ApplyFix(context.Background(), f, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !out.Success || !out.Pending || out.CheckpointID != first.CheckpointID {
+		t.Errorf("second apply: success=%v pending=%v checkpoint=%q, want a pending success with %q",
+			out.Success, out.Pending, out.CheckpointID, first.CheckpointID)
+	}
+	if cps, _ := engine.ListCheckpoints(); len(cps) != 1 {
+		t.Errorf("want the first fix's checkpoint alone, got %d", len(cps))
 	}
 }

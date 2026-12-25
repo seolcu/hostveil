@@ -52,12 +52,12 @@ type Action struct {
 	// NoFollow refuses to read the target through a symlink. Set it for any
 	// path inside a home directory: the audited account could otherwise link
 	// its config to a root-only file and have root render it in a preview
-	// diff. Writes are already safe, because WriteFileAtomic renames over a
-	// link.
+	// diff.
 	//
 	// It is opt-in because a symlinked target is legitimate elsewhere: Ubuntu
 	// ships /etc/sysctl.d/99-sysctl.conf as a link to /etc/sysctl.conf, and
-	// persistSysctl edits it.
+	// persistSysctl edits it. The engine then writes the linked file, and
+	// keeps the link, unless an unrelated account made it (core.editPath).
 	NoFollow bool
 	// SafeRoot is the trusted directory under which Path or Paths must live.
 	// Every component below it is opened descriptor-relatively without

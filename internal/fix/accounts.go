@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"regexp"
+	"strconv"
 
 	"github.com/seolcu/hostveil/internal/model"
 )
@@ -13,14 +14,17 @@ func registerAccounts(r *Registry) {
 		"use",
 		"New SHA-512 password hashes use between 5000 and 10000 rounds. If someone steals "+
 			"/etc/shadow, each password guess takes up to twice the work.",
-		[]loginDefault{{"SHA_CRYPT_MIN_ROUNDS", "5000"}, {"SHA_CRYPT_MAX_ROUNDS", "10000"}}))
+		[]loginDefault{{"SHA_CRYPT_MIN_ROUNDS", "5000", enoughRounds}, {"SHA_CRYPT_MAX_ROUNDS", "10000", enoughRounds}}))
 	r.Register("accounts.default-umask", buildLoginDefaults("Set the default umask to 027",
 		"Other accounts can no longer read files that a user creates, unless the user allows it.",
-		[]loginDefault{{"UMASK", "027"}}))
+		[]loginDefault{{"UMASK", "027", nil}}))
 	r.Register("accounts.password-aging", buildLoginDefaults("Make passwords expire after a year",
 		"Passwords of accounts created from now on expire after 365 days, so a leaked one stops "+
 			"working. A password can be changed once a day at most.",
-		[]loginDefault{{"PASS_MIN_DAYS", "1"}, {"PASS_MAX_DAYS", "365"}}))
+		[]loginDefault{
+			{"PASS_MIN_DAYS", "1", func(n int) bool { return n >= 1 }},
+			{"PASS_MAX_DAYS", "365", func(n int) bool { return n >= 1 && n <= 365 }},
+		}))
 	r.Register("accounts.core-dumps", buildCoreDumpLimit)
 	r.Register("accounts.local-banner", buildAccessBanner)
 	r.Register("accounts.remote-banner", buildAccessBanner)
@@ -88,7 +92,30 @@ func hasCoreLimit(data []byte) bool {
 	return false
 }
 
-type loginDefault struct{ key, value string }
+// loginDefault is one login.defs setting. A finding covers several settings and
+// is reported when any of them is weak, so keep says which current values are
+// strict enough to leave alone. Nil always writes the value.
+type loginDefault struct {
+	key, value string
+	keep       func(int) bool
+}
+
+func enoughRounds(n int) bool { return n >= 5000 }
+
+// kept reports whether every line that assigns the setting has a value to leave
+// alone.
+func (d loginDefault) kept(lines [][]byte) bool {
+	if d.keep == nil || len(lines) == 0 {
+		return false
+	}
+	for _, line := range lines {
+		n, err := strconv.Atoi(string(bytes.Fields(line)[1]))
+		if err != nil || !d.keep(n) {
+			return false
+		}
+	}
+	return true
+}
 
 func buildLoginDefaults(label, benefit string, values []loginDefault) Builder {
 	return func(f model.Finding) (Fix, error) {
@@ -101,10 +128,11 @@ func buildLoginDefaults(label, benefit string, values []loginDefault) Builder {
 			out := in
 			for _, setting := range values {
 				quoted := regexp.QuoteMeta(setting.key)
-				activeRe := regexp.MustCompile(`(?m)^[ \t]*` + quoted + `[ \t]+.*$`)
+				activeRe := regexp.MustCompile(`(?m)^[ \t]*` + quoted + `[ \t]+[^ \t\n].*$`)
 				commentedRe := regexp.MustCompile(`(?m)^[ \t]*#[ \t]*` + quoted + `[ \t]+[0-9]+(?:[ \t]*#.*)?[ \t]*$`)
 				line := []byte(setting.key + " " + setting.value)
 				switch {
+				case setting.kept(activeRe.FindAll(out, -1)):
 				case activeRe.Match(out):
 					out = activeRe.ReplaceAll(out, line)
 				case commentedRe.Match(out):

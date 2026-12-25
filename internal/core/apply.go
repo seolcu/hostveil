@@ -125,6 +125,7 @@ func (e *Engine) buildFix(f model.Finding) (built fix.Fix, ok bool, err error) {
 }
 
 func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a fix.Action) (model.FixOutcome, error) {
+	a.Path = editPath(a)
 	orig, creating, err := readEditTarget(a)
 	if err != nil {
 		return model.FixOutcome{}, err
@@ -132,6 +133,12 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 	next, err := e.safeTransform(a, f.ID, orig)
 	if err != nil {
 		return model.FixOutcome{}, err
+	}
+	// The file already says what the fix would write, as when a pending fix is
+	// applied again. A new checkpoint would offer a rollback that undoes
+	// nothing, so the outcome names the one from the first time.
+	if !creating && len(a.AfterWrite) == 0 && bytes.Equal(orig, next) {
+		return model.FixOutcome{RestartHint: f.Service, CheckpointID: e.checkpointOf(f.Key())}, nil
 	}
 	d := diff.Unified(a.Path, string(orig), string(next))
 
@@ -225,6 +232,14 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		return platform.WriteFileAtomic(a.Path, next, mode)
 	}
 	if err := write(); err != nil {
+		// The write can fail after its rename, while syncing the directory. The
+		// backup is then the only way back.
+		if now, _, readErr := readEditTarget(a); readErr == nil && !bytes.Equal(now, orig) && bytes.Equal(now, next) {
+			if a.Irreversible {
+				return model.FixOutcome{}, fmt.Errorf("%w; %s was already changed", err, a.Path)
+			}
+			return model.FixOutcome{}, fmt.Errorf("%w; %s was already changed; undo it with `hostveil rollback %s`", err, a.Path, saved.ID)
+		}
 		// An edit is one atomic rename, so nothing landed. Left behind, the
 		// checkpoint would list a fix that never happened and weaken the
 		// external-edit check for this path (see history.Store.Discard).
@@ -255,6 +270,18 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		out.CheckpointID = saved.ID
 	}
 	return out, nil
+}
+
+// checkpointOf returns the newest checkpoint that can still undo the finding's
+// fix, or "" when there is none.
+func (e *Engine) checkpointOf(key string) string {
+	cps, _ := e.store.List()
+	for _, cp := range cps {
+		if cp.FindingKey == key && cp.Reversible() && !cp.RolledBack() {
+			return cp.ID
+		}
+	}
+	return ""
 }
 
 // discardAfter discards the checkpoint of a fix that changed nothing, and
@@ -368,6 +395,11 @@ func (e *Engine) runEditValidator(ctx context.Context, a fix.Action, orig, next 
 		before = []byte("{}")
 	}
 	if err := run("before", before); err != nil {
+		// A cancelled run says nothing about the original either, and going on
+		// would write the edit unchecked.
+		if ctx.Err() != nil {
+			return fmt.Errorf("nothing was changed, because the check with %s was interrupted: %w", a.VerifyCmd[0], ctx.Err())
+		}
 		// It rejects the file already in service, so it says nothing about
 		// this edit.
 		return nil

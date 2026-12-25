@@ -79,6 +79,19 @@ func TestUnified(t *testing.T) {
 			want: "--- f\n+++ f\n@@ -1 +1 @@\n-alpha\n+alpha\n\\ No newline at end of file\n",
 		},
 		{
+			// The appended text terminates the old last line, which changes it.
+			name: "append to a file with no final newline",
+			a:    "alpha",
+			b:    "alpha\nbeta\n",
+			want: "--- f\n+++ f\n@@ -1 +1,2 @@\n-alpha\n\\ No newline at end of file\n+alpha\n+beta\n",
+		},
+		{
+			name: "cut down to a line with no final newline",
+			a:    "alpha\nbeta\n",
+			b:    "alpha",
+			want: "--- f\n+++ f\n@@ -1,2 +1 @@\n-alpha\n-beta\n+alpha\n\\ No newline at end of file\n",
+		},
+		{
 			// Only the last newline is stripped, so a blank final line is visible.
 			name: "blank line is a content line",
 			a:    "alpha\n\n",
