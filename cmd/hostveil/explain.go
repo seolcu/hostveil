@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/seolcu/hostveil/internal/core"
 )
 
 func cmdExplain(ctx context.Context, args []string) int {
@@ -46,7 +48,7 @@ func cmdExplain(ctx context.Context, args []string) int {
 	}
 
 	engine := newEngineWithAI(useAI)
-	report := engine.Scan(ctx, nil)
+	report := scanWithProgress(ctx, engine, core.ScanOptions{})
 	finding, err := findFinding(report, findingID, service)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hostveil: %v\n", err)

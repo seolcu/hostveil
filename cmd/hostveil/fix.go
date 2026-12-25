@@ -74,7 +74,7 @@ func cmdFix(ctx context.Context, args []string) int {
 	}
 
 	engine := newEngine()
-	report := engine.Scan(ctx, nil)
+	report := scanWithProgress(ctx, engine, core.ScanOptions{})
 
 	finding, err := findFinding(report, findingID, service)
 	if err != nil {
@@ -121,7 +121,7 @@ func cmdFix(ctx context.Context, args []string) int {
 // operator accepts that.
 func fixAll(ctx context.Context, yes, review bool) int {
 	engine := newEngine()
-	report := engine.Scan(ctx, nil)
+	report := scanWithProgress(ctx, engine, core.ScanOptions{})
 
 	var auto, reviewed, individual []model.Finding
 	for _, f := range report.Findings {
