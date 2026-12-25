@@ -102,3 +102,31 @@ func TestQuadletsDoNotHideAnUnreachableDocker(t *testing.T) {
 		t.Errorf("a Podman-only host has no Docker gap: %v", err)
 	}
 }
+
+func TestQuadletReadsHealthMemoryAndSeccompKeys(t *testing.T) {
+	svc := parseQuadlet("web", []byte("[Container]\nImage=x\nHealthCmd=curl -f http://localhost\nMemory=512m\nSeccompProfile=unconfined\nUserNS=host\n"))
+	got := map[string]bool{}
+	for _, f := range auditQuadlet(quadletUnit{Path: "web.container", Service: svc}) {
+		got[f.ID] = true
+	}
+	for id, want := range map[string]bool{
+		"compose.ds012": false, "compose.ds010": false, "compose.ds023": true, "compose.ds026": true,
+	} {
+		if got[id] != want {
+			t.Errorf("%s reported = %v, want %v", id, got[id], want)
+		}
+	}
+	off := parseQuadlet("web", []byte("[Container]\nImage=x\nHealthCmd=none\n"))
+	if !off.Healthcheck.Disabled() {
+		t.Error("HealthCmd=none turns the healthcheck off")
+	}
+}
+
+func TestQuadletReadsIPv6PublishPort(t *testing.T) {
+	for spec, exposed := range map[string]bool{"[::]:8080:80": true, "[::1]:8080:80/tcp": false, "0.0.0.0:8080:80": true} {
+		p, ok := parseQuadletPort(spec)
+		if !ok || p.HostPort != "8080" || p.ContainerPort != "80" || p.ExposedOnAllInterfaces() != exposed {
+			t.Errorf("%s parsed as %+v, %v", spec, p, ok)
+		}
+	}
+}
