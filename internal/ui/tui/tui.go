@@ -515,13 +515,20 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case advisedMsg:
 		m.adviceBusy = false
-		// Drop an answer that lands after the user has left the screen.
-		if m.mode == modeAdvice {
+		// Drop an answer that lands after the user has left the screen. The
+		// context editor returns to it on esc, so it counts as the screen.
+		if m.mode == modeAdvice || m.mode == modeAIContext {
 			m.advice = msg.adv
 		}
 		return m, nil
 
 	case previewMsg:
+		// The screens that ask for a preview keep taking keys while it is
+		// computed. One that arrives later would cover a running apply or an
+		// open confirmation, and y would then answer the wrong question.
+		if m.mode != modeList && m.mode != modeDetail {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.status = "Preview failed: " + msg.err.Error()
 			m.mode = modeMessage
@@ -589,6 +596,10 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.startScan()
 
 	case historyMsg:
+		// As with previewMsg: only the list asks for it.
+		if m.mode != modeList {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.status = "Could not load history: " + msg.err.Error()
 			m.mode = modeMessage
