@@ -226,6 +226,14 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		return platform.WriteFileAtomic(a.Path, next, mode)
 	}
 	if err := write(); err != nil {
+		// The write can fail after its rename, while syncing the directory. The
+		// backup is then the only way back.
+		if now, _, readErr := readEditTarget(a); readErr == nil && !bytes.Equal(now, orig) && bytes.Equal(now, next) {
+			if a.Irreversible {
+				return model.FixOutcome{}, fmt.Errorf("%w; %s was already changed", err, a.Path)
+			}
+			return model.FixOutcome{}, fmt.Errorf("%w; %s was already changed; undo it with `hostveil rollback %s`", err, a.Path, saved.ID)
+		}
 		// An edit is one atomic rename, so nothing landed. Left behind, the
 		// checkpoint would list a fix that never happened and weaken the
 		// external-edit check for this path (see history.Store.Discard).

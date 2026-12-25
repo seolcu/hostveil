@@ -757,6 +757,8 @@
 "{path} appeared after it was scanned; re-scan before fixing": "스캔한 뒤에 파일이 새로 생겼습니다. 다시 스캔한 다음 고치세요: {path}",
 "backup failed, so the fix was not applied: {err}": "백업하지 못해 수정을 적용하지 않았습니다: {err}",
 "nothing was changed, because {tool} rejects the file this fix would write: {err}": "{tool} 검사에서 새 파일이 거부되어 아무것도 바꾸지 않았습니다: {err}",
+"{err}; {path} was already changed; undo it with `hostveil rollback {id}`": "수정이 끝까지 진행되지 않았지만 {path} 파일은 이미 바뀌었습니다. `hostveil rollback {id}` 명령으로 되돌리세요. 오류: {err}",
+"{err}; {path} was already changed": "수정이 끝까지 진행되지 않았지만 {path} 파일은 이미 바뀌었습니다. 오류: {err}",
 "nothing was changed, because the check with {tool} was interrupted: {err}": "{tool} 검사가 중단되어 아무것도 바꾸지 않았습니다: {err}",
 "{err}; nothing changed: the original {path} was restored and the service restarted with it": "고치지 못해 원래 파일({path})로 복원하고 서비스를 재시작했습니다. 바뀐 것은 없습니다. 오류: {err}",
 "some fixes cannot be rolled back, because their records are damaged ({n}): {ids}": "기록이 손상되어 되돌릴 수 없는 수정이 {n}개 있습니다: {ids}",

@@ -916,3 +916,37 @@ func TestAScanWaitsForAFixToFinish(t *testing.T) {
 			scanEnded.Sub(scanStarted), finished.Sub(scanStarted))
 	}
 }
+
+// The write syncs the directory after its rename, and that can fail with the new
+// file already in place. Discarding the backup then would leave no way back.
+func TestAWriteThatFailsAfterTheRenameKeepsItsBackup(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root can open an unreadable directory")
+	}
+	r := &verifyRunner{accept: func(string) bool { return true }}
+	e, path, f := verifySetup(t, r, "PasswordAuthentication no\n")
+	dir := filepath.Dir(path)
+	// Writable and searchable, so the rename works and opening it to sync fails.
+	if err := os.Chmod(dir, 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	_, err := e.ApplyFix(context.Background(), f, 0)
+	if err == nil || !strings.Contains(err.Error(), "was already changed") {
+		t.Fatalf("the error must say that the file changed: %v", err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cps, _ := e.ListCheckpoints()
+	if len(cps) != 1 {
+		t.Fatalf("want the backup kept, got %d checkpoint(s)", len(cps))
+	}
+	if _, err := e.Rollback(cps[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != "PermitRootLogin no\n" {
+		t.Errorf("the rollback did not restore the original:\n%s", after)
+	}
+}
