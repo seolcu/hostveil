@@ -183,7 +183,8 @@ type unit struct {
 }
 
 // root reports whether the service runs as root, which an unset User means.
-func (u unit) root() bool { return u.User == "" || u.User == "root" }
+// systemd prints a numeric User= as it is written.
+func (u unit) root() bool { return u.User == "" || u.User == "root" || u.User == "0" }
 
 // parseUnits splits `systemctl show` output into one record per unit. Records are
 // separated by a blank line, and systemd prints the properties in its own order.
