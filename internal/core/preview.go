@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/seolcu/hostveil/internal/diff"
 	"github.com/seolcu/hostveil/internal/fix"
@@ -37,7 +39,7 @@ func (e *Engine) PreviewFix(f model.Finding) (model.FixPreview, error) {
 		switch a.Kind {
 		case fix.ActionEdit:
 			ap.Type = "edit"
-			ap.Path = a.Path
+			ap.Path = editPath(a)
 			d, err := e.previewEdit(a, f.ID)
 			if err != nil {
 				return model.FixPreview{}, err
@@ -66,6 +68,7 @@ func (e *Engine) PreviewFix(f model.Finding) (model.FixPreview, error) {
 // previewEdit computes an edit action's diff from the file and its pure
 // Transform.
 func (e *Engine) previewEdit(a fix.Action, id string) (string, error) {
+	a.Path = editPath(a)
 	orig, _, err := readEditTarget(a)
 	if err != nil {
 		return "", err
@@ -75,6 +78,56 @@ func (e *Engine) previewEdit(a fix.Action, id string) (string, error) {
 		return "", err
 	}
 	return diff.Unified(a.Path, string(orig), string(next)), nil
+}
+
+// maxLinks bounds the chain editPath follows, as the kernel bounds its own.
+const maxLinks = 40
+
+// editPath is the file an edit has to write: a.Path, or the file it links to.
+// The write is a rename, which would replace the link with a regular file and
+// leave the linked one unedited, and a rollback would not bring the link back.
+//
+// A link is followed only when root, the current user or the owner of the linked
+// file made it. Any other account could use it to choose a file for root to edit.
+func editPath(a fix.Action) string {
+	if a.SafeRoot != "" || a.NoFollow {
+		return a.Path
+	}
+	target, err := os.Stat(a.Path)
+	if err != nil {
+		return a.Path
+	}
+	owner, _, ok := platform.FileOwner(target)
+	if !ok {
+		return a.Path
+	}
+	p := a.Path
+	for range maxLinks {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			return a.Path
+		}
+		if fi.Mode()&fs.ModeSymlink == 0 {
+			// A package or the boot rewrites these directories, so for a link
+			// into one the regular file in its place is the lasting edit.
+			if !os.SameFile(fi, target) || strings.HasPrefix(p, "/usr/") || strings.HasPrefix(p, "/lib/") || strings.HasPrefix(p, "/run/") {
+				return a.Path
+			}
+			return p
+		}
+		if uid, _, ok := platform.FileOwner(fi); !ok || (uid != 0 && uid != os.Geteuid() && uid != owner) {
+			return a.Path
+		}
+		next, err := os.Readlink(p)
+		if err != nil {
+			return a.Path
+		}
+		if !filepath.IsAbs(next) {
+			next = filepath.Join(filepath.Dir(p), next)
+		}
+		p = next
+	}
+	return a.Path
 }
 
 // readEditTarget reads an edit action's file and reports whether the action is

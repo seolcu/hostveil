@@ -125,6 +125,7 @@ func (e *Engine) buildFix(f model.Finding) (built fix.Fix, ok bool, err error) {
 }
 
 func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a fix.Action) (model.FixOutcome, error) {
+	a.Path = editPath(a)
 	orig, creating, err := readEditTarget(a)
 	if err != nil {
 		return model.FixOutcome{}, err
