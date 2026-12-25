@@ -462,7 +462,10 @@ func checkUnmodified(cp Checkpoint, bf BackedFile, known recordedWrites) error {
 	if err != nil {
 		return nil
 	}
-	if known.has(bf.Path, SHA256Hex(data)) {
+	sum := SHA256Hex(data)
+	// A file that already holds its backup loses nothing, and refusing it would
+	// block the retry of a partial restore.
+	if sum == bf.BlobSHA256 || known.has(bf.Path, sum) {
 		return nil
 	}
 	return &ExternalEditError{CheckpointID: cp.ID, Path: bf.Path}
@@ -648,7 +651,7 @@ func (s *Store) rollback(id string, force bool) (Checkpoint, error) {
 	}
 	// A failure to record this does not fail the rollback, because the files
 	// are restored. The history then keeps offering the entry, and a second
-	// attempt is declined as an external edit.
+	// attempt writes the same bytes again.
 	cp.RolledBackAt = time.Now().UTC()
 	if err := s.writeMeta(filepath.Join(s.checkpointsDir(), id), cp); err != nil {
 		cp.RolledBackAt = time.Time{}
@@ -657,8 +660,8 @@ func (s *Store) rollback(id string, force bool) (Checkpoint, error) {
 }
 
 // PartialRestoreError reports a rollback that wrote some of a checkpoint's
-// files and not others. It names both halves, because there is no backup to
-// retry from.
+// files and not others. It names both halves. The checkpoint stays, and a second
+// Rollback finishes the rest.
 type PartialRestoreError struct {
 	Restored []string
 	Failed   []string
