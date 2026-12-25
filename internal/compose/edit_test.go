@@ -69,8 +69,8 @@ func TestEditMissingServiceErrors(t *testing.T) {
 	}
 }
 
-// FuzzEdit checks that the editors never panic and always render YAML that a
-// later fix can load.
+// FuzzEdit checks that the editors never panic, always render YAML that a later
+// fix can load, and leave everything outside the edited service as it was.
 func FuzzEdit(f *testing.F) {
 	f.Add("services:\n  a:\n    image: x\n    ports:\n      - \"80:80\"\n")
 	f.Add("services:\n  a:\n    image: x\n    security_opt:\n      - seccomp:unconfined\n")
@@ -99,6 +99,7 @@ func FuzzEdit(f *testing.F) {
 		if _, err := Load(out); err != nil {
 			t.Fatalf("edit produced un-reloadable YAML: %v\ninput:\n%s\noutput:\n%s", err, yaml, out)
 		}
+		assertOnlyServiceChanged(t, "a", []byte(yaml), out)
 	})
 }
 

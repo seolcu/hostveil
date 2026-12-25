@@ -232,9 +232,9 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		return platform.WriteFileAtomic(a.Path, next, mode)
 	}
 	if err := write(); err != nil {
-		// The write can fail after its rename, while syncing the directory. The
-		// backup is then the only way back.
-		if now, _, readErr := readEditTarget(a); readErr == nil && !bytes.Equal(now, orig) && bytes.Equal(now, next) {
+		// The directory sync comes after the rename, so its failure leaves the
+		// new file in place, and the checkpoint is then the only way back.
+		if !bytes.Equal(orig, next) && holds(a, next) {
 			if a.Irreversible {
 				return model.FixOutcome{}, fmt.Errorf("%w; %s was already changed", err, a.Path)
 			}
@@ -282,6 +282,18 @@ func (e *Engine) checkpointOf(key string) string {
 		}
 	}
 	return ""
+}
+
+// holds reports whether the file an edit targets has exactly these contents.
+func holds(a fix.Action, want []byte) bool {
+	var got []byte
+	var err error
+	if a.SafeRoot != "" {
+		got, err = platform.ReadFileBeneath(a.SafeRoot, a.Path, int64(len(want)))
+	} else {
+		got, err = platform.ReadFileBounded(a.Path, int64(len(want)))
+	}
+	return err == nil && bytes.Equal(got, want)
 }
 
 // discardAfter discards the checkpoint of a fix that changed nothing, and
@@ -538,7 +550,7 @@ func (e *Engine) applyExec(ctx context.Context, f model.Finding, fx fix.Fix, a f
 	}
 
 	if _, err := e.store.Save(cp, nil); err != nil {
-		return model.FixOutcome{}, err
+		return model.FixOutcome{}, fmt.Errorf("every command ran, but the change could not be recorded in `hostveil history`: %w", err)
 	}
 	return model.FixOutcome{}, nil
 }
