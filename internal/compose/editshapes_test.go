@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -106,5 +107,36 @@ func TestReencodingNeverChangesAnotherServicesValue(t *testing.T) {
 	}
 	if got, want := after.Services["db"].Command, before.Services["db"].Command; got != want {
 		t.Errorf("db command = %q, want %q\n%s", got, want, out)
+	}
+}
+
+// assertOnlyServiceChanged decodes both files and compares them with the named
+// service taken out. Input that does not decode has nothing to compare.
+func assertOnlyServiceChanged(t *testing.T, service string, before, after []byte) {
+	t.Helper()
+	rest := func(src []byte) (map[string]any, error) {
+		var m map[string]any
+		if err := yaml.Unmarshal(src, &m); err != nil {
+			return nil, err
+		}
+		// A mapping with a non-string key decodes as map[any]any.
+		switch svcs := m["services"].(type) {
+		case map[string]any:
+			delete(svcs, service)
+		case map[any]any:
+			delete(svcs, service)
+		}
+		return m, nil
+	}
+	want, err := rest(before)
+	if err != nil {
+		return
+	}
+	got, err := rest(after)
+	if err != nil {
+		t.Fatalf("the edited file does not decode: %v\n%s", err, after)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("the edit changed something outside service %s:\n got %#v\nwant %#v\n%s", service, got, want, after)
 	}
 }
