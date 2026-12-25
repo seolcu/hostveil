@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/seolcu/hostveil/internal/clirender"
 	"github.com/seolcu/hostveil/internal/core"
 	"github.com/seolcu/hostveil/internal/model"
@@ -182,13 +184,23 @@ func scanWithProgress(ctx context.Context, engine *core.Engine, opts core.ScanOp
 		// A panic while drawing must not end the scan. No caller of this
 		// goroutine could catch it.
 		defer func() { _ = recover() }()
-		clirender.Progress(os.Stderr, events)
+		clirender.Progress(os.Stderr, events, terminalWidth(os.Stderr))
 	}()
 
 	report := engine.ScanWith(ctx, events, opts)
 	close(events)
 	<-done // let the renderer clear its line before the report is printed
 	return report
+}
+
+// terminalWidth returns the columns of the terminal f is, or 0 when it has none
+// to report.
+func terminalWidth(f *os.File) int {
+	ws, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
+	if err != nil {
+		return 0
+	}
+	return int(ws.Col)
 }
 
 // scanSelection turns --only/--skip into ScanOptions, or returns a usage error.
