@@ -114,7 +114,7 @@ go test ./...</code></pre></div>
             </div>
 
             <h2>코드 구조</h2>
-            <p>스캔, 점수 계산, 수정, 롤백은 모두 <code>internal/core</code>의 엔진이 처리합니다. CLI, TUI, 웹 대시보드는 그 결과를 보여 주기만 하며, <code>fix</code>, <code>history</code>, <code>check</code>, <code>compose</code> 패키지를 import하면 테스트가 실패합니다.</p>
+            <p>스캔, 점수 계산, 수정, 롤백은 모두 <code>internal/core</code>의 엔진이 처리합니다. CLI, TUI, 웹 대시보드는 그 결과를 보여 주기만 하며, <code>fix</code>, <code>history</code>, <code>check</code>, <code>compose</code>, <code>report</code> 패키지를 import하면 테스트가 실패합니다.</p>
 
             <h2 id="extending">점검과 수정 추가</h2>
             <p>플러그인이나 룰 파일은 없습니다. 점검과 수정은 Go로 작성하고 다시 빌드해야 합니다.</p>
