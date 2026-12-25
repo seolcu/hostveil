@@ -49,6 +49,13 @@ func TestListenersParsesSsOutput(t *testing.T) {
 	}
 }
 
+func TestListenersReadsAProcessNameWithSpaces(t *testing.T) {
+	l, ok := parseListener(`LISTEN 0 5 0.0.0.0:32400 0.0.0.0:* users:(("Plex Media Serv",pid=9,fd=3))`)
+	if !ok || l.Proc != "Plex Media Serv" {
+		t.Errorf("parsed %+v, want the process named Plex Media Serv", l)
+	}
+}
+
 func TestListenersSkipsHeaderAndGarbage(t *testing.T) {
 	ls, err := Listeners(context.Background(), ssRunner{out: "State Recv-Q Send-Q Local\nnonsense\n\n"})
 	if err != nil {
