@@ -225,6 +225,11 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		return platform.WriteFileAtomic(a.Path, next, mode)
 	}
 	if err := write(); err != nil {
+		// The directory sync comes after the rename, so its failure leaves the
+		// new file in place, and the checkpoint is the way back.
+		if holds(a, next) {
+			return model.FixOutcome{}, fmt.Errorf("%w; %s was already changed; undo it with `hostveil rollback %s`", err, a.Path, saved.ID)
+		}
 		// An edit is one atomic rename, so nothing landed. Left behind, the
 		// checkpoint would list a fix that never happened and weaken the
 		// external-edit check for this path (see history.Store.Discard).
@@ -255,6 +260,18 @@ func (e *Engine) applyEdit(ctx context.Context, f model.Finding, fx fix.Fix, a f
 		out.CheckpointID = saved.ID
 	}
 	return out, nil
+}
+
+// holds reports whether the file an edit targets has exactly these contents.
+func holds(a fix.Action, want []byte) bool {
+	var got []byte
+	var err error
+	if a.SafeRoot != "" {
+		got, err = platform.ReadFileBeneath(a.SafeRoot, a.Path, int64(len(want)))
+	} else {
+		got, err = platform.ReadFileBounded(a.Path, int64(len(want)))
+	}
+	return err == nil && bytes.Equal(got, want)
 }
 
 // discardAfter discards the checkpoint of a fix that changed nothing, and
