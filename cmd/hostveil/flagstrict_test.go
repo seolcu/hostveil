@@ -119,3 +119,19 @@ func TestCommandsRejectExtraArguments(t *testing.T) {
 		})
 	}
 }
+
+// help says which of these need a finding ID and which exclude one.
+func TestExplainRejectsFlagsOfTheOtherForm(t *testing.T) {
+	fixtureHost(t)
+	for _, args := range [][]string{
+		{"compose.ds018", "--only", "compose"},
+		{"compose.ds018", "--skip", "ssh"},
+		{"--service", "cache"},
+	} {
+		var code int
+		msg := captureStderr(t, func() { code = cmdExplain(context.Background(), args) })
+		if code != 2 || !strings.Contains(msg, "finding ID") {
+			t.Errorf("explain %v: exit %d, want 2 and the reason; stderr:\n%s", args, code, msg)
+		}
+	}
+}

@@ -33,6 +33,14 @@ func cmdExplain(ctx context.Context, args []string) int {
 	if !ok {
 		return 2
 	}
+	if findingID != "" && (only != "" || skip != "") {
+		fmt.Fprintln(os.Stderr, "hostveil: --only and --skip work only without a finding ID")
+		return 2
+	}
+	if findingID == "" && service != "" {
+		fmt.Fprintln(os.Stderr, "hostveil: --service needs a finding ID")
+		return 2
+	}
 	if findingID == "" {
 		return explainAll(ctx, useAI, only, skip)
 	}
