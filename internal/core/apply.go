@@ -506,7 +506,7 @@ func (e *Engine) applyExec(ctx context.Context, f model.Finding, fx fix.Fix, a f
 	}
 
 	if _, err := e.store.Save(cp, nil); err != nil {
-		return model.FixOutcome{}, err
+		return model.FixOutcome{}, fmt.Errorf("every command ran, but the change could not be recorded in `hostveil history`: %w", err)
 	}
 	return model.FixOutcome{}, nil
 }
