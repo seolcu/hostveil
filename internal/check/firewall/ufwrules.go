@@ -124,12 +124,13 @@ func splitColumns(s string) []string {
 	}
 	// A To value that fills its column leaves one space before the action, as in
 	// "80,443/tcp (Nginx Full (v6)) ALLOW IN    Anywhere (v6)".
-	if len(out) == 2 {
+	// A rule's comment is one more column.
+	if len(out) >= 2 {
 		for _, verb := range []string{"ALLOW", "LIMIT", "DENY", "REJECT"} {
 			for _, dir := range []string{"IN", "OUT", "FWD"} {
 				action := verb + " " + dir
 				if to, ok := strings.CutSuffix(out[0], " "+action); ok {
-					return []string{strings.TrimSpace(to), action, out[1]}
+					return append([]string{strings.TrimSpace(to), action}, out[1:]...)
 				}
 			}
 		}
