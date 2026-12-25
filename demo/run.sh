@@ -46,7 +46,7 @@ The usual two reasons, and their one-time fixes:
   sudo usermod -aG libvirt "$USER"         # you are not in the group
                                            # (then log out and back in)
 
-See "One-time setup" in demo/README.md.
+See "Setup" in demo/README.md.
 EOF
   exit 1
 fi
@@ -159,7 +159,7 @@ a half-built machine. Finish it:
   vagrant provision
 
 If it dies again at a download timing out, the VM has no route to the
-internet: see "The VM has no internet during vagrant up" in demo/README.md.
+internet: see "No internet in the VM on Linux" in demo/README.md.
 EOF
   exit 1
 }
