@@ -3,10 +3,10 @@
 // server and kubelet with. RBAC, pod security and network policy inside the
 // cluster are out of scope.
 //
-// k3s merges its settings from /etc/rancher/k3s/config.yaml, config.yaml.d/*.yaml in
-// name order, the K3S_* variables in k3s.service.env and the command line, and the
-// last one wins. The install script's documented K3S_KUBECONFIG_MODE=644 is only
-// visible in the environment file.
+// k3s merges its settings from /etc/rancher/k3s/config.yaml, config.yaml.d/*.yaml and
+// *.yml in name order, the K3S_* variables in k3s.service.env and the command line,
+// and the last one wins. The install script's documented K3S_KUBECONFIG_MODE=644 is
+// only visible in the environment file.
 package kube
 
 import (
@@ -167,6 +167,8 @@ func (c *Checker) k3sEffective(ctx context.Context, env platform.Env) (k3sConfig
 	files := []string{k3sEtc + "/config.yaml"}
 	dropGlob := c.path(k3sEtc + "/config.yaml.d/*.yaml")
 	drops, _ := filepath.Glob(dropGlob)
+	yml, _ := filepath.Glob(strings.TrimSuffix(dropGlob, ".yaml") + ".yml")
+	drops = append(drops, yml...)
 	if len(drops) == 0 {
 		if _, rerr := os.ReadDir(filepath.Dir(dropGlob)); rerr != nil && !os.IsNotExist(rerr) {
 			gaps = append(gaps, "cannot read "+k3sEtc+"/config.yaml.d; drop-in k3s settings were not checked")
