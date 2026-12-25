@@ -51,8 +51,8 @@ func Listeners(ctx context.Context, r CommandRunner) ([]Listener, error) {
 func ListenersArgv() []string { return []string{"ss", "-tlnp"} }
 
 // parseListener parses one `ss -tlnp` row. The local address:port is the 4th
-// field and the process column (from -p) is the last. The header row and any
-// malformed row are skipped.
+// field and the process column (from -p) starts with "users:(". The header row
+// and any malformed row are skipped.
 func parseListener(line string) (Listener, bool) {
 	fields := strings.Fields(line)
 	if len(fields) < 4 || fields[0] == "State" { // "State" == header row
@@ -67,8 +67,9 @@ func parseListener(line string) (Listener, bool) {
 		return Listener{}, false
 	}
 	l := Listener{Addr: addr, Port: port}
-	if len(fields) >= 6 {
-		l.Proc = procName(fields[len(fields)-1])
+	// Searched in the whole line, because a process name can contain spaces.
+	if _, users, ok := strings.Cut(line, "users:("); ok {
+		l.Proc = procName(users)
 	}
 	return l, true
 }

@@ -9,7 +9,7 @@ var (
 	ipv4Pattern = regexp.MustCompile(`\b(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\b`)
 	// Any colon-separated run of hex groups. redactIPv6 leaves timestamps, which
 	// also match, alone.
-	ipv6Pattern  = regexp.MustCompile(`\b(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{0,4}\b`)
+	ipv6Pattern  = regexp.MustCompile(`\b(?:[0-9a-fA-F]{0,4}:){2,7}(?:[0-9a-fA-F]{1,4}\b)?`)
 	homePattern  = regexp.MustCompile(`/home/[^/\s"']+`)
 	usersPattern = regexp.MustCompile(`/Users/[^/\s"']+`)
 )
@@ -36,9 +36,12 @@ func redactIPv6(s string) string {
 	if s == "::1" || s == "::" {
 		return s
 	}
-	// "15:04:05" matches the pattern too, so require a hex letter or "::".
-	if !strings.ContainsAny(s, "abcdefABCDEF") && !strings.Contains(s, "::") {
-		return s
+	// "15:04:05" and the start of "cafe:bad: " match the pattern too.
+	switch {
+	case strings.Contains(s, "::"), strings.Count(s, ":") >= 5:
+		return "<ip>"
+	case strings.ContainsAny(s, "abcdefABCDEF") && !strings.HasSuffix(s, ":"):
+		return "<ip>"
 	}
-	return "<ip>"
+	return s
 }

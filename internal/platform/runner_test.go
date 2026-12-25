@@ -46,6 +46,12 @@ func TestCleanStderrCollapsesToOneLine(t *testing.T) {
 	}
 }
 
+func TestCleanStderrRemovesEscapeSequences(t *testing.T) {
+	if got := cleanStderr([]byte("no such \x1b]0;x\x07file")); got != "no such ]0;xfile" {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestRunLeavesOtherErrorsAlone(t *testing.T) {
 	out, err := DefaultRunner{}.Run(context.Background(), "sh", "-c", "echo hello")
 	if err != nil {

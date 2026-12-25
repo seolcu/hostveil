@@ -78,6 +78,9 @@ func Send(ctx context.Context, client *http.Client, rawURL, host string, report 
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
+	c := *client
+	c.CheckRedirect = checkRedirect
+	client = &c
 
 	p := buildPayload(host, report, delta)
 	title := fmt.Sprintf("Hostveil: %s (score %s)", p.Host, scoreText(report))
@@ -131,6 +134,20 @@ func Send(ctx context.Context, client *http.Client, rawURL, host string, report 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("the webhook returned HTTP %d", resp.StatusCode)
 	}
+	return nil
+}
+
+// checkRedirect stops at a redirect that net/http would follow as a GET, which
+// drops the message and can still end in a 200. On the ones it follows, it
+// removes the Referer, because that is the webhook's URL and so its credential.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if req.Method != http.MethodPost {
+		return http.ErrUseLastResponse
+	}
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	req.Header.Del("Referer")
 	return nil
 }
 

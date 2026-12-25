@@ -279,10 +279,21 @@ func TestProvenanceFailureStopsAndAbsenceDoesNot(t *testing.T) {
 	}
 
 	failing := checktest.New().Also("gh").
-		Fail(os.ErrPermission, "gh", "attestation", "verify", "/tmp/x.tar.gz", "--repo", Repo)
+		Fail(os.ErrPermission, "gh", "attestation", "verify", "/tmp/x.tar.gz", "--repo", Repo,
+			"--signer-workflow", Repo+"/.github/workflows/release.yml")
 	checked, err = Provenance(ctx, failing, Hostveil, "/tmp/x.tar.gz")
 	if !checked || err == nil {
 		t.Errorf("with gh refusing: checked=%v err=%v, want true and an error", checked, err)
+	}
+
+	// Only the release workflow's attestation counts, for the add-on's own
+	// repository too.
+	addon := Product{Name: "hostveil-triage", Repo: "seolcu/hostveil-triage"}
+	passing := checktest.New().Also("gh").
+		Script("", "gh", "attestation", "verify", "/tmp/x.tar.gz", "--repo", addon.Repo,
+			"--signer-workflow", addon.Repo+"/.github/workflows/release.yml")
+	if checked, err = Provenance(ctx, passing, addon, "/tmp/x.tar.gz"); !checked || err != nil {
+		t.Errorf("with the release workflow's attestation: checked=%v err=%v, want true and no error", checked, err)
 	}
 }
 

@@ -82,6 +82,44 @@ func TestSendErrorsDoNotCarryTheURL(t *testing.T) {
 	}
 }
 
+// net/http turns a POST into a GET on a 301, 302 or 303, so the message is lost
+// even when the target answers 200.
+func TestSendReportsARedirectThatDropsTheMessage(t *testing.T) {
+	for _, code := range []int{301, 302, 303} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/hook" {
+				http.Redirect(w, r, "/moved", code)
+			}
+		}))
+		if err := Send(context.Background(), nil, srv.URL+"/hook", "box", model.Report{}, model.Delta{}); err == nil {
+			t.Errorf("a %d redirect was reported as delivered", code)
+		}
+		srv.Close()
+	}
+}
+
+func TestSendFollowsA307WithoutLeakingTheURL(t *testing.T) {
+	var delivered bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/s3cret" {
+			http.Redirect(w, r, "/moved", http.StatusTemporaryRedirect)
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		delivered = r.Method == http.MethodPost && len(body) > 0
+		if ref := r.Header.Get("Referer"); ref != "" {
+			t.Errorf("Referer = %q, want none", ref)
+		}
+	}))
+	defer srv.Close()
+	if err := Send(context.Background(), nil, srv.URL+"/s3cret", "box", model.Report{}, model.Delta{}); err != nil {
+		t.Fatal(err)
+	}
+	if !delivered {
+		t.Error("the message did not reach the redirect target")
+	}
+}
+
 func TestAnUnscoredScanIsNotReportedAsZero(t *testing.T) {
 	p := buildPayload("box", model.Report{}, model.Delta{})
 	if p.Score != nil || strings.Contains(p.Summary, "0/100") || !strings.Contains(p.Summary, "N/A") {
