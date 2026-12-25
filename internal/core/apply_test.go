@@ -323,20 +323,42 @@ func TestRollbackUnmarksOnlyTheCheckpointedService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("apply cache: %v", err)
 	}
-	if _, err := engine.ApplyFix(context.Background(), queue, 0); err != nil {
+	queueOut, err := engine.ApplyFix(context.Background(), queue, 0)
+	if err != nil {
 		t.Fatalf("apply queue: %v", err)
 	}
 
-	if _, err := engine.Rollback(cacheOut.CheckpointID); err != nil {
+	if _, err := engine.Rollback(queueOut.CheckpointID); err != nil {
 		t.Fatalf("rollback: %v", err)
 	}
 	for _, f := range engine.state.current.Findings {
-		if f.Service == "cache" && f.Fixed {
-			t.Error("cache finding should be un-fixed after rolling its checkpoint back")
+		if f.Service == "queue" && f.Fixed {
+			t.Error("queue finding should be un-fixed after rolling its checkpoint back")
 		}
-		if f.Service == "queue" && !f.Fixed {
-			t.Error("queue finding was un-fixed by an unrelated service's rollback")
+		if f.Service == "cache" && !f.Fixed {
+			t.Error("cache finding was un-fixed by the rollback of a later fix")
 		}
+	}
+
+	// The first fix's backup predates the second fix, so restoring it takes both
+	// back and neither finding may stay fixed.
+	if _, err := engine.ApplyFix(context.Background(), queue, 0); err != nil {
+		t.Fatalf("apply queue again: %v", err)
+	}
+	out, err := engine.Rollback(cacheOut.CheckpointID)
+	if err != nil {
+		t.Fatalf("rollback: %v", err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != orig {
+		t.Fatalf("the rollback did not restore the first backup:\n%s", got)
+	}
+	for _, f := range engine.state.current.Findings {
+		if f.Fixed {
+			t.Errorf("%s still counts as fixed, but its port is published again", f.Service)
+		}
+	}
+	if len(out.Unfixed) != 2 {
+		t.Errorf("Unfixed = %v, want both findings", out.Unfixed)
 	}
 }
 
