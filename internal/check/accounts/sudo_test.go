@@ -149,7 +149,7 @@ func TestAccountWithNoSudoRightsIsCleanNotDegraded(t *testing.T) {
 	c := sudoChecker(t)
 	env := checktest.New().
 		Script(rootMayRunAnything, sudoListArgv("root")...).
-		Fail(errors.New("User alice is not allowed to run sudo on host."), sudoListArgv("alice")...).
+		Fail(checktest.ExitStatus(1), sudoListArgv("alice")...).
 		Env()
 
 	fs, err := c.Check(context.Background(), env)
@@ -235,4 +235,13 @@ func TestRunasSpecFiltering(t *testing.T) {
 			t.Errorf("grantsPasswordlessRoot(%q) = %v, want %v", tc.line, got, tc.want)
 		}
 	}
+}
+
+func TestASudoThatDoesNotAnswerIsAGap(t *testing.T) {
+	env := checktest.New().
+		Script(rootMayRunAnything, sudoListArgv("root")...).
+		Fail(errors.New("sudo did not respond within 30s"), sudoListArgv("alice")...).
+		Env()
+	_, err := sudoChecker(t).Check(context.Background(), env)
+	checktest.WantGap(t, err, "sudo did not answer", "alice")
 }
