@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/platform"
 )
 
 const (
@@ -36,7 +37,12 @@ func NewAnthropic() *Anthropic {
 		BaseURL: defaultAnthropicBaseURL,
 		APIKey:  os.Getenv("ANTHROPIC_API_KEY"),
 		Model:   envOr("HOSTVEIL_ANTHROPIC_MODEL", "claude-opus-5"),
-		http:    &http.Client{Timeout: 60 * time.Second},
+		http: &http.Client{
+			Timeout: 60 * time.Second,
+			// net/http drops Authorization on a redirect to another host, but
+			// it would send x-api-key along.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 	}
 }
 
@@ -149,7 +155,7 @@ func (a *Anthropic) complete(ctx context.Context, prompt string, wordCap int) (s
 			text.WriteString(block.Text)
 		}
 	}
-	return limitWords(text.String(), wordCap), nil
+	return platform.StripControl(limitWords(text.String(), wordCap)), nil
 }
 
 func (a *Anthropic) setHeaders(req *http.Request) {

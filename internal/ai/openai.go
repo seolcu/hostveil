@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/platform"
 )
 
 const maxOpenAIResponse = 256 << 10
@@ -156,7 +157,7 @@ func (c *OpenAICompat) complete(ctx context.Context, prompt string, wordCap int)
 	if len(or.Choices) == 0 {
 		return "", fmt.Errorf("%s returned no choices", c.BaseURL)
 	}
-	return limitWords(or.Choices[0].Message.Content, wordCap), nil
+	return platform.StripControl(limitWords(or.Choices[0].Message.Content, wordCap)), nil
 }
 
 func (c *OpenAICompat) urlEnv() string {
