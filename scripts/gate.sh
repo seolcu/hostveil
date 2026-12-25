@@ -77,7 +77,7 @@ cross_compile() {
 }
 
 eastasian() {
-    RUNEWIDTH_EASTASIAN=1 go test ./internal/ui/tui ./internal/textwidth
+    RUNEWIDTH_EASTASIAN=1 go test ./internal/ui/... ./internal/textwidth/ ./internal/clirender/ ./internal/glyph/ ./internal/model/
 }
 
 lint() {

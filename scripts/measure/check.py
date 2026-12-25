@@ -74,6 +74,8 @@ def main():
             )
         if failed := (doc.get("fixes") or {}).get("failed"):
             failures.append("fixes failed: %s" % ", ".join(failed))
+        if failed := (doc.get("reviewed") or {}).get("failed"):
+            failures.append("Review fixes failed: %s" % ", ".join(failed))
 
     b, a = before.get("overall"), after.get("overall")
     if not isinstance(b, int) or not isinstance(a, int):

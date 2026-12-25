@@ -123,8 +123,12 @@ jobs:
       - name: Lint shell scripts
         run: find . \( -name '*.sh' -o -path './demo/homelab' \) -not -path './.git/*' -print0 | xargs -0 shellcheck
 
+      # The default shell has no pipefail, so without it the step takes tee's
+      # exit code and a failing test passes.
       - name: Test
-        run: go test -race -coverprofile=coverage.out ./... | tee test.out
+        run: |
+          set -o pipefail
+          go test -race -coverprofile=coverage.out ./... | tee test.out
 
       # RUNEWIDTH_EASTASIAN=1 says the terminal draws East Asian Ambiguous
       # characters two columns wide, which changes the whole layout (see

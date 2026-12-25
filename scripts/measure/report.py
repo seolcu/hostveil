@@ -170,22 +170,25 @@ def deltas(phases):
     return out
 
 
+def failed_fixes(path):
+    """What a batch printed about the fixes that failed."""
+    return [line[2:] for line in read_lines(path) if line.startswith("✗ ")]
+
+
 def fix_phase(work):
     """What `fix --all --yes` said it did.
 
     Read from the CLI's output, because a fix that failed leaves no checkpoint.
     """
-    lines = read_lines(os.path.join(work, "fix.log"))
-    attempted, failed = 0, []
-    for line in lines:
+    log = os.path.join(work, "fix.log")
+    attempted = 0
+    for line in read_lines(log):
         if line.startswith("Will apply ") and "fixes" in line:
             try:
                 attempted = int(line.split()[2])
             except (IndexError, ValueError):
                 pass
-        elif line.startswith("✗ "):
-            failed.append(line[2:])
-    return {"attempted": attempted, "failed": failed}
+    return {"attempted": attempted, "failed": failed_fixes(log)}
 
 
 def version():
@@ -253,6 +256,7 @@ def main():
         doc["fixes"] = fix_phase(work)
     if os.path.exists(os.path.join(work, "reviewed.json")):
         doc["reviewed"] = read_json(os.path.join(work, "reviewed.json"))
+        doc["reviewed"]["failed"] = failed_fixes(os.path.join(work, "fix.reviewed.log"))
     if os.path.exists(os.path.join(work, "hash.restored")):
         doc["rollback"] = rollback_verdict(work)
     json.dump(doc, sys.stdout, indent=2, sort_keys=False)

@@ -275,9 +275,9 @@ To see Hostveil change a server before you use it on your own, start the
 uses Ollama on your own machine, so nothing leaves the host. To use an external
 API, set `HOSTVEIL_AI_PROVIDER` to `anthropic` or `openai` and set
 `ANTHROPIC_API_KEY` or `HOSTVEIL_OPENAI_API_KEY`. The provider then receives the
-finding's title, service name, description and fix guidance, plus the host
-description if you saved one. These can name a path, a port or an image on your
-host. The evidence behind a finding is never sent, and the AI cannot apply
+finding's title, service name, description, fix guidance and the fix's benefit
+and side effect, plus the host description if you saved one. These can name a
+path, a port or an image on your host. The evidence behind a finding is never sent, and the AI cannot apply
 changes. [AI explanations](https://hostveil.seolcu.com/docs/ai) has the setup.
 
 ## Network use
