@@ -253,9 +253,12 @@ func Probe(ctx context.Context, r platform.CommandRunner) (Status, string) {
 // host firewall.
 func hasHostFirewall(out string) bool {
 	lower := strings.ToLower(out)
-	inChain, accepted := false, false
+	inChain, accepted, ipv4 := false, false, false
 	for _, line := range strings.Split(lower, "\n") {
 		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "table ") {
+			ipv4 = strings.HasPrefix(line, "table ip ") || strings.HasPrefix(line, "table inet ")
+		}
 		if strings.HasPrefix(line, "chain ") || line == "}" {
 			inChain = false
 		}
@@ -269,10 +272,11 @@ func hasHostFirewall(out string) bool {
 			return true
 		}
 		switch nftCatchAll(line) {
-		case "accept":
+		case "accept", "return", "goto":
 			accepted = true
 		case "drop", "reject":
-			if !accepted {
+			// A last rule in an ip6 or bridge table leaves IPv4 open.
+			if !accepted && ipv4 {
 				return true
 			}
 		}
@@ -282,6 +286,7 @@ func hasHostFirewall(out string) bool {
 
 // nftCatchAll returns the verdict of a rule with no match expression, and "" for
 // any other line. A counter may come before the verdict and reject options after it.
+// No later rule in the chain is reached after a return or a goto either.
 func nftCatchAll(line string) string {
 	line, _, _ = strings.Cut(line, " comment ")
 	f := strings.Fields(line)
@@ -291,11 +296,11 @@ func nftCatchAll(line string) string {
 			f = f[4:]
 		}
 	}
-	if len(f) == 0 || (f[0] != "reject" && len(f) > 1) {
+	if len(f) == 0 || (f[0] != "reject" && f[0] != "goto" && len(f) > 1) {
 		return ""
 	}
 	switch f[0] {
-	case "accept", "drop", "reject":
+	case "accept", "drop", "reject", "return", "goto":
 		return f[0]
 	}
 	return ""
@@ -312,7 +317,8 @@ func hasDropPolicy(out string) bool {
 		switch {
 		case line == "-p input drop", line == "-p input reject":
 			return true
-		case line == "-a input -j accept":
+		case line == "-a input -j accept", line == "-a input -j return",
+			strings.HasPrefix(line, "-a input -g "):
 			accepted = true
 		case line == "-a input -j drop", line == "-a input -j reject",
 			strings.HasPrefix(line, "-a input -j reject --reject-with "):

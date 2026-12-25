@@ -323,3 +323,31 @@ func TestAFinalCatchAllRuleIsAFirewall(t *testing.T) {
 		}
 	}
 }
+
+// These chains end in a catch-all drop that IPv4 traffic does not reach.
+func TestACatchAllThatIPv4DoesNotReachIsNotAFirewall(t *testing.T) {
+	for _, out := range []string{
+		"-P INPUT ACCEPT\n-A INPUT -j RETURN\n-A INPUT -j DROP\n",
+		"-P INPUT ACCEPT\n-A INPUT -g OPEN\n-A INPUT -j DROP\n",
+	} {
+		if hasDropPolicy(out) {
+			t.Errorf("iptables: read as a firewall:\n%s", out)
+		}
+	}
+	chain := func(family, rules string) string {
+		return "table " + family + " filter {\n\tchain INPUT {\n\t\ttype filter hook input priority filter; policy accept;\n" + rules + "\t}\n}\n"
+	}
+	for _, out := range []string{
+		chain("ip6", "\t\tcounter packets 0 bytes 0 drop\n"),
+		chain("bridge", "\t\tdrop\n"),
+		chain("inet", "\t\treturn\n\t\tdrop\n"),
+		chain("inet", "\t\tgoto open\n\t\tdrop\n"),
+	} {
+		if hasHostFirewall(out) {
+			t.Errorf("nft: read as a firewall:\n%s", out)
+		}
+	}
+	if !hasHostFirewall(chain("ip6", "\t\tdrop\n") + chain("ip", "\t\tdrop\n")) {
+		t.Error("an IPv4 catch-all after an IPv6 one is a firewall")
+	}
+}
