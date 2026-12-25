@@ -82,9 +82,15 @@ func TestRedactStripsIPsAndHomePaths(t *testing.T) {
 }
 
 func TestRedactStripsRealIPv6(t *testing.T) {
-	in := "peer 2001:db8::1 refused the connection"
-	got := Redact(in)
-	if got == in {
-		t.Errorf("Redact did not touch a real IPv6 address: %q", got)
+	for in, want := range map[string]string{
+		"peer 2001:db8::1 refused the connection": "peer <ip> refused the connection",
+		"route 2001:db8:12::/48 is missing":       "route <ip>/48 is missing",
+		"peer 2001:470:1:2:3:4:5:6 is down":       "peer <ip> is down",
+		"at 15:04:05: stopped":                    "at 15:04:05: stopped",
+		"cafe:bad: not a path":                    "cafe:bad: not a path",
+	} {
+		if got := Redact(in); got != want {
+			t.Errorf("Redact(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
