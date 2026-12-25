@@ -327,3 +327,16 @@ func TestPreviewSaysWhatToCheckAndWhatCannotBeUndone(t *testing.T) {
 		}
 	}
 }
+
+func TestFixRefusesAnAlternativeThatDoesNotExist(t *testing.T) {
+	path := fixtureHost(t)
+	code, _ := runCmd(t, func() int {
+		return cmdFix(context.Background(), []string{"compose.ds018", "--action", "2", "--yes"})
+	})
+	if code != 1 {
+		t.Errorf("exit = %d, want 1", code)
+	}
+	if after, _ := os.ReadFile(path); string(after) != exposedRedis {
+		t.Errorf("another alternative was applied instead:\n%s", after)
+	}
+}

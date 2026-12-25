@@ -293,14 +293,17 @@ func findFinding(r model.Report, id, service string) (model.Finding, error) {
 }
 
 func resolveAction(p model.FixPreview, action int, yes bool) (int, error) {
-	if len(p.Actions) == 1 {
-		return 0, nil
-	}
 	if action >= 0 {
+		if len(p.Actions) == 1 && action > 0 {
+			return 0, fmt.Errorf("there is no alternative %d: this fix has only one, number 0", action)
+		}
 		if action >= len(p.Actions) {
 			return 0, fmt.Errorf("there is no alternative %d (choose 0 to %d)", action, len(p.Actions)-1)
 		}
 		return action, nil
+	}
+	if len(p.Actions) == 1 {
+		return 0, nil
 	}
 	// Review fix with multiple alternatives and no explicit choice.
 	fmt.Printf("This fix has %d alternatives:\n", len(p.Actions))
