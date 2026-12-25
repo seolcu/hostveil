@@ -96,3 +96,22 @@ To                         Action      From
 		t.Error("a UDP-only allow rule must not mark the TCP view unclear")
 	}
 }
+
+// `ufw allow OpenSSH` prints the profile's name after the port.
+func TestUFWReadsAppProfileRules(t *testing.T) {
+	v := parseUFWStatus(`Status: active
+Default: deny (incoming), allow (outgoing), disabled (routed)
+
+To                         Action      From
+--                         ------      ----
+22/tcp (OpenSSH)           ALLOW IN    Anywhere
+80,443/tcp (Nginx Full)    ALLOW IN    Anywhere
+22/tcp (OpenSSH (v6))      ALLOW IN    Anywhere (v6)
+80,443/tcp (Nginx Full (v6)) ALLOW IN    Anywhere (v6)
+`)
+	for port, want := range map[int]bool{22: false, 443: false, 3306: true} {
+		if got := v.Blocks(port); got != want {
+			t.Errorf("Blocks(%d) = %v, want %v", port, got, want)
+		}
+	}
+}
