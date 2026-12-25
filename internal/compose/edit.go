@@ -2,7 +2,9 @@ package compose
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -64,28 +66,52 @@ func (d *Doc) Bytes() ([]byte, error) {
 	if err := verifyReloadable(full); err != nil {
 		return nil, fmt.Errorf("re-encoded document does not parse back as YAML: %w", err)
 	}
+	if minimal, ok := d.minimal(full); ok {
+		return minimal, nil
+	}
+	// The tree holds the first YAML document only, so re-encoding it would
+	// delete the rest of the file.
+	if hasMoreDocuments(d.src) {
+		return nil, fmt.Errorf("the file holds several YAML documents and this edit would drop all but the first")
+	}
+	return full, nil
+}
+
+// minimal returns the text edit of the source, if it is equivalent to full.
+func (d *Doc) minimal(full []byte) ([]byte, bool) {
 	if d.minimalOff || len(d.edits) == 0 {
-		return full, nil
+		return nil, false
 	}
 	minimal, ok := d.renderMinimal()
 	if !ok {
-		return full, nil
+		return nil, false
 	}
 	// Trust the minimal rendering only if, normalized by the same encoder, it
 	// matches the mutated tree. That ignores blank lines and comment alignment,
 	// which the encoder discards on both sides.
 	var reparsed yaml.Node
 	if err := yaml.Unmarshal(minimal, &reparsed); err != nil {
-		return full, nil
+		return nil, false
 	}
 	reEnc, err := encodeNode(&reparsed)
 	if err != nil {
-		return full, nil
+		return nil, false
 	}
 	if !bytes.Equal(reEnc, full) {
-		return full, nil
+		return nil, false
 	}
-	return minimal, nil
+	return minimal, true
+}
+
+// hasMoreDocuments reports whether src holds anything after its first YAML
+// document, including text that does not parse.
+func hasMoreDocuments(src []byte) bool {
+	dec := yaml.NewDecoder(bytes.NewReader(src))
+	var n yaml.Node
+	if err := dec.Decode(&n); err != nil {
+		return false
+	}
+	return !errors.Is(dec.Decode(&n), io.EOF)
 }
 
 // verifyReloadable reports whether b parses as YAML at all.
@@ -222,6 +248,9 @@ func (d *Doc) addSeqItem(service, key, opt string) error {
 	if svc == nil {
 		return fmt.Errorf("service %q not found", service)
 	}
+	if svc.Kind == yaml.AliasNode {
+		return aliasError("service " + service)
+	}
 	seq := mapGet(svc, key)
 	if seq == nil {
 		if indent, ok := mappingChildIndent(svc); ok {
@@ -236,6 +265,20 @@ func (d *Doc) addSeqItem(service, key, opt string) error {
 		seq.Content = append(seq.Content, scalar(opt))
 		return nil
 	}
+	switch seq.Kind {
+	case yaml.AliasNode:
+		return aliasError(key + " of service " + service)
+	case yaml.ScalarNode:
+		// Either an empty key or the single-string form, as in `tmpfs: /run`.
+		// Children added to a scalar node are not encoded.
+		list := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+		if seq.Tag != "!!null" {
+			list.Content = append(list.Content, seq)
+		}
+		d.minimalOff = true
+		mapSet(svc, key, list)
+		seq = list
+	}
 	for _, item := range seq.Content {
 		if normalizeOpt(item.Value) == normalizeOpt(opt) {
 			return nil // already present
@@ -248,6 +291,13 @@ func (d *Doc) addSeqItem(service, key, opt string) error {
 	}
 	seq.Content = append(seq.Content, scalar(opt))
 	return nil
+}
+
+// aliasError refuses an edit under a YAML alias. The encoder writes only the
+// alias name, so the change would be lost, and changing the anchor instead would
+// change every other place that uses it.
+func aliasError(what string) error {
+	return fmt.Errorf("%s is a YAML alias, so it has to be edited by hand", what)
 }
 
 // SetScalar sets service.<key> to a string value.
@@ -269,6 +319,9 @@ func (d *Doc) setTyped(service, key, value, tag string) error {
 	svc := d.service(service)
 	if svc == nil {
 		return fmt.Errorf("service %q not found", service)
+	}
+	if svc.Kind == yaml.AliasNode {
+		return aliasError("service " + service)
 	}
 	node := &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}
 	if v := mapGet(svc, key); v != nil {
@@ -498,6 +551,9 @@ func (d *Doc) SetReadOnlyRootfs(service string, tmpfs []string) error {
 	svc := d.service(service)
 	if svc == nil {
 		return fmt.Errorf("service %q not found", service)
+	}
+	if svc.Kind == yaml.AliasNode {
+		return aliasError("service " + service)
 	}
 	if mapGet(svc, "read_only") == nil && mapGet(svc, "tmpfs") == nil && len(tmpfs) > 0 {
 		if indent, ok := mappingChildIndent(svc); ok {
