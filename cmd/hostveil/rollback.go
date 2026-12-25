@@ -22,8 +22,9 @@ func cmdRollback(ctx context.Context, args []string) int {
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
 	}
-	if id == "" {
-		id = fs.Arg(0)
+	id, ok := oneID(fs, id)
+	if !ok {
+		return 2
 	}
 	if id == "" {
 		fmt.Fprintln(os.Stderr, "usage: hostveil rollback <checkpoint-id> [--force]")

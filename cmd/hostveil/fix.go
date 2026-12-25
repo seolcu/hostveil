@@ -64,12 +64,13 @@ func cmdFix(ctx context.Context, args []string) int {
 		}
 		return fixAll(ctx, yes, review)
 	}
+	findingID, ok := oneID(fs, findingID)
+	if !ok {
+		return 2
+	}
 	if findingID == "" {
-		if fs.NArg() < 1 {
-			fmt.Fprintln(os.Stderr, "usage: hostveil fix <finding-id> [--service NAME] [--action N] [--yes]")
-			return 2
-		}
-		findingID = fs.Arg(0)
+		fmt.Fprintln(os.Stderr, "usage: hostveil fix <finding-id> [--service NAME] [--action N] [--yes]")
+		return 2
 	}
 
 	engine := newEngine()

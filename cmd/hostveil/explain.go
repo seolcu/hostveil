@@ -29,8 +29,9 @@ func cmdExplain(ctx context.Context, args []string) int {
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
 	}
-	if findingID == "" && fs.NArg() > 0 {
-		findingID = fs.Arg(0)
+	findingID, ok := oneID(fs, findingID)
+	if !ok {
+		return 2
 	}
 	if findingID == "" {
 		return explainAll(ctx, useAI, only, skip)
