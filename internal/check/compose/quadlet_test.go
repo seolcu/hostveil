@@ -130,3 +130,28 @@ func TestQuadletReadsIPv6PublishPort(t *testing.T) {
 		}
 	}
 }
+
+func TestQuadletDropInsAreRead(t *testing.T) {
+	dir := t.TempDir()
+	dropIns := filepath.Join(dir, "web.container.d")
+	if err := os.Mkdir(dropIns, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for p, body := range map[string]string{
+		filepath.Join(dir, "web.container"):    "[Container]\nImage=x",
+		filepath.Join(dropIns, "10-port.conf"): "[Container]\nPublishPort=8080:80\n",
+		filepath.Join(dropIns, "20-net.conf"):  "[Container]\nPodmanArgs=--network=host\n",
+	} {
+		if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	units, unread := discoverQuadlets([]string{dir})
+	if len(units) != 1 || len(unread) != 0 {
+		t.Fatalf("units = %v, unread = %v", units, unread)
+	}
+	svc := units[0].Service
+	if svc.Image != "x" || len(svc.Ports) != 1 || svc.NetworkMode != "host" {
+		t.Errorf("drop-in settings were not applied: %+v", svc)
+	}
+}

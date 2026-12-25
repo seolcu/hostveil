@@ -41,6 +41,19 @@ func discoverQuadlets(dirs []string) (out []quadletUnit, unread []string) {
 				}
 				continue
 			}
+			// Podman reads web.container.d/*.conf after web.container.
+			dropIns, blocked := check.Glob(filepath.Join(p+".d", "*.conf"))
+			unread = append(unread, blocked...)
+			for _, d := range dropIns {
+				more, err := platform.ReadFileBounded(d, 1<<20)
+				if err != nil {
+					if !check.Absent(err) {
+						unread = append(unread, d)
+					}
+					continue
+				}
+				data = append(append(data, '\n'), more...)
+			}
 			name := strings.TrimSuffix(filepath.Base(p), ".container")
 			out = append(out, quadletUnit{
 				Path:    p,
@@ -135,6 +148,8 @@ func applyQuadletKey(svc *compose.Service, key, val string) {
 			switch arg {
 			case "--privileged", "--privileged=true":
 				svc.Privileged = true
+			case "--network=host", "--net=host":
+				svc.NetworkMode = "host"
 			case "--pid=host":
 				svc.Pid = "host"
 			case "--ipc=host":
