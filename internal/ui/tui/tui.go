@@ -180,11 +180,6 @@ func New(ctx context.Context, engine *core.Engine, opts Opts) tea.Model {
 		th: opts.Theme.Initial, saveTheme: opts.Theme.Save,
 		saveExport: opts.Export.Save, gl: opts.Glyphs,
 	}
-	if engine != nil {
-		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-		m.aiOK = engine.AIAvailable(probe)
-		cancel()
-	}
 	return m
 }
 
@@ -238,6 +233,19 @@ type previewMsg struct {
 type appliedMsg struct {
 	outcome model.FixOutcome
 	err     error
+}
+
+// aiProbedMsg reports whether an AI provider answered.
+type aiProbedMsg struct{ ok bool }
+
+// probeAICmd asks the provider in the background, because one that does not
+// answer takes the whole timeout.
+func probeAICmd(ctx context.Context, e *core.Engine) tea.Cmd {
+	return func() tea.Msg {
+		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		return aiProbedMsg{ok: e.AIAvailable(probe)}
+	}
 }
 
 type scanProgressMsg struct{ event model.ScanEvent }
@@ -465,12 +473,21 @@ func forceRollbackCmd(e *core.Engine, id string) tea.Cmd {
 
 // --- tea.Model ---
 
-func (m *appModel) Init() tea.Cmd { return m.startScan() }
+func (m *appModel) Init() tea.Cmd {
+	if m.engine == nil {
+		return m.startScan()
+	}
+	return tea.Batch(m.startScan(), probeAICmd(m.runCtx(), m.engine))
+}
 
 func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+
+	case aiProbedMsg:
+		m.aiOK = msg.ok
 		return m, nil
 
 	case scanProgressMsg:

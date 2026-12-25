@@ -3,6 +3,7 @@ package fix
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/seolcu/hostveil/internal/compose"
 	"github.com/seolcu/hostveil/internal/model"
@@ -215,6 +216,10 @@ func buildSetMemLimit(f model.Finding) (Fix, error) {
 	}, nil
 }
 
+// imagePullTimeout bounds an image download. platform.DefaultTimeout kills the
+// pull of a large image on a slow link.
+const imagePullTimeout = 20 * time.Minute
+
 // buildRepullImage remediates the per-image CVE rollup by re-pulling the image
 // the service already asked for. It refuses digest-pinned references, which the
 // checker also declares Manual.
@@ -259,6 +264,7 @@ func buildRepullImage(f model.Finding) (Fix, error) {
 					pull,
 					up,
 				},
+				Timeout: imagePullTimeout,
 			},
 			{
 				Label: "Download the new image only, and recreate " + svc + " later yourself",
@@ -268,6 +274,7 @@ func buildRepullImage(f model.Finding) (Fix, error) {
 					"you recreate it. " + noRollback,
 				Kind:     ActionExec,
 				Commands: [][]string{pull},
+				Timeout:  imagePullTimeout,
 			},
 		},
 	}, nil

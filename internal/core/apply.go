@@ -317,6 +317,12 @@ func (e *Engine) runAfterWrite(ctx context.Context, a fix.Action) error {
 	return runEach(runCtx, e.runner, a.AfterWrite)
 }
 
+// serviceCommandTimeout bounds each runEach command whose caller set no deadline.
+// platform.DefaultTimeout is shorter than the 90 seconds systemd gives a unit to
+// stop or start, and killing `docker compose up` between stop and start leaves the
+// service down.
+const serviceCommandTimeout = 5 * time.Minute
+
 // runEach runs commands in order, stopping at the first that fails.
 //
 // Every unit a command starts has its failed state cleared first. systemd limits
@@ -328,11 +334,21 @@ func runEach(ctx context.Context, r platform.CommandRunner, cmds [][]string) err
 		if len(cmd) == 0 {
 			continue
 		}
-		if _, err := r.Run(ctx, cmd[0], cmd[1:]...); err != nil {
+		if err := runService(ctx, r, cmd); err != nil {
 			return &stoppedAt{index: i, err: fmt.Errorf("command %v failed: %w", cmd, err)}
 		}
 	}
 	return nil
+}
+
+func runService(ctx context.Context, r platform.CommandRunner, cmd []string) error {
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, serviceCommandTimeout)
+		defer cancel()
+	}
+	_, err := r.Run(ctx, cmd[0], cmd[1:]...)
+	return err
 }
 
 // stoppedAt is a runEach failure that remembers which command it stopped at.
