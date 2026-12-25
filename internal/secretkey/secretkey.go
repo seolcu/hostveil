@@ -3,7 +3,10 @@
 // so a checker matches on the key's name and never records the value.
 package secretkey
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // Patterns are the substrings that mark a key as naming a credential, matched
 // case-insensitively.
@@ -12,9 +15,13 @@ var Patterns = []string{
 	"token", "private_key", "access_key",
 }
 
-// Matches reports whether key names a credential.
+// Matches reports whether key names a credential. By convention a key that ends
+// in _FILE, such as POSTGRES_PASSWORD_FILE, holds the path of a mounted secret.
 func Matches(key string) bool {
 	lower := strings.ToLower(key)
+	if strings.HasSuffix(lower, "_file") {
+		return false
+	}
 	for _, p := range Patterns {
 		if strings.Contains(lower, p) {
 			return true
@@ -23,11 +30,15 @@ func Matches(key string) bool {
 	return false
 }
 
+// bareReference is a whole value of the form $VAR, which Compose substitutes like
+// ${VAR}.
+var bareReference = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
+
 // LooksLiteral reports whether a value for a credential-named key looks like a
-// real secret. References ("${DB_PASSWORD}", "$$escaped") are the correct way to
-// name one, and very short values are placeholders.
+// real secret. References ("${DB_PASSWORD}", "$DB_PASSWORD", "$$escaped") are the
+// correct way to name one, and very short values are placeholders.
 func LooksLiteral(value string) bool {
-	if value == "" || strings.HasPrefix(value, "$$") {
+	if value == "" || strings.HasPrefix(value, "$$") || bareReference.MatchString(value) {
 		return false
 	}
 	if strings.HasPrefix(value, "${") {
