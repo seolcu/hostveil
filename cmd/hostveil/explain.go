@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
+
+	"github.com/seolcu/hostveil/internal/core"
 )
 
 func cmdExplain(ctx context.Context, args []string) int {
@@ -29,15 +31,27 @@ func cmdExplain(ctx context.Context, args []string) int {
 	if code := parseAndElevate(fs, args); code >= 0 {
 		return code
 	}
-	if findingID == "" && fs.NArg() > 0 {
-		findingID = fs.Arg(0)
+	findingID, ok := oneID(fs, findingID)
+	if !ok {
+		return 2
+	}
+	if findingID != "" && (only != "" || skip != "") {
+		fmt.Fprintln(os.Stderr, "hostveil: --only and --skip work only without a finding ID")
+		return 2
+	}
+	if findingID == "" && service != "" {
+		fmt.Fprintln(os.Stderr, "hostveil: --service needs a finding ID")
+		return 2
 	}
 	if findingID == "" {
 		return explainAll(ctx, useAI, only, skip)
 	}
 
 	engine := newEngineWithAI(useAI)
-	report := engine.Scan(ctx, nil)
+	report := scanWithProgress(ctx, engine, core.ScanOptions{})
+	if interrupted(ctx) {
+		return 1
+	}
 	finding, err := findFinding(report, findingID, service)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "hostveil: %v\n", err)
@@ -72,6 +86,10 @@ func explainAll(ctx context.Context, useAI bool, only, skip string) int {
 	engine := newEngineWithAI(useAI)
 	startUpdateCheck(ctx)
 	report := scanWithProgress(ctx, engine, scanOpts)
+
+	if interrupted(ctx) {
+		return 1
+	}
 
 	adv := engine.Advise(ctx, report.Findings, useAI)
 	fmt.Println(adv.Plain)

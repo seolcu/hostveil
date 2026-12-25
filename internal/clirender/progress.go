@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/textwidth"
 )
 
 // ProgressBufferSize is how much room a caller should give the event channel it
@@ -18,7 +19,11 @@ const ProgressBufferSize = 64
 // rewritten in place, naming the domains still running. It is cleared before
 // returning. Callers must pass stderr, because this on stdout would corrupt
 // `--json`.
-func Progress(w io.Writer, events <-chan model.ScanEvent) {
+//
+// width is the terminal's width in columns, or 0 when it is unknown. "\r" goes
+// back to the start of the last row only, so a line that wrapped could be neither
+// rewritten nor cleared.
+func Progress(w io.Writer, events <-chan model.ScanEvent, width int) {
 	running := map[model.Source]bool{}
 	var lastWidth int
 
@@ -33,13 +38,17 @@ func Progress(w io.Writer, events <-chan model.ScanEvent) {
 		if len(names) > 0 {
 			line = "scanning: " + strings.Join(names, " ")
 		}
+		if width > 0 {
+			// The last column stays empty: some terminals wrap once it is filled.
+			line = textwidth.Truncate(line, width-1)
+		}
 		// Pad to the previous width so a shrinking line leaves no tail behind.
 		pad := ""
-		if n := lastWidth - len(line); n > 0 {
+		if n := lastWidth - textwidth.Of(line); n > 0 {
 			pad = strings.Repeat(" ", n)
 		}
 		fmt.Fprintf(w, "\r%s%s", line, pad)
-		lastWidth = len(line)
+		lastWidth = textwidth.Of(line)
 	}
 
 	for ev := range events {

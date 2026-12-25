@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/sys/unix"
+
 	"github.com/seolcu/hostveil/internal/clirender"
 	"github.com/seolcu/hostveil/internal/core"
 	"github.com/seolcu/hostveil/internal/model"
@@ -89,6 +91,10 @@ func cmdScan(ctx context.Context, args []string) int {
 		delta = engine.LastDelta()
 	}
 
+	if interrupted(ctx) {
+		return exitIncomplete
+	}
+
 	var rendered string
 	switch {
 	case jsonOut:
@@ -143,6 +149,17 @@ func cmdScan(ctx context.Context, args []string) int {
 	return exitCode(report)
 }
 
+// interrupted reports whether the scan was cancelled, and says so. Its commands
+// were killed, so the report describes nothing and must not replace an earlier
+// one in --output or be sent to --notify.
+func interrupted(ctx context.Context) bool {
+	if ctx.Err() == nil {
+		return false
+	}
+	fmt.Fprintln(os.Stderr, "hostveil: the scan was interrupted before it finished")
+	return true
+}
+
 func writeReport(path string, data []byte) error {
 	mode := os.FileMode(0o600)
 	creating := true
@@ -182,13 +199,23 @@ func scanWithProgress(ctx context.Context, engine *core.Engine, opts core.ScanOp
 		// A panic while drawing must not end the scan. No caller of this
 		// goroutine could catch it.
 		defer func() { _ = recover() }()
-		clirender.Progress(os.Stderr, events)
+		clirender.Progress(os.Stderr, events, terminalWidth(os.Stderr))
 	}()
 
 	report := engine.ScanWith(ctx, events, opts)
 	close(events)
 	<-done // let the renderer clear its line before the report is printed
 	return report
+}
+
+// terminalWidth returns the columns of the terminal f is, or 0 when it has none
+// to report.
+func terminalWidth(f *os.File) int {
+	ws, err := unix.IoctlGetWinsize(int(f.Fd()), unix.TIOCGWINSZ)
+	if err != nil {
+		return 0
+	}
+	return int(ws.Col)
 }
 
 // scanSelection turns --only/--skip into ScanOptions, or returns a usage error.
@@ -248,7 +275,7 @@ func scanSelection(only, skip string) (core.ScanOptions, string) {
 const (
 	exitClean      = 0 // the scan ran and found nothing serious
 	exitFindings   = 1 // unfixed High findings
-	exitIncomplete = 3 // a domain failed completely; the result describes less than the host
+	exitIncomplete = 3 // a domain failed completely, or the scan was interrupted; the result describes less than the host
 )
 
 // exitCode is what a CI or cron gate reads. An unfixed High finding comes first.

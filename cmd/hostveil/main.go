@@ -249,7 +249,8 @@ Exit status:
   hostveil scan:
     0  no HIGH finding
     1  at least one HIGH finding that is not fixed
-    3  no HIGH finding, but a domain failed and was not checked
+    3  no HIGH finding, but a domain failed and was not checked, or the scan
+       was interrupted and there is no report
   A domain that was skipped or checked only in part does not change the status.
   The output lists it.
   hostveil update --check: 10 when a newer release is available.
