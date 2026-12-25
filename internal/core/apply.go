@@ -368,6 +368,11 @@ func (e *Engine) runEditValidator(ctx context.Context, a fix.Action, orig, next 
 		before = []byte("{}")
 	}
 	if err := run("before", before); err != nil {
+		// A cancelled run says nothing about the original either, and going on
+		// would write the edit unchecked.
+		if ctx.Err() != nil {
+			return fmt.Errorf("nothing was changed, because the check with %s was interrupted: %w", a.VerifyCmd[0], ctx.Err())
+		}
 		// It rejects the file already in service, so it says nothing about
 		// this edit.
 		return nil
