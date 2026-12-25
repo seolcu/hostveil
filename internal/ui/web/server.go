@@ -378,7 +378,7 @@ func (s *Server) handleExport(w http.ResponseWriter, r *http.Request) {
 // hostWork returns the request's context without its cancellation, for work
 // that scans or changes the host. net/http cancels a request when the browser
 // disconnects, and a closed tab must not leave a fix half applied. The work is
-// still bounded by platform.DefaultTimeout.
+// still bounded: every command has a deadline.
 func hostWork(r *http.Request) context.Context {
 	return context.WithoutCancel(r.Context())
 }
