@@ -207,10 +207,17 @@ WORK_DIR=$(mktemp -d)
 trap 'rm -rf "$WORK_DIR"' EXIT
 
 # ─── HELPERS ──────────────────────────────────────────────────────────────
+# fetch gives up on a server that does not answer or stops sending. curl alone
+# would wait without a limit.
+fetch() {
+  curl -fsSL --proto '=https' --tlsv1.2 --retry 3 --connect-timeout 15 \
+    --speed-limit 1024 --speed-time 30 "$@"
+}
+
 github_latest_tag() {
   local repo=$1
   local url tag
-  url=$(curl -fsSL --proto '=https' --tlsv1.2 --retry 3 -o /dev/null -w '%{url_effective}' \
+  url=$(fetch -o /dev/null -w '%{url_effective}' \
     "https://github.com/${repo}/releases/latest") || return 1
   tag=${url##*/}
   tag=${tag#v}
@@ -351,14 +358,14 @@ install_tool() {
       TRIVY_DIR="${WORK_DIR}/trivy-unpack"
       mkdir -p "$TRIVY_DIR"
 
-      curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "${TRIVY_BASE}/${TRIVY_TAR}" -o "${TRIVY_DIR}/${TRIVY_TAR}" || {
+      fetch "${TRIVY_BASE}/${TRIVY_TAR}" -o "${TRIVY_DIR}/${TRIVY_TAR}" || {
         echo "  ${RED}ERROR:${RESET} trivy download failed" >&2
         return 1
       }
 
       # Verified like Hostveil's own archive, because it is installed to $BIN_DIR
       # and Hostveil executes it.
-      curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "${TRIVY_BASE}/trivy_${TRIVY_VER}_checksums.txt" \
+      fetch "${TRIVY_BASE}/trivy_${TRIVY_VER}_checksums.txt" \
         -o "${TRIVY_DIR}/checksums.txt" || {
         echo "  ${RED}ERROR:${RESET} could not download trivy's checksums; refusing to install it unverified" >&2
         return 1
@@ -433,7 +440,7 @@ fi
 echo "  ${DIM}•${RESET} hostveil: downloading v${VERSION}..."
 TAR="hostveil-${OS}-${ARCH}.tar.gz"
 URL="https://github.com/${REPO}/releases/download/v${VERSION}/${TAR}"
-curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "$URL" -o "${WORK_DIR}/${TAR}" || {
+fetch "$URL" -o "${WORK_DIR}/${TAR}" || {
   echo "  ${RED}ERROR:${RESET} download failed for ${URL}" >&2
   exit 1
 }
@@ -444,7 +451,7 @@ curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "$URL" -o "${WORK_DIR}/${TAR}" |
 # as root.
 echo "  ${DIM}•${RESET} hostveil: verifying checksum..."
 CHECKSUM_URL="https://github.com/${REPO}/releases/download/v${VERSION}/hostveil-checksums.txt"
-if ! curl -fsSL --proto '=https' --tlsv1.2 --retry 3 "$CHECKSUM_URL" -o "${WORK_DIR}/hostveil-checksums.txt"; then
+if ! fetch "$CHECKSUM_URL" -o "${WORK_DIR}/hostveil-checksums.txt"; then
   echo "  ${RED}ERROR:${RESET} could not download the checksums file for v${VERSION}" >&2
   echo "    ${CHECKSUM_URL}" >&2
   echo "    Refusing to install an unverified binary." >&2
