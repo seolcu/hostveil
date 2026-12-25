@@ -28,6 +28,12 @@ func TestTheLocalGatePinsWhatCIPins(t *testing.T) {
 	if g == nil || c == nil || g[1] != c[1] {
 		t.Errorf("scripts/gate.sh and ci.yml pin different govulncheck versions: %v vs %v", g, c)
 	}
+
+	wide := regexp.MustCompile(`go test (?:-count=1 )?(\./internal/ui/[^\n]*)`)
+	g, c = wide.FindStringSubmatch(gate), wide.FindStringSubmatch(ci)
+	if g == nil || c == nil || g[1] != c[1] {
+		t.Errorf("scripts/gate.sh and ci.yml run the double-width tests on different packages: %v vs %v", g, c)
+	}
 }
 
 // GitHub runs a step with `bash -e` and no pipefail unless the step sets
