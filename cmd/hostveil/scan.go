@@ -91,6 +91,10 @@ func cmdScan(ctx context.Context, args []string) int {
 		delta = engine.LastDelta()
 	}
 
+	if interrupted(ctx) {
+		return exitIncomplete
+	}
+
 	var rendered string
 	switch {
 	case jsonOut:
@@ -143,6 +147,17 @@ func cmdScan(ctx context.Context, args []string) int {
 	}
 	// The exit code is the CI contract and is the same for every output format.
 	return exitCode(report)
+}
+
+// interrupted reports whether the scan was cancelled, and says so. Its commands
+// were killed, so the report describes nothing and must not replace an earlier
+// one in --output or be sent to --notify.
+func interrupted(ctx context.Context) bool {
+	if ctx.Err() == nil {
+		return false
+	}
+	fmt.Fprintln(os.Stderr, "hostveil: the scan was interrupted, so there is no report")
+	return true
 }
 
 func writeReport(path string, data []byte) error {
@@ -260,7 +275,7 @@ func scanSelection(only, skip string) (core.ScanOptions, string) {
 const (
 	exitClean      = 0 // the scan ran and found nothing serious
 	exitFindings   = 1 // unfixed High findings
-	exitIncomplete = 3 // a domain failed completely; the result describes less than the host
+	exitIncomplete = 3 // a domain failed completely, or the scan was interrupted; the result describes less than the host
 )
 
 // exitCode is what a CI or cron gate reads. An unfixed High finding comes first.

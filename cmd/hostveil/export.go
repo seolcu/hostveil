@@ -53,6 +53,10 @@ func cmdExport(ctx context.Context, args []string) int {
 	startUpdateCheck(ctx)
 	report := scanWithProgress(ctx, engine, scanOpts)
 
+	if interrupted(ctx) {
+		return exitIncomplete
+	}
+
 	data, _, _, err := engine.Export(report, format)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hostveil:", err)
