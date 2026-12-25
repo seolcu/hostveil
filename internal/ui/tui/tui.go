@@ -6,6 +6,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -1298,10 +1299,28 @@ func (m *appModel) rollbackSummary(o model.RollbackOutcome) string {
 	return strings.Join(lines, "\n")
 }
 
+// maxNamedFailures bounds the failures a batch names, because the message screen
+// does not scroll.
+const maxNamedFailures = 5
+
 func (m *appModel) batchSummary(o model.BatchOutcome) string {
 	// The wording is the engine's. An interrupted batch leaves fixes on the
 	// host, so it points at the history that lists them.
-	lines := []string{m.gl.Of(glyph.OK) + " " + o.Message}
+	mark := glyph.OK
+	if o.Interrupted || len(o.Failed) > 0 {
+		mark = glyph.Failed
+	}
+	lines := []string{m.gl.Of(mark) + " " + o.Message}
+	if len(o.Failed) > 0 {
+		lines = append(lines, "")
+	}
+	for i, id := range slices.Sorted(maps.Keys(o.Failed)) {
+		if i == maxNamedFailures {
+			lines = append(lines, fmt.Sprintf("and %d more", len(o.Failed)-i))
+			break
+		}
+		lines = append(lines, id+": "+o.Failed[id])
+	}
 	if o.Interrupted {
 		lines = append(lines, "", "Press h to see what was applied.")
 	}
