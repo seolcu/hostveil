@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/platform"
 )
 
 // With the package installed the fix is a file edit, which `fix --all` may apply.
@@ -176,5 +177,18 @@ func TestHardeningPackageFixesValidateWithRealPackageNames(t *testing.T) {
 				t.Fatalf("Validate(%s, pkg=%s): %v", id, pkg, err)
 			}
 		})
+	}
+}
+
+// apt-get killed at platform.DefaultTimeout can leave dpkg half configured.
+func TestInstallingUnattendedUpgradesOutlastsTheDefaultTimeout(t *testing.T) {
+	f := model.NewFinding("updates.auto", "t", model.SeverityMedium, model.SourceUpdates, model.RemediationReview,
+		model.WithEvidence("mechanism", "unattended-upgrades"))
+	fx, err := buildEnableAutoUpdates(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fx.Actions[0].Timeout; got <= platform.DefaultTimeout {
+		t.Errorf("timeout is %v, want more than %v", got, platform.DefaultTimeout)
 	}
 }

@@ -167,6 +167,9 @@ func TestAnonymousAuthLayers(t *testing.T) {
 			"etc/rancher/k3s/config.yaml":               {"secrets-encryption: true\nkube-apiserver-arg: [anonymous-auth=true]\n", 0o600},
 			"etc/rancher/k3s/config.yaml.d/50-dbg.yaml": {"kube-apiserver-arg+: [audit-log-maxage=30]\n", 0o600},
 		}, "server", true},
+		"yml drop-in": {map[string]file{
+			"etc/rancher/k3s/config.yaml.d/20-b.yml": {"kube-apiserver-arg: [anonymous-auth=true]\n", 0o600},
+		}, "server", true},
 		"later drop-in wins": {map[string]file{
 			"etc/rancher/k3s/config.yaml.d/10-a.yaml": {"secrets-encryption: true\nkube-apiserver-arg: [anonymous-auth=true]\n", 0o600},
 			"etc/rancher/k3s/config.yaml.d/20-b.yaml": {"kube-apiserver-arg: [anonymous-auth=false]\n", 0o600},

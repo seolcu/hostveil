@@ -74,9 +74,9 @@ func (c *Checker) Check(_ context.Context, _ platform.Env) ([]model.Finding, err
 		cov.Missed(len(gaps.unread), "could not read included sshd config: "+
 			strings.Join(gaps.unread, ", ")+"; settings there may override what was scanned")
 	}
-	if gaps.matchIn != "" {
+	if len(gaps.matchIn) > 0 {
 		// Zero units: the directives inside the block were not counted.
-		cov.Missed(0, "stopped at a Match block in "+gaps.matchIn+": rules inside it apply only "+
+		cov.Missed(0, "stopped at a Match block in "+strings.Join(gaps.matchIn, ", ")+": rules inside it apply only "+
 			"to some connections and were not checked, and one of them may turn back on something "+
 			"reported here as off")
 	}
@@ -116,10 +116,10 @@ func markRootLocked(f *model.Finding) {
 }
 
 // coverageGaps is what the parse did not cover: files it could not read, and the
-// file whose Match block it stopped at.
+// files it stopped reading at a Match block.
 type coverageGaps struct {
 	unread  []string
-	matchIn string
+	matchIn []string
 }
 
 // sshdConfig is the effective configuration: the first value seen for each
@@ -139,8 +139,9 @@ const maxIncludeDepth = 16
 // parseConfigFile parses sshd_config into effective directive values. sshd keeps
 // the first value obtained for each keyword and expands an Include in place, so
 // an include at the top of the file (as on Debian, Ubuntu and cloud images) wins
-// over the lines below it. Parsing stops at the first Match block, whose
-// overrides are conditional.
+// over the lines below it. Parsing of a file stops at its first Match block, whose
+// overrides are conditional. A Match block ends with the file it is in, so the
+// files after an include that has one still apply to every connection.
 func parseConfigFile(path string) (sshdConfig, coverageGaps, error) {
 	p := &includeParser{
 		baseDir: filepath.Dir(path),
@@ -166,11 +167,9 @@ type includeParser struct {
 	cfg     sshdConfig
 	visited map[string]bool
 	unread  []string
-	stopped bool // hit a Match block
-	// matchIn is the file the first Match block was found in. It is reported as
-	// a coverage gap: `Match Address 0.0.0.0/0` can re-enable passwords for every
-	// connection.
-	matchIn string
+	// matchIn lists the files with a Match block. They are reported as a coverage
+	// gap: `Match Address 0.0.0.0/0` can re-enable passwords for every connection.
+	matchIn []string
 }
 
 // parse reads one config file's directives into the effective config. The
@@ -186,9 +185,6 @@ func (p *includeParser) parse(data []byte, path string, depth int) {
 		}
 	}()
 	for sc.Scan() {
-		if p.stopped {
-			return
-		}
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -199,8 +195,7 @@ func (p *includeParser) parse(data []byte, path string, depth int) {
 		}
 		switch strings.ToLower(key) {
 		case "match":
-			p.stopped = true
-			p.matchIn = path
+			p.matchIn = append(p.matchIn, path)
 			return
 		case "include":
 			p.include(val, depth)
@@ -251,9 +246,6 @@ func (p *includeParser) include(val string, depth int) {
 		}
 		sort.Strings(matches)
 		for _, m := range matches {
-			if p.stopped {
-				return
-			}
 			p.readInto(m, depth)
 		}
 	}
@@ -487,7 +479,10 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 		{"ssh.clientaliveinterval", "ClientAliveInterval", "300", "0", "SSH does not check whether " +
 			"idle clients are still there", "Without " +
 			"ClientAliveInterval, a session whose client has gone can stay open for a long time and " +
-			"looks the same as one in use.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return atoiDefault(v, 0) == 0 || atoiDefault(v, 0) > 300 }},
+			"looks the same as one in use.", model.SeverityLow, model.RemediationAuto, func(v string) bool {
+			secs, ok := parseSSHDuration(v)
+			return !ok || secs == 0 || secs > 300
+		}},
 		{"ssh.fingerprinthash", "FingerprintHash", "sha256", "sha256", "SSH does not use SHA-256 for " +
 			"key fingerprints", "A " +
 			"fingerprint lets you check that a key is the one you expect. MD5 fingerprints are " +

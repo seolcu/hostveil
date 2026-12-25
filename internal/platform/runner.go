@@ -168,9 +168,10 @@ func withStderr(err error, captured []byte) error {
 	return fmt.Errorf("%w: %s", err, msg)
 }
 
-// cleanStderr collapses stderr to a single line, truncated by rune.
+// cleanStderr collapses stderr to a single line without control characters,
+// truncated by rune.
 func cleanStderr(b []byte) string {
-	msg := strings.Join(strings.Fields(string(b)), " ")
+	msg := StripControl(strings.Join(strings.Fields(string(b)), " "))
 	if r := []rune(msg); len(r) > maxStderr {
 		msg = string(r[:maxStderr]) + "…"
 	}

@@ -6,6 +6,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -179,11 +180,6 @@ func New(ctx context.Context, engine *core.Engine, opts Opts) tea.Model {
 		th: opts.Theme.Initial, saveTheme: opts.Theme.Save,
 		saveExport: opts.Export.Save, gl: opts.Glyphs,
 	}
-	if engine != nil {
-		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
-		m.aiOK = engine.AIAvailable(probe)
-		cancel()
-	}
 	return m
 }
 
@@ -237,6 +233,19 @@ type previewMsg struct {
 type appliedMsg struct {
 	outcome model.FixOutcome
 	err     error
+}
+
+// aiProbedMsg reports whether an AI provider answered.
+type aiProbedMsg struct{ ok bool }
+
+// probeAICmd asks the provider in the background, because one that does not
+// answer takes the whole timeout.
+func probeAICmd(ctx context.Context, e *core.Engine) tea.Cmd {
+	return func() tea.Msg {
+		probe, cancel := context.WithTimeout(ctx, 2*time.Second)
+		defer cancel()
+		return aiProbedMsg{ok: e.AIAvailable(probe)}
+	}
 }
 
 type scanProgressMsg struct{ event model.ScanEvent }
@@ -464,12 +473,21 @@ func forceRollbackCmd(e *core.Engine, id string) tea.Cmd {
 
 // --- tea.Model ---
 
-func (m *appModel) Init() tea.Cmd { return m.startScan() }
+func (m *appModel) Init() tea.Cmd {
+	if m.engine == nil {
+		return m.startScan()
+	}
+	return tea.Batch(m.startScan(), probeAICmd(m.runCtx(), m.engine))
+}
 
 func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		return m, nil
+
+	case aiProbedMsg:
+		m.aiOK = msg.ok
 		return m, nil
 
 	case scanProgressMsg:
@@ -515,13 +533,20 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case advisedMsg:
 		m.adviceBusy = false
-		// Drop an answer that lands after the user has left the screen.
-		if m.mode == modeAdvice {
+		// Drop an answer that lands after the user has left the screen. The
+		// context editor returns to it on esc, so it counts as the screen.
+		if m.mode == modeAdvice || m.mode == modeAIContext {
 			m.advice = msg.adv
 		}
 		return m, nil
 
 	case previewMsg:
+		// The screens that ask for a preview keep taking keys while it is
+		// computed. One that arrives later would cover a running apply or an
+		// open confirmation, and y would then answer the wrong question.
+		if m.mode != modeList && m.mode != modeDetail {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.status = "Preview failed: " + msg.err.Error()
 			m.mode = modeMessage
@@ -589,6 +614,10 @@ func (m *appModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.startScan()
 
 	case historyMsg:
+		// As with previewMsg: only the list asks for it.
+		if m.mode != modeList {
+			return m, nil
+		}
 		if msg.err != nil {
 			m.status = "Could not load history: " + msg.err.Error()
 			m.mode = modeMessage
@@ -1287,10 +1316,28 @@ func (m *appModel) rollbackSummary(o model.RollbackOutcome) string {
 	return strings.Join(lines, "\n")
 }
 
+// maxNamedFailures bounds the failures a batch names, because the message screen
+// does not scroll.
+const maxNamedFailures = 5
+
 func (m *appModel) batchSummary(o model.BatchOutcome) string {
 	// The wording is the engine's. An interrupted batch leaves fixes on the
 	// host, so it points at the history that lists them.
-	lines := []string{m.gl.Of(glyph.OK) + " " + o.Message}
+	mark := glyph.OK
+	if o.Interrupted || len(o.Failed) > 0 {
+		mark = glyph.Failed
+	}
+	lines := []string{m.gl.Of(mark) + " " + o.Message}
+	if len(o.Failed) > 0 {
+		lines = append(lines, "")
+	}
+	for i, id := range slices.Sorted(maps.Keys(o.Failed)) {
+		if i == maxNamedFailures {
+			lines = append(lines, fmt.Sprintf("and %d more", len(o.Failed)-i))
+			break
+		}
+		lines = append(lines, id+": "+o.Failed[id])
+	}
 	if o.Interrupted {
 		lines = append(lines, "", "Press h to see what was applied.")
 	}

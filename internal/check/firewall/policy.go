@@ -22,7 +22,7 @@ const (
 
 // defaultInbound reports the default inbound policy of which, the front-end Probe
 // reported active. nftables and iptables need no query: Probe calls them active
-// only after seeing a drop or reject policy.
+// only after seeing that they refuse traffic no rule accepts.
 func defaultInbound(ctx context.Context, r platform.CommandRunner, which string) inboundPolicy {
 	switch which {
 	case "ufw":

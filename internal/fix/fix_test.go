@@ -8,6 +8,7 @@ import (
 
 	"github.com/seolcu/hostveil/internal/fix/fixtest"
 	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/platform"
 )
 
 // This enumerates the registry, so a new registration cannot slip in unvalidated.
@@ -344,5 +345,19 @@ func TestOutdatedImageBenefitDoesNotOverpromise(t *testing.T) {
 	downloadOnly := fx.Actions[1].Benefit
 	if !strings.Contains(downloadOnly, "read the release notes first") {
 		t.Errorf("action 1's Benefit does not explain it lets the operator inspect before committing: %q", downloadOnly)
+	}
+}
+
+// Without its own timeout the pull is killed after platform.DefaultTimeout, which
+// a large image exceeds.
+func TestImagePullsOutlastTheDefaultTimeout(t *testing.T) {
+	fx, ok, err := Default().Build(fixtest.Finding("cve.outdated-image"))
+	if err != nil || !ok {
+		t.Fatalf("build: ok=%v err=%v", ok, err)
+	}
+	for _, a := range fx.Actions {
+		if a.Timeout <= platform.DefaultTimeout {
+			t.Errorf("%q has timeout %v, want more than %v", a.Label, a.Timeout, platform.DefaultTimeout)
+		}
 	}
 }

@@ -17,6 +17,7 @@ func TestMatchesIsCaseInsensitiveAndSubstring(t *testing.T) {
 	misses := []string{
 		"", "PATH", "HOSTNAME", "TZ", "PUID", "LOG_LEVEL",
 		"DATABASE_URL", "PORT", "NODE_ENV",
+		"POSTGRES_PASSWORD_FILE", "db_password_file",
 	}
 	for _, k := range misses {
 		if Matches(k) {
@@ -33,6 +34,8 @@ func TestLooksLiteralRejectsReferencesAndPlaceholders(t *testing.T) {
 	}{
 		{"hunter2again", true, "a plain literal value"},
 		{"${DB_PASSWORD}", false, "interpolation reference"},
+		{"$DB_PASSWORD", false, "interpolation reference without braces"},
+		{"$ecret-pass", true, "text follows the reference"},
 		{"$$escaped", false, "escaped reference"},
 		{"", false, "empty"},
 		{"abc", false, "too short to be a real secret"},

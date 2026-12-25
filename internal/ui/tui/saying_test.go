@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -135,5 +136,25 @@ func TestThePreviewPromisesNoUndoForAnIrreversibleEdit(t *testing.T) {
 	}
 	if !strings.Contains(got, "cannot roll this back") {
 		t.Errorf("the preview does not say the edit cannot be undone:\n%s", got)
+	}
+}
+
+func TestBatchSummaryNamesWhatFailed(t *testing.T) {
+	m := &appModel{}
+	o := model.BatchOutcome{Message: "Applied 0 · failed 1.",
+		Failed: map[string]string{"ssh.rootlogin": "sshd -t refused the file"}}
+	got := m.batchSummary(o)
+	if strings.Contains(got, m.gl.Of(glyph.OK)) {
+		t.Errorf("a batch with a failure is marked as a success:\n%s", got)
+	}
+	if !strings.Contains(got, "ssh.rootlogin: sshd -t refused the file") {
+		t.Errorf("the failure and its reason are missing:\n%s", got)
+	}
+
+	for i := range 10 {
+		o.Failed[fmt.Sprintf("compose.ds018 (svc-%d)", i)] = "no"
+	}
+	if got = m.batchSummary(o); !strings.Contains(got, "and 6 more") {
+		t.Errorf("a long list of failures is not cut:\n%s", got)
 	}
 }

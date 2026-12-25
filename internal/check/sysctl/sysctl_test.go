@@ -515,3 +515,16 @@ func TestAModuleBlockedByTheDistributionIsNotReported(t *testing.T) {
 		t.Error("the shipped checker does not read /usr/lib/modprobe.d")
 	}
 }
+
+func TestUnconditionalSyncookiesAreOn(t *testing.T) {
+	for _, r := range defaultRules() {
+		if r.ID != "sysctl.syncookies" {
+			continue
+		}
+		for value, want := range map[int64]bool{0: true, 1: false, 2: false} {
+			if got := r.Flagged([]Reading{{Value: value, Present: true}}); got != want {
+				t.Errorf("tcp_syncookies=%d: flagged = %v, want %v", value, got, want)
+			}
+		}
+	}
+}

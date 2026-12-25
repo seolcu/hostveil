@@ -419,8 +419,12 @@ func (c *Checker) checkDockerLog() ([]model.Finding, bool) {
 	var cfg struct {
 		LogDriver string `json:"log-driver"`
 	}
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+	// dockerd accepts an empty file as no options set.
+	if strings.TrimSpace(raw) == "" {
 		return nil, true
+	}
+	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
+		return nil, false
 	}
 	if strings.EqualFold(strings.TrimSpace(cfg.LogDriver), "none") {
 		return []model.Finding{model.NewFinding("forensic.docker-log-disabled",

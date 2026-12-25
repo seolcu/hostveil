@@ -434,3 +434,20 @@ func TestModernAdminPanelImagesFlagged(t *testing.T) {
 		}
 	}
 }
+
+func TestASecretFileOrReferenceIsNotAnInlineSecret(t *testing.T) {
+	for _, tc := range []struct {
+		key, value string
+		want       bool
+	}{
+		{"POSTGRES_PASSWORD_FILE", "/run/secrets/db_password", false},
+		{"POSTGRES_PASSWORD", "$DB_PASSWORD", false},
+		{"POSTGRES_PASSWORD", "hunter2again", true},
+		{"POSTGRES_PASSWORD", "$Pa55-word", true},
+	} {
+		_, got := ruleInlineSecret(compose.Service{Environment: compose.Environment{tc.key: tc.value}})
+		if got != tc.want {
+			t.Errorf("%s=%s: flagged = %v, want %v", tc.key, tc.value, got, tc.want)
+		}
+	}
+}

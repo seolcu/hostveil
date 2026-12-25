@@ -144,3 +144,22 @@ func TestAValidFixPassesVerification(t *testing.T) {
 		t.Error("the fix was not applied")
 	}
 }
+
+// A cancelled control run fails like one that rejects the original. Taking it for
+// that would write the edit without the check that prevents a lockout.
+func TestACancelledValidatorDoesNotLetTheEditThrough(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := &verifyRunner{accept: func(string) bool { cancel(); return false }}
+	e, path, f := verifySetup(t, r, "BROKEN\n")
+
+	if _, err := e.ApplyFix(ctx, f, 0); !errors.Is(err, context.Canceled) {
+		t.Errorf("want a cancellation error, got %v", err)
+	}
+	if after, _ := os.ReadFile(path); string(after) != "PermitRootLogin no\n" {
+		t.Errorf("an unchecked edit was written:\n%s", after)
+	}
+	if cps, _ := e.ListCheckpoints(); len(cps) != 0 {
+		t.Errorf("the refused fix left %d checkpoint(s)", len(cps))
+	}
+}

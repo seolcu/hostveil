@@ -64,16 +64,21 @@ func cmdFix(ctx context.Context, args []string) int {
 		}
 		return fixAll(ctx, yes, review)
 	}
+	findingID, ok := oneID(fs, findingID)
+	if !ok {
+		return 2
+	}
 	if findingID == "" {
-		if fs.NArg() < 1 {
-			fmt.Fprintln(os.Stderr, "usage: hostveil fix <finding-id> [--service NAME] [--action N] [--yes]")
-			return 2
-		}
-		findingID = fs.Arg(0)
+		fmt.Fprintln(os.Stderr, "usage: hostveil fix <finding-id> [--service NAME] [--action N] [--yes]")
+		return 2
 	}
 
 	engine := newEngine()
-	report := engine.Scan(ctx, nil)
+	report := scanWithProgress(ctx, engine, core.ScanOptions{})
+
+	if interrupted(ctx) {
+		return 1
+	}
 
 	finding, err := findFinding(report, findingID, service)
 	if err != nil {
@@ -120,7 +125,7 @@ func cmdFix(ctx context.Context, args []string) int {
 // operator accepts that.
 func fixAll(ctx context.Context, yes, review bool) int {
 	engine := newEngine()
-	report := engine.Scan(ctx, nil)
+	report := scanWithProgress(ctx, engine, core.ScanOptions{})
 
 	var auto, reviewed, individual []model.Finding
 	for _, f := range report.Findings {
@@ -140,6 +145,11 @@ func fixAll(ctx context.Context, yes, review bool) int {
 				reviewed = append(reviewed, f)
 			}
 		}
+	}
+	// With --yes and something to apply, the batch reports the interruption
+	// itself and applies nothing.
+	if (!yes || len(auto)+len(reviewed) == 0) && interrupted(ctx) {
+		return 1
 	}
 	// Deferred so it prints even when there is nothing to batch; otherwise
 	// "nothing to fix" would hide that these fixes exist.
@@ -292,14 +302,17 @@ func findFinding(r model.Report, id, service string) (model.Finding, error) {
 }
 
 func resolveAction(p model.FixPreview, action int, yes bool) (int, error) {
-	if len(p.Actions) == 1 {
-		return 0, nil
-	}
 	if action >= 0 {
+		if len(p.Actions) == 1 && action > 0 {
+			return 0, fmt.Errorf("there is no alternative %d: this fix has only one, number 0", action)
+		}
 		if action >= len(p.Actions) {
 			return 0, fmt.Errorf("there is no alternative %d (choose 0 to %d)", action, len(p.Actions)-1)
 		}
 		return action, nil
+	}
+	if len(p.Actions) == 1 {
+		return 0, nil
 	}
 	// Review fix with multiple alternatives and no explicit choice.
 	fmt.Printf("This fix has %d alternatives:\n", len(p.Actions))
@@ -330,6 +343,9 @@ func printPreview(f model.Finding, p model.FixPreview, idx int) {
 	if a.Warning != "" {
 		fmt.Printf("\n⚠  %s\n", a.Warning)
 	}
+	if a.CheckFirst != "" {
+		fmt.Printf("\nBefore you apply: %s\n", a.CheckFirst)
+	}
 	switch a.Type {
 	case "edit", "mode":
 		fmt.Printf("\n%s\n", a.Diff)
@@ -339,6 +355,9 @@ func printPreview(f model.Finding, p model.FixPreview, idx int) {
 				fmt.Printf("  $ %s\n", strings.Join(cmd, " "))
 			}
 			fmt.Println()
+		}
+		if a.Irreversible {
+			fmt.Print("⚠  Hostveil cannot roll this back.\n\n")
 		}
 	case "exec":
 		fmt.Println("\nThese commands will run. Hostveil cannot roll them back:")

@@ -122,6 +122,19 @@ func splitColumns(s string) []string {
 			out = append(out, f)
 		}
 	}
+	// A To value that fills its column leaves one space before the action, as in
+	// "80,443/tcp (Nginx Full (v6)) ALLOW IN    Anywhere (v6)".
+	// A rule's comment is one more column.
+	if len(out) >= 2 {
+		for _, verb := range []string{"ALLOW", "LIMIT", "DENY", "REJECT"} {
+			for _, dir := range []string{"IN", "OUT", "FWD"} {
+				action := verb + " " + dir
+				if to, ok := strings.CutSuffix(out[0], " "+action); ok {
+					return append([]string{strings.TrimSpace(to), action}, out[1:]...)
+				}
+			}
+		}
+	}
 	return out
 }
 
@@ -134,11 +147,15 @@ const (
 )
 
 // portMatcher reads the port part of a To column: "Anywhere", "6379", "6379/tcp",
-// "80,443/tcp", "6000:6007/tcp". Rules bound to an address, an interface or an app
-// profile are portMatchUnclear.
+// "80,443/tcp", "6000:6007/tcp", or a rule from an app profile, which adds the
+// profile's name: "22/tcp (OpenSSH)". Rules bound to an address or an interface are
+// portMatchUnclear.
 func portMatcher(to string) (func(int) bool, portMatchState) {
 	if strings.EqualFold(to, "anywhere") {
 		return func(int) bool { return true }, portMatchTCP
+	}
+	if ports, _, ok := strings.Cut(to, " ("); ok && strings.HasSuffix(to, ")") {
+		to = ports
 	}
 	spec, proto, _ := strings.Cut(to, "/")
 	if strings.ContainsAny(spec, " .") {

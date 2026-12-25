@@ -268,7 +268,7 @@ Ubuntu VM에서 수정 전후를 측정했습니다. Lynis, Docker의 CIS 벤치
 실행하는 Ollama이므로 데이터가 밖으로 나가지 않습니다. 외부 API를 쓰려면
 `HOSTVEIL_AI_PROVIDER`를 `anthropic`이나 `openai`로 정하고 `ANTHROPIC_API_KEY`나
 `HOSTVEIL_OPENAI_API_KEY`를 설정합니다. 이때 발견 항목의 제목, 서비스 이름, 설명,
-고치는 방법과 저장해 둔 서버 설명을 보냅니다. 여기에는 서버의 경로, 포트, 이미지
+고치는 방법, 수정의 효과와 주의할 점, 저장해 둔 서버 설명을 보냅니다. 여기에는 서버의 경로, 포트, 이미지
 이름이 들어 있을 수 있습니다. 점검의 원본 증거는 보내지 않으며, AI는 수정을 적용할
 수 없습니다. 설정 방법은 [AI 설명](https://hostveil.seolcu.com/ko/docs/ai) 문서에
 있습니다.

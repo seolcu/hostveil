@@ -172,3 +172,47 @@ func TestAnthropicAdviseSendsEveryFindingAndTheSiteContext(t *testing.T) {
 		t.Errorf("prompt does not carry the site context: %q", prompt)
 	}
 }
+
+func TestAnthropicKeepsTheKeyOnARedirect(t *testing.T) {
+	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		t.Errorf("the redirect target got a request with x-api-key %q", r.Header.Get("x-api-key"))
+	}))
+	defer other.Close()
+	srv := httptest.NewServer(http.RedirectHandler(other.URL, http.StatusTemporaryRedirect))
+	defer srv.Close()
+
+	a := NewAnthropic()
+	a.BaseURL, a.APIKey = srv.URL, "sk-test"
+	if _, err := a.Explain(context.Background(), finding(), ""); err == nil {
+		t.Error("Explain returned no error for a redirect")
+	}
+	if a.Available(context.Background()) {
+		t.Error("Available reported true for a redirect")
+	}
+}
+
+// The answer is printed to a terminal, often one running as root.
+func TestAnswersCarryNoEscapeSequences(t *testing.T) {
+	const answer = `"one\u001b]0;x\u0007\n\ttwo"`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/messages" {
+			_, _ = io.WriteString(w, `{"content":[{"type":"text","text":`+answer+`}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"choices":[{"message":{"content":`+answer+`}}]}`)
+	}))
+	defer srv.Close()
+
+	for name, e := range map[string]Explainer{
+		"anthropic": &Anthropic{BaseURL: srv.URL, APIKey: "sk-test", Model: "m", http: srv.Client()},
+		"openai":    &OpenAICompat{BaseURL: srv.URL, Model: "m", http: srv.Client()},
+	} {
+		out, err := e.Explain(context.Background(), finding(), "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out != "one]0;x\n\ttwo" {
+			t.Errorf("%s: answer = %q, want no control characters but newline and tab", name, out)
+		}
+	}
+}

@@ -249,7 +249,7 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 	}
 
 	// A host without sudo is covered: no sudo rule can grant anything there.
-	sudoers, err := passwordlessSudoers(ctx, env.Runner, logins)
+	sudoers, unanswered, err := passwordlessSudoers(ctx, env.Runner, logins)
 	switch {
 	case errors.Is(err, errNoSudo):
 		cov.Covered(1)
@@ -257,7 +257,12 @@ func (c *Checker) Check(ctx context.Context, env platform.Env) ([]model.Finding,
 		cov.Missed(1, "sudo shows other accounts' rules only to root; accounts that can become root "+
 			"without a password were not checked; re-run with sudo")
 	default:
-		cov.Covered(1)
+		if len(unanswered) > 0 {
+			cov.Missed(1, "sudo did not answer for "+check.ListPaths(unanswered)+"; whether these "+
+				"accounts can become root without a password was not checked")
+		} else {
+			cov.Covered(1)
+		}
 		if len(sudoers) > 0 {
 			findings = append(findings, model.NewFinding(
 				"accounts.sudo-nopasswd", "An account can become root without a password",

@@ -166,13 +166,16 @@ apply_reviewed() {
   cp_before=$(checkpoint_count)
   hostveil fix --all --review --yes > "$WORK/fix.reviewed.log" 2>&1 || true
   cp_after=$(checkpoint_count)
-  applied=$(grep -cE '^  • ' "$WORK/fix.reviewed.log" || true)
+  # The log also lists the individual-only fixes, which no batch applies, as
+  # commands to run. Neither those nor a fix that failed was applied.
+  applied=$(grep -E '^  • ' "$WORK/fix.reviewed.log" | grep -cv '^  • hostveil fix ' || true)
+  applied=$((applied - $(grep -cE '^  ✗ ' "$WORK/fix.reviewed.log" || true)))
   local reversible=$((cp_after - cp_before))
   local irreversible=$((applied - reversible))
   [ "$irreversible" -ge 0 ] || irreversible=0
   printf '{"applied":%d,"left_a_checkpoint":%d,"not_reversible":%d}\n' \
     "$applied" "$reversible" "$irreversible" > "$WORK/reviewed.json"
-  say "  $applied fixes offered, $reversible reversible, $irreversible with no checkpoint"
+  say "  $applied fixes applied, $reversible reversible, $irreversible with no checkpoint"
 }
 
 say "hostveil fix --all --review: everything the tool can do, the way an operator who read it would"

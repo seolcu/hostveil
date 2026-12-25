@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/seolcu/hostveil/internal/model"
+	"github.com/seolcu/hostveil/internal/textwidth"
 )
 
 // lastDrawnFrame returns the final line Progress rendered. Output is
@@ -26,7 +27,7 @@ func TestProgressNamesRunningDomains(t *testing.T) {
 	close(events)
 
 	var out bytes.Buffer
-	Progress(&out, events)
+	Progress(&out, events, 0)
 
 	if !strings.Contains(out.String(), "cve") || !strings.Contains(out.String(), "ssh") {
 		t.Errorf("progress did not name the running domains:\n%q", out.String())
@@ -44,7 +45,7 @@ func TestProgressDropsFinishedDomains(t *testing.T) {
 		close(events)
 
 		var out bytes.Buffer
-		Progress(&out, events)
+		Progress(&out, events, 0)
 
 		final := lastDrawnFrame(out.String())
 		if strings.Contains(final, "cve") {
@@ -63,7 +64,7 @@ func TestProgressClearsItsLine(t *testing.T) {
 	close(events)
 
 	var out bytes.Buffer
-	Progress(&out, events)
+	Progress(&out, events, 0)
 
 	got := out.String()
 	if !strings.HasSuffix(got, "\r") {
@@ -84,7 +85,7 @@ func TestProgressBlanksTheTailOfALongerLine(t *testing.T) {
 	close(events)
 
 	var out bytes.Buffer
-	Progress(&out, events)
+	Progress(&out, events, 0)
 
 	shrunk := lastDrawnFrame(out.String())
 	if strings.Contains(shrunk, "fileperms") {
@@ -100,9 +101,29 @@ func TestProgressWithNoEventsWritesNothing(t *testing.T) {
 	close(events)
 
 	var out bytes.Buffer
-	Progress(&out, events)
+	Progress(&out, events, 0)
 
 	if out.Len() != 0 {
 		t.Errorf("wrote %q for an empty scan", out.String())
+	}
+}
+
+// Every domain starts at once, and their names together are wider than 80 columns.
+func TestProgressStaysOnOneRow(t *testing.T) {
+	for _, width := range []int{1, 20, 80} {
+		events := make(chan model.ScanEvent, ProgressBufferSize)
+		for _, src := range model.AllSources() {
+			events <- model.ScanEvent{Source: src, State: model.ScanRunning}
+		}
+		close(events)
+
+		var out bytes.Buffer
+		Progress(&out, events, width)
+
+		for _, frame := range strings.Split(out.String(), "\r") {
+			if got := textwidth.Of(frame); got >= width {
+				t.Errorf("at width %d a frame takes %d columns: %q", width, got, frame)
+			}
+		}
 	}
 }

@@ -192,3 +192,27 @@ func TestOriginPath(t *testing.T) {
 		}
 	}
 }
+
+// The checker reads a commented-out block as no block, so the fix has to add one.
+func TestACommentedOutLineIsNotAlreadyThere(t *testing.T) {
+	f := model.NewFinding("sysctl.module-dccp", "t", model.SeverityLow, model.SourceSysctl, model.RemediationAuto,
+		model.WithEvidence("config", "/etc/modprobe.d/hostveil.conf"), model.WithEvidence("module", "dccp"))
+	fx, err := buildModuleBlock(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const line = "install dccp /bin/false\n"
+	out, err := fx.Actions[0].Transform([]byte("# " + line))
+	if err != nil || string(out) != "# "+line+line {
+		t.Errorf("module block: got %q, %v", out, err)
+	}
+	if again, _ := fx.Actions[0].Transform(out); string(again) != string(out) {
+		t.Errorf("a second apply changed the file: %q", again)
+	}
+
+	rule := "-w /etc/passwd -p wa -k x"
+	out, err = addAuditRules("", []string{rule})([]byte("# " + rule + "\n"))
+	if err != nil || string(out) != "# "+rule+"\n"+rule+"\n" {
+		t.Errorf("audit rule: got %q, %v", out, err)
+	}
+}

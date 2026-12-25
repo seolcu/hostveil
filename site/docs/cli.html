@@ -362,7 +362,7 @@ hostveil ai-context --clear       # remove it</code></pre></div>
                   <tr><td><code>0</code></td><td>Success. For <code>scan</code>, there is no unfixed HIGH finding. For <code>update --check</code>, nothing newer is available.</td></tr>
                   <tr><td><code>1</code></td><td><code>scan</code> found an unfixed HIGH finding, or a command failed. <code>fix --all</code> also uses it if any fix failed or you interrupted it.</td></tr>
                   <tr><td><code>2</code></td><td>Usage error, such as an unknown command or flag.</td></tr>
-                  <tr><td><code>3</code></td><td>A domain failed completely during <code>scan</code>. Skipped and partly checked domains do not cause this. The <code>triage</code> add-on uses <code>3</code> for a sign of compromise.</td></tr>
+                  <tr><td><code>3</code></td><td>A domain failed completely during <code>scan</code>, or you interrupted the scan. Skipped and partly checked domains do not cause this. The <code>triage</code> add-on uses <code>3</code> for a sign of compromise.</td></tr>
                   <tr><td><code>10</code></td><td><code>update --check</code> found a newer release.</td></tr>
                 </tbody>
               </table>

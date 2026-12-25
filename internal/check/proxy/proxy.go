@@ -394,7 +394,7 @@ func nginxFiles(root string) (files, unread []string) {
 			if len(fields) != 2 || fields[0] != "include" {
 				continue
 			}
-			pattern := fields[1]
+			pattern := strings.Trim(fields[1], `"'`)
 			if !filepath.IsAbs(pattern) {
 				pattern = filepath.Join(root, pattern)
 			}

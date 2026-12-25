@@ -157,6 +157,17 @@ func moduleBlockEffect(f model.Finding) string {
 	return "the next reboot"
 }
 
+// hasLine reports whether text has the line, ignoring space around it. A
+// commented-out copy does not count, because nothing reads it.
+func hasLine(text, line string) bool {
+	for _, l := range strings.Split(text, "\n") {
+		if strings.TrimSpace(l) == line {
+			return true
+		}
+	}
+	return false
+}
+
 func buildModuleBlock(f model.Finding) (Fix, error) {
 	path, module := f.Evidence["config"], f.Evidence["module"]
 	if path == "" || module == "" {
@@ -173,7 +184,7 @@ func buildModuleBlock(f model.Finding) (Fix, error) {
 		TakesEffectOn:   moduleBlockEffect(f),
 		Transform: func(in []byte) ([]byte, error) {
 			line := "install " + module + " /bin/false"
-			if strings.Contains(string(in), line) {
+			if hasLine(string(in), line) {
 				return in, nil
 			}
 			out := append([]byte(nil), bytes.TrimRight(in, "\n")...)

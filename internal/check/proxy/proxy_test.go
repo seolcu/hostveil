@@ -299,3 +299,14 @@ func TestDeeplyNestedIncludesAreRead(t *testing.T) {
 		t.Errorf("listing = %v, unread = %v; want n20.conf read", listing, unread)
 	}
 }
+
+func TestAQuotedNginxIncludeIsFollowed(t *testing.T) {
+	root := nginxRoot(t, map[string]string{
+		"nginx.conf":        "include \"conf.d/*.conf\";\n",
+		"conf.d/files.conf": "autoindex on;\n",
+	})
+	_, listing, unread := auditNginx(root)
+	if len(listing) != 1 || len(unread) != 0 {
+		t.Errorf("listing = %v, unread = %v; want the included file and no gap", listing, unread)
+	}
+}

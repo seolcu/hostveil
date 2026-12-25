@@ -5,6 +5,7 @@ package compose
 import (
 	"context"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -540,6 +541,9 @@ func ruleHostUserNamespace(s compose.Service) (model.Finding, bool) {
 	return model.Finding{}, false
 }
 
+// variableRef is a value that is one unbraced Compose variable.
+var variableRef = regexp.MustCompile(`^\$[A-Za-z_][A-Za-z0-9_]*$`)
+
 func ruleInlineSecret(s compose.Service) (model.Finding, bool) {
 	// The environment as written: a value substituted from .env or inlined from
 	// an env_file is not in the compose file.
@@ -555,6 +559,11 @@ func ruleInlineSecret(s compose.Service) (model.Finding, bool) {
 	for _, k := range keys {
 		v := env[k]
 		if !secretkey.Matches(k) || !secretkey.LooksLiteral(v) {
+			continue
+		}
+		// NAME_FILE holds the path of a mounted secret, and $NAME is a reference
+		// like ${NAME}.
+		if (strings.HasSuffix(strings.ToUpper(k), "_FILE") && strings.HasPrefix(v, "/")) || variableRef.MatchString(v) {
 			continue
 		}
 		return f("dr005", "Password or key written in the Compose file", model.SeverityHigh, model.RemediationReview, s.Name,
