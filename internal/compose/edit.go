@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -74,7 +75,22 @@ func (d *Doc) Bytes() ([]byte, error) {
 	if hasMoreDocuments(d.src) {
 		return nil, fmt.Errorf("the file holds several YAML documents and this edit would drop all but the first")
 	}
+	// yaml.v3 also drops leading blank lines of a folded scalar when it writes
+	// one, which changes the value.
+	if !sameValue(d.root, full) {
+		return nil, fmt.Errorf("re-encoding this file would change values this edit does not touch")
+	}
 	return full, nil
+}
+
+// sameValue reports whether encoded decodes to the value root holds. A tree that
+// does not decode, such as one with a duplicate key, has nothing to compare.
+func sameValue(root *yaml.Node, encoded []byte) bool {
+	var want, got any
+	if root.Decode(&want) != nil {
+		return true
+	}
+	return yaml.Unmarshal(encoded, &got) == nil && reflect.DeepEqual(got, want)
 }
 
 // minimal returns the text edit of the source, if it is equivalent to full.

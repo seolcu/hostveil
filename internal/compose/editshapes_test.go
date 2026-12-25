@@ -3,6 +3,8 @@ package compose
 import (
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // A compose file can hold several YAML documents. The editor reads the first,
@@ -75,5 +77,34 @@ func TestReadOnlyRootfsKeepsASingleStringTmpfs(t *testing.T) {
 		if !strings.Contains(string(out), want) {
 			t.Errorf("%q is missing:\n%s", want, out)
 		}
+	}
+}
+
+// A flow-style service forces the re-encode, and yaml.v3 writes this folded
+// scalar back without its leading blank line.
+func TestReencodingNeverChangesAnotherServicesValue(t *testing.T) {
+	src := "services:\n  web: {image: nginx}\n  db:\n    command: >2-\n\n        run\n"
+	d, err := Load([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AddSecurityOpt("web", "no-new-privileges:true"); err != nil {
+		t.Fatal(err)
+	}
+	out, err := d.Bytes()
+	if err != nil {
+		return // refusing keeps the file as it was
+	}
+	var before, after struct {
+		Services map[string]struct{ Command string }
+	}
+	if err := yaml.Unmarshal([]byte(src), &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(out, &after); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := after.Services["db"].Command, before.Services["db"].Command; got != want {
+		t.Errorf("db command = %q, want %q\n%s", got, want, out)
 	}
 }
