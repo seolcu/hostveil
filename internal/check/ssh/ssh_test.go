@@ -600,3 +600,12 @@ func TestAMatchBlockInAnIncludeEndsWithThatFile(t *testing.T) {
 		t.Errorf("the Match block must still be reported as a gap, got %v", gaps.matchIn)
 	}
 }
+
+func TestClientAliveIntervalAcceptsTimeUnits(t *testing.T) {
+	for value, flagged := range map[string]bool{"5m": false, "300": false, "60s": false, "10m": true, "0": true} {
+		cfg := sshdConfig{values: map[string]string{"clientaliveinterval": value}}
+		if _, got := idsOf(auditConfig(cfg, "x"))["ssh.clientaliveinterval"]; got != flagged {
+			t.Errorf("ClientAliveInterval %s: flagged = %v, want %v", value, got, flagged)
+		}
+	}
+}

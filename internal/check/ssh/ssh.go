@@ -479,7 +479,10 @@ func auditConfig(cfg sshdConfig, path string) []model.Finding {
 		{"ssh.clientaliveinterval", "ClientAliveInterval", "300", "0", "SSH does not check whether " +
 			"idle clients are still there", "Without " +
 			"ClientAliveInterval, a session whose client has gone can stay open for a long time and " +
-			"looks the same as one in use.", model.SeverityLow, model.RemediationAuto, func(v string) bool { return atoiDefault(v, 0) == 0 || atoiDefault(v, 0) > 300 }},
+			"looks the same as one in use.", model.SeverityLow, model.RemediationAuto, func(v string) bool {
+			secs, ok := parseSSHDuration(v)
+			return !ok || secs == 0 || secs > 300
+		}},
 		{"ssh.fingerprinthash", "FingerprintHash", "sha256", "sha256", "SSH does not use SHA-256 for " +
 			"key fingerprints", "A " +
 			"fingerprint lets you check that a key is the one you expect. MD5 fingerprints are " +
