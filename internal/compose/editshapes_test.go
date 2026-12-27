@@ -159,12 +159,17 @@ func TestEditorsRejectUnexpectedNodeKinds(t *testing.T) {
 	})
 
 	t.Run("mapping tmpfs", func(t *testing.T) {
-		d := loadOrFail(t, "services:\n  a:\n    image: x\n    tmpfs:\n      /tmp: size=10m\n")
+		const src = "services:\n  a:\n    image: x\n    tmpfs:\n      /tmp: size=10m\n"
+		d := loadOrFail(t, src)
 		if err := d.SetReadOnlyRootfs("a", []string{"/tmp"}); err == nil {
 			t.Fatal("SetReadOnlyRootfs accepted a mapping tmpfs")
 		}
-		if _, err := d.Bytes(); err != nil {
+		out, err := d.Bytes()
+		if err != nil {
 			t.Fatalf("Bytes after rejected edit: %v", err)
+		}
+		if strings.Contains(string(out), "read_only") {
+			t.Fatalf("failed SetReadOnlyRootfs mutated read_only:\n%s", out)
 		}
 	})
 
@@ -237,13 +242,67 @@ func TestEditorsRefuseAliasedAnchors(t *testing.T) {
 			src:  "services:\n  a:\n    volumes:\n      - &v /etc:/e\n  b:\n    volumes:\n      - *v\n",
 			edit: func(d *Doc) error { return d.SetVolumeReadOnly("a", "/etc") },
 		},
+		{
+			name: "remove key shadowing earlier anchor",
+			src:  "x: &p false\nservices:\n  a:\n    privileged: &p true\n  b:\n    privileged: *p\n",
+			edit: func(d *Doc) error { return d.RemoveKey("a", "privileged") },
+		},
+		{
+			name: "remove key with anchored key node",
+			src:  "services:\n  a:\n    &k privileged: true\n  b:\n    other: *k\n",
+			edit: func(d *Doc) error { return d.RemoveKey("a", "privileged") },
+		},
+		{
+			name: "remove key with nested anchored descendant",
+			src:  "services:\n  a:\n    deploy:\n      nested: &n 1\n  b:\n    other: *n\n",
+			edit: func(d *Doc) error { return d.RemoveKey("a", "deploy") },
+		},
+		{
+			name: "remove seq item shadowing earlier anchor",
+			src:  "x: &v /other:/other\nservices:\n  a:\n    volumes:\n      - &v /var/run/docker.sock:/var/run/docker.sock\n      - /tmp:/tmp\n  b:\n    volumes:\n      - *v\n",
+			edit: func(d *Doc) error { return d.RemoveVolume("a", "/var/run/docker.sock") },
+		},
+		{
+			name: "remove seq item with anchored entry",
+			src:  "services:\n  a:\n    volumes:\n      - &sock /var/run/docker.sock:/var/run/docker.sock\n      - /tmp:/tmp\n  b:\n    volumes:\n      - *sock\n",
+			edit: func(d *Doc) error { return d.RemoveVolume("a", "/var/run/docker.sock") },
+		},
+		{
+			name: "remove sole seq item with nested anchored descendant",
+			src:  "services:\n  a:\n    volumes:\n      - type: bind\n        source: &src /var/run/docker.sock\n        target: /var/run/docker.sock\n  b:\n    other: *src\n",
+			edit: func(d *Doc) error { return d.RemoveVolume("a", "/var/run/docker.sock") },
+		},
+		{
+			name: "set scalar replacing nested anchored descendant",
+			src:  "services:\n  a:\n    restart:\n      nested: &r always\n  b:\n    restart: *r\n",
+			edit: func(d *Doc) error { return d.SetScalar("a", "restart", "unless-stopped") },
+		},
+		{
+			name: "bind port replacing anchored host_ip",
+			src:  "x: &ip 127.0.0.1\nservices:\n  a:\n    ports:\n      - published: \"80\"\n        target: 80\n        host_ip: &ip 0.0.0.0\n  b:\n    other: *ip\n",
+			edit: func(d *Doc) error { return d.BindPortLoopback("a", "80") },
+		},
+		{
+			name: "set volume read-only replacing anchored read_only",
+			src:  "x: &ro true\nservices:\n  a:\n    volumes:\n      - type: bind\n        source: /etc\n        target: /e\n        read_only: &ro false\n  b:\n    other: *ro\n",
+			edit: func(d *Doc) error { return d.SetVolumeReadOnly("a", "/etc") },
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			d := loadOrFail(t, tc.src)
-			if err := tc.edit(d); err == nil {
+			err := tc.edit(d)
+			if err == nil {
 				t.Fatalf("expected error editing aliased anchor")
 			}
+			if !strings.Contains(err.Error(), "shared through a YAML anchor") {
+				t.Fatalf("error = %q, want anchorError", err)
+			}
+			out, err := d.Bytes()
+			if err != nil {
+				t.Fatalf("Bytes after rejected edit: %v", err)
+			}
+			assertOnlyServiceChanged(t, "a", []byte(tc.src), out)
 		})
 	}
 }

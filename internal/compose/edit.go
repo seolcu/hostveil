@@ -299,6 +299,41 @@ func (d *Doc) isAliased(anchor string) bool {
 	return hasAlias(d.root, anchor)
 }
 
+// hasAliasedAnchor reports whether n or any node under it carries an anchor
+// referenced by an alias in the document.
+func (d *Doc) hasAliasedAnchor(n *yaml.Node) bool {
+	if n == nil {
+		return false
+	}
+	if d.isAliased(n.Anchor) {
+		return true
+	}
+	for _, c := range n.Content {
+		if d.hasAliasedAnchor(c) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *Doc) checkSeqEditable(svc *yaml.Node, service, key string) error {
+	seq := mapGet(svc, key)
+	if seq == nil {
+		return nil
+	}
+	switch seq.Kind {
+	case yaml.AliasNode:
+		return aliasError(key + " of service " + service)
+	case yaml.ScalarNode, yaml.SequenceNode:
+		if d.isAliased(seq.Anchor) {
+			return anchorError(key + " of service " + service)
+		}
+		return nil
+	default:
+		return fmt.Errorf("%s of service %q is not a YAML sequence", key, service)
+	}
+}
+
 func hasAlias(n *yaml.Node, anchor string) bool {
 	if n == nil {
 		return false
@@ -357,28 +392,19 @@ func (d *Doc) addSeqItem(service, key, opt string) error {
 		seq.Content = append(seq.Content, scalar(opt))
 		return nil
 	}
-	switch seq.Kind {
-	case yaml.AliasNode:
-		return aliasError(key + " of service " + service)
-	case yaml.ScalarNode:
-		if d.isAliased(seq.Anchor) {
-			return anchorError(key + " of service " + service)
-		}
+	if err := d.checkSeqEditable(svc, service, key); err != nil {
+		return err
+	}
+	if seq.Kind == yaml.ScalarNode {
 		// Either an empty key or the single-string form, as in `tmpfs: /run`.
 		// Children added to a scalar node are not encoded.
 		list := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
-		if seq.Tag != "!!null" {
+		if seq.ShortTag() != "!!null" {
 			list.Content = append(list.Content, seq)
 		}
 		d.minimalOff = true
 		mapSet(svc, key, list)
 		seq = list
-	case yaml.SequenceNode:
-		if d.isAliased(seq.Anchor) {
-			return anchorError(key + " of service " + service)
-		}
-	default:
-		return fmt.Errorf("%s of service %q is not a YAML sequence", key, service)
 	}
 	for _, item := range seq.Content {
 		if item.Kind == yaml.ScalarNode && normalizeOpt(item.Value) == normalizeOpt(opt) {
@@ -429,7 +455,7 @@ func (d *Doc) setTyped(service, key, value, tag string) error {
 	}
 	node := &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: value}
 	if v := mapGet(svc, key); v != nil {
-		if d.isAliased(v.Anchor) {
+		if d.hasAliasedAnchor(v) {
 			return anchorError(key + " of service " + service)
 		}
 		if v.Kind == yaml.ScalarNode {
@@ -490,13 +516,14 @@ func (d *Doc) BindPortLoopback(service, hostPort string) error {
 		case yaml.MappingNode:
 			if hp := mapGet(entry, "published"); hp != nil && hp.Kind == yaml.ScalarNode && strings.Trim(hp.Value, `"`) == hostPort {
 				hostIP := ""
-				if ipNode := mapGet(entry, "host_ip"); ipNode != nil && ipNode.Kind == yaml.ScalarNode {
+				ipNode := mapGet(entry, "host_ip")
+				if ipNode != nil && ipNode.Kind == yaml.ScalarNode {
 					hostIP = strings.TrimSpace(ipNode.Value)
 				}
 				if !(Port{HostIP: hostIP, Published: true}).ExposedOnAllInterfaces() {
 					continue
 				}
-				if d.isAliased(entry.Anchor) {
+				if d.isAliased(entry.Anchor) || d.hasAliasedAnchor(ipNode) {
 					return anchorError("ports of service " + service)
 				}
 				loopback := "127.0.0.1"
@@ -526,6 +553,9 @@ func (d *Doc) RemoveKey(service, key string) error {
 	for i := 0; i+1 < len(svc.Content); i += 2 {
 		if svc.Content[i].Kind != yaml.ScalarNode || svc.Content[i].Value != key {
 			continue
+		}
+		if d.hasAliasedAnchor(svc.Content[i]) || d.hasAliasedAnchor(svc.Content[i+1]) {
+			return anchorError(key + " of service " + service)
 		}
 		d.recordDelete(svc.Content[i].Line, blockEndLine(svc.Content[i+1]))
 		svc.Content = append(svc.Content[:i:i], svc.Content[i+2:]...)
@@ -561,6 +591,9 @@ func (d *Doc) RemoveSeqItem(service, key string, match func(*yaml.Node) bool) er
 		}
 		if len(seq.Content) == 1 {
 			return d.RemoveKey(service, key)
+		}
+		if d.hasAliasedAnchor(item) {
+			return anchorError(key + " of service " + service)
 		}
 		d.recordDelete(item.Line, blockEndLine(item))
 		seq.Content = append(seq.Content[:i:i], seq.Content[i+1:]...)
@@ -634,8 +667,12 @@ func (d *Doc) SetVolumeReadOnly(service, source string) error {
 			rewritten := shortVolumeReadOnly(entry.Value)
 			d.recordReplace(entry, renderRaw(rewritten, entry.Style))
 			entry.Value = rewritten
+			entry.Tag = "!!str"
 			return nil
 		case yaml.MappingNode:
+			if d.hasAliasedAnchor(mapGet(entry, "read_only")) {
+				return anchorError("volumes of service " + service)
+			}
 			// As in BindPortLoopback, the long form is left to the re-encode.
 			d.minimalOff = true
 			mapSet(entry, "read_only", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
@@ -718,6 +755,11 @@ func (d *Doc) SetReadOnlyRootfs(service string, tmpfs []string) error {
 		}
 		mapSet(svc, "tmpfs", seq)
 		return nil
+	}
+	if len(tmpfs) > 0 {
+		if err := d.checkSeqEditable(svc, service, "tmpfs"); err != nil {
+			return err
+		}
 	}
 	if err := d.SetBool(service, "read_only", true); err != nil {
 		return err
