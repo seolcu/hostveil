@@ -33,8 +33,8 @@
      TestKoreanTypographyRetracksEveryWideLabel keeps the selector list below
      in step with styles.css and docs.css. */
   --track-ko-label: 0.02em;
-  --font-display: "Noto Sans KR", "Space Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
-  --font-body: "Noto Sans KR", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "Apple SD Gothic Neo", "Noto Sans CJK KR", "Malgun Gothic", "맑은 고딕", sans-serif;
+  --font-display: "Noto Sans KR", "Space Grotesk", "Space Grotesk Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-body: "Noto Sans KR", "IBM Plex Sans", "IBM Plex Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "Apple SD Gothic Neo", "Noto Sans CJK KR", "Malgun Gothic", "맑은 고딕", sans-serif;
 }
 
 /* Labels set in --font-mono. That stack has no Korean face, so their Hangul
