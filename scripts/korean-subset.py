@@ -4,8 +4,8 @@
     pip install fonttools brotli
     python3 scripts/korean-subset.py
 
-The site uses the reader's system font. For Hangul that differs on every
-machine, so the Korean pages carry Noto Sans KR.
+The site's Latin webfonts have no Hangul, and the system font for it differs on
+every machine, so the Korean pages carry Noto Sans KR.
 
 The full face is megabytes, so this keeps only the syllables the site uses. A
 new syllable then falls back to a system font in the middle of a word. The
@@ -13,7 +13,7 @@ script writes a manifest of what it built, and internal/docs/koreanfont_test.go
 fails when a page uses a syllable outside it.
 
 Every @font-face in site/korean.css has a unicode-range of the Hangul blocks,
-so Latin text keeps the system face and is left out of the subset.
+so Latin text keeps the site's Latin faces and is left out of the subset.
 
 woff2 output depends on the fonttools and brotli versions, so the result is not
 byte-reproducible and is not in the `git diff --exit-code site/` gate.

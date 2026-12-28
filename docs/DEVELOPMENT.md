@@ -83,6 +83,12 @@ git diff site/            # review, then commit the regenerated HTML
 CSS, JavaScript and `site/assets/` are not generated. Edit them directly in
 `site/`.
 
+The site loads nothing from another host, so that a visit does not give the
+reader's IP address to anyone else. `internal/docs/webfont_test.go` fails when a
+page, stylesheet or script would. The fonts are in `site/assets/fonts/`;
+`sources.txt` there lists the origin, version and license of each one and how to
+update it.
+
 ## Demo VM
 
 `demo/` builds an Ubuntu server with weak settings and installs Hostveil in it

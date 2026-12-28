@@ -1,0 +1,24 @@
+# The Latin and Greek webfonts of the site: file, version, digest, license and
+# the address it was downloaded from.
+#
+# The files are the ones Google Fonts serves, unmodified. Do not subset or
+# convert them again: "Plex" is a Reserved Font Name, so a changed file could not
+# keep the name. The licenses come from the google/fonts repository.
+#
+# To update one, request the family from the Google Fonts css2 API with a current
+# browser User-Agent, download the file for the same subset, and change its row
+# here. internal/docs/webfont_test.go compares the files with these rows.
+#
+# Noto Sans KR is version 2.004, subset from the google/fonts repository by
+# scripts/korean-subset.py. coverage.txt records its source and digests.
+
+font IBMPlexSans-greek.woff2 version:3.201 sha256:f598dd0700f155e2facfaa8ecfacace397d4c2c153e9ce37ab7ad310e8505bc2 license:IBMPlexSans-OFL.txt
+  https://fonts.gstatic.com/s/ibmplexsans/v23/zYXzKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1syxdKYbABA.woff2
+font IBMPlexSans-latin.woff2 version:3.201 sha256:e2291e842cf5af167122a22881a740c7f2dda7716f1e8cd76680264f4a859470 license:IBMPlexSans-OFL.txt
+  https://fonts.gstatic.com/s/ibmplexsans/v23/zYXzKVElMYYaJe8bpLHnCwDKr932-G7dytD-Dmu1syxeKYY.woff2
+font JetBrainsMono-greek.woff2 version:2.211 sha256:0a557721b1f8b36d3f3f84442689a71ca4a744300abcb46a1953f51bfc663b66 license:JetBrainsMono-OFL.txt
+  https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxPcwhsk.woff2
+font JetBrainsMono-latin.woff2 version:2.211 sha256:83c005d49d8a6a50474c73a5a36ac0468076e9c4a29da7bdb14995d80560a5be license:JetBrainsMono-OFL.txt
+  https://fonts.gstatic.com/s/jetbrainsmono/v24/tDbv2o-flEEny0FZhsfKu5WU4zr3E_BX0PnT8RD8yKwBNntkaToggR7BYRbKPxDcwg.woff2
+font SpaceGrotesk-latin.woff2 version:2.000 sha256:0640890476fc1198ab4de571fb658de443c4d85b66466ec09534a8737ab1ce9d license:SpaceGrotesk-OFL.txt
+  https://fonts.gstatic.com/s/spacegrotesk/v22/V8mDoQDjQSkFtoMM3T6r8E7mPbF4Cw.woff2
