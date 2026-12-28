@@ -37,6 +37,20 @@
   --font-body: "Noto Sans KR", "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Roboto, "Helvetica Neue", Arial, "Apple SD Gothic Neo", "Noto Sans CJK KR", "Malgun Gothic", "맑은 고딕", sans-serif;
 }
 
+/* Labels set in --font-mono. That stack has no Korean face, so their Hangul
+   would fall to the system's fixed-width CJK font.
+   TestKoreanMonoLabelsUseTheKoreanFace keeps the list complete. */
+.score-card span,
+.copy-btn,
+figcaption strong,
+.rt-version,
+.docs-nav-group > p,
+.docs-sidebar-toggle,
+.docs-breadcrumb,
+.callout .callout-label {
+  font-family: "Noto Sans KR", var(--font-mono);
+}
+
 body {
   line-height: 1.72;
   word-break: keep-all;

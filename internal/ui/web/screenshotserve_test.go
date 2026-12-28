@@ -16,11 +16,7 @@ import (
 // TestScreenshotServe serves the dashboard over uitest.PublishedReport so
 // site/assets/web.png can be re-taken, and is skipped otherwise. Only
 // /api/result is replaced, and that override answers without the token.
-//
-//	HOSTVEIL_SCREENSHOT_ADDR=127.0.0.1:8788 go test ./internal/ui/web -run TestScreenshotServe
-//	firefox --headless --no-remote --profile "$(mktemp -d)" \
-//	        --window-size=1400,900 --screenshot site/assets/web.png \
-//	        "$(the URL it prints)"
+// docs/DEVELOPMENT.md has the commands.
 func TestScreenshotServe(t *testing.T) {
 	addr := os.Getenv("HOSTVEIL_SCREENSHOT_ADDR")
 	if addr == "" {

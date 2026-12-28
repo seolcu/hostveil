@@ -151,7 +151,6 @@ While a scan runs, #axes shows this one row across every grid track. */
 Persistent, because a score from a partial scan must keep saying so. */
 .domains {
   flex: 0 0 auto; padding: 7px 18px; border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--med) 6%, var(--ink));
   color: var(--med); font: 11.5px/1.45 var(--mono); display: flex; flex-wrap: wrap; gap: 4px 16px;
 }
 .domains[hidden] { display: none; }
@@ -214,7 +213,8 @@ ul { list-style: none; margin: 0; padding: 0; }
 .chip.on { color: var(--ink); background: var(--accent); border-color: var(--accent); }
 .chip.c-high {
   color: var(--sev);
-  background: color-mix(in srgb, var(--sev) 10%, var(--ink-2));
+  /* A stronger tint, or Ink2 under it, puts High below 4.5:1. */
+  background: color-mix(in srgb, var(--sev) 5%, var(--ink));
   border-color: color-mix(in srgb, var(--sev) 38%, var(--line));
 }
 .chip.c-med {
@@ -226,6 +226,8 @@ ul { list-style: none; margin: 0; padding: 0; }
   color: var(--sev);
   border-color: color-mix(in srgb, var(--sev) 40%, var(--line));
 }
+/* Low is below 3.5:1 on the Ink3 that other chips take on hover. */
+.chip.c-low:hover { background: var(--ink-2); }
 .chip.c-high.on, .chip.c-med.on {
   background: var(--sev); border-color: var(--sev); color: var(--ink);
 }
@@ -274,6 +276,13 @@ clears 4.5:1 on every palette (TestChromeIsDistinguishable). */
 /* A fix applied and not yet in force. It keeps its severity color, because the
 score still charges it. */
 .finding.pending .title .rem { color: var(--accent); }
+/* On the selected row's Ink3 these colors are below 4.5:1 in some theme, so
+each takes some Bone there. */
+.finding.active.high .sev { color: color-mix(in srgb, var(--crit) 75%, var(--bone)); }
+.finding.active.low .sev { color: color-mix(in srgb, var(--low) 55%, var(--bone)); }
+.finding.active:not(.pending) .title .rem.rem-manual { color: color-mix(in srgb, var(--manual) 85%, var(--bone)); }
+.finding.active:not(.pending) .title .rem.rem-unavailable { color: color-mix(in srgb, var(--unavail) 75%, var(--bone)); }
+.finding.active .svc { color: color-mix(in srgb, var(--slate) 75%, var(--bone)); }
 /* Service can hold a full image reference, which would widen the pane past the
 viewport. The title keeps priority and this truncates. */
 .finding .svc, .over-jump-row .svc {
@@ -322,7 +331,7 @@ viewport. The title keeps priority and this truncates. */
 }
 .over-chip.sev-high {
   color: var(--sev);
-  background: color-mix(in srgb, var(--sev) 12%, var(--ink-2));
+  background: color-mix(in srgb, var(--sev) 5%, var(--ink));
   border-color: color-mix(in srgb, var(--sev) 45%, var(--line));
 }
 .over-chip.sev-medium {
@@ -499,6 +508,10 @@ summary:focus-visible,
 .rail .dom.na:hover .n, .rail .dom.na:hover .s,
 .rail .dom.na.on .n, .rail .dom.na.on .s { color: var(--bone); }
 .rail .dom.partial .s { color: var(--med); }
+/* The red and orange bands are below 4.5:1 on the raised row without Bone. */
+.rail .dom:is(:hover, .on):not(.partial) .s:is(.b-crit, .b-high) {
+  color: color-mix(in srgb, var(--c) 75%, var(--bone));
+}
 .rail .dom .meter { grid-column: 1 / -1; width: 100%; height: 5px; }
 /* The severity mix is the row's tooltip (see renderRail), so that every domain
 fits a laptop screen. */
@@ -536,7 +549,6 @@ fits a laptop screen. */
   .axis-label { width: 64px; font-size: 9px; }
   .axis .meter { width: 34px; flex: 0 1 34px; min-width: 22px; }
   .axis-val { min-width: 24px; font-size: 10.5px; }
-  .axis-after { display: none; }
   .domains { padding: 6px 12px; font-size: 11px; }
   .finding { grid-template-columns: auto 34px minmax(0, 1fr); gap: 8px; padding: 9px 12px 9px 10px; }
   .finding .svc { grid-column: 3; max-width: none; margin-top: -4px; }

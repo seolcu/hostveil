@@ -261,6 +261,12 @@
   color: var(--paper-muted);
 }
 
+/* .docs-prose strong outranks the caption rule, and its Text color is unreadable
+on the dark caption. */
+.docs-prose figcaption strong {
+  color: var(--inst-accent);
+}
+
 .docs-prose strong {
   color: var(--text);
 }
