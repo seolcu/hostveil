@@ -5,8 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Hostveil: security checks and fixes for self-hosted Linux servers</title>
     <meta name="description" content="Hostveil finds insecure settings on a Linux home server (Docker Compose, SSH, firewall, updates), explains them, and fixes them with a preview, a backup and rollback.">
-    <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0b0d0e" media="(prefers-color-scheme: dark)">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
     <meta property="og:title" content="Hostveil: security checks for self-hosted servers">
     <meta property="og:description" content="A local program that finds insecure settings on your Linux home server, explains them, and fixes them with a preview, a backup and rollback.">
     <meta property="og:type" content="website">
@@ -71,7 +74,6 @@
       <section class="hero" id="top">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <p class="eyebrow">Guided security hardening for self-hosters</p>
             <h1>Security checks and safe fixes for self-hosted servers</h1>
             <p class="lede">Hostveil finds insecure settings on a self-hosted Linux server and explains each one. You see every change before it is made, and file changes can be rolled back.</p>
             <div class="hero-actions" aria-label="Primary actions">
@@ -111,28 +113,23 @@
       <section class="section" id="features">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">Features</p>
             <h2>Checks, explanations and fixes</h2>
             <p>Hostveil sorts what it finds by severity and shows how to fix each problem.</p>
           </div>
           <div class="feature-grid">
             <article class="feature-card">
-              <span class="card-kicker">Explanations</span>
               <h3>What each problem means</h3>
               <p>Each finding says what an attacker could do with it and how to fix it. A score from 0 to 100 shows how the whole host is doing.</p>
             </article>
             <article class="feature-card">
-              <span class="card-kicker">Reversible fixes</span>
               <h3>Fixes with a preview and a backup</h3>
               <p>Hostveil shows the exact change and backs up the file before writing it. <code>hostveil rollback</code> restores the original. A fix that runs a command, such as a package upgrade, cannot be rolled back, and Hostveil says so.</p>
             </article>
             <article class="feature-card">
-              <span class="card-kicker">Runs locally</span>
               <h3>Checks that stay on your server</h3>
               <p>Hostveil reads your Compose files and system configuration on the server itself. Most checks need nothing else installed.</p>
             </article>
             <article class="feature-card accent-card">
-              <span class="card-kicker">Optional</span>
               <h3>CVE scanning and AI explanations</h3>
               <p>If Trivy is installed, Hostveil also looks for known vulnerabilities in container images and host packages. AI explanations are off until you ask for them, and use a model on your own machine by default.</p>
             </article>
@@ -143,7 +140,6 @@
       <section class="section split-section" id="checks">
         <div class="container split-grid">
           <div>
-            <p class="eyebrow">Coverage</p>
             <h2>Misconfigurations that lead to break-ins</h2>
             <p>One scan covers problems such as a database open to the network, root login over SSH, a missing firewall and packages without security updates.</p>
           </div>
@@ -167,7 +163,6 @@
       <section class="section dark-section" id="screenshots">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">Product</p>
             <h2>Terminal UI and web dashboard</h2>
             <p>Work in the terminal, or open the dashboard in a browser. Both show the same findings and can apply and roll back the same fixes.</p>
           </div>
@@ -187,7 +182,6 @@
       <section class="section" id="measured">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">Measured</p>
             <h2>Measurements with other tools</h2>
             <p>To check the fixes independently, a test server was measured with Lynis, Docker's CIS benchmark and a TCP port scan from a container on the Docker bridge. "Before" is the server set up with insecure settings, and "Reviewed" is the same server after the Auto and Review fixes and service restarts, on September 11, 2026.</p>
           </div>
@@ -252,7 +246,6 @@
       <section class="section" id="roadmap">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">Roadmap</p>
             <h2>Planned coverage</h2>
             <p>These are some of the domains added since version 3.0, and what is planned next.</p>
           </div>
@@ -272,7 +265,6 @@
       <section class="section flow-section">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">Workflow</p>
             <h2>Four steps from scan to rollback</h2>
           </div>
           <ol class="flow-list">
@@ -287,7 +279,6 @@
       <section class="section install-section" id="install">
         <div class="container install-grid">
           <div>
-            <p class="eyebrow">Install</p>
             <h2>One-line install</h2>
             <p>The installer downloads the latest release, verifies its checksum and installs it. Trivy is optional and can be added later.</p>
             <div class="button-row">
@@ -315,7 +306,6 @@ hostveil fix --all</code></pre>
       <section class="section faq-section" id="faq">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">FAQ</p>
             <h2>Common questions</h2>
           </div>
           <div class="faq-grid">
