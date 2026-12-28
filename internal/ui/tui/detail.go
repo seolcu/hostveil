@@ -32,11 +32,24 @@ func (m *appModel) detailHeaderRows(f model.Finding, w int) []string {
 	s := m.sty()
 	head := lipgloss.NewStyle().Foreground(s.severityColor(f.Severity)).Bold(true).Render(strings.ToUpper(f.Severity.String())) +
 		"  " + s.brand.Render(truncate(f.Title, max(1, w-lipgloss.Width(f.Severity.String())-2)))
-	meta := strings.ToUpper(f.ID + "  ·  " + f.Remediation.String())
+	idPart := strings.ToUpper(f.ID)
+	remPart := strings.ToUpper(f.Remediation.String())
+	svcPart := ""
 	if f.Service != "" {
-		meta += "  ·  SERVICE: " + f.Service
+		svcPart = "  ·  SERVICE: " + f.Service
 	}
-	return []string{head, s.dim.Render(truncate(meta, w)), ""}
+	prefixW := lipgloss.Width(idPart + "  ·  " + remPart)
+	var metaRow string
+	if prefixW <= w {
+		rem := w - prefixW
+		metaRow = s.dim.Render(idPart+"  ·  ") + s.kindStyle(f).Render(remPart)
+		if svcPart != "" && rem > 0 {
+			metaRow += s.dim.Render(truncate(svcPart, rem))
+		}
+	} else {
+		metaRow = s.dim.Render(truncate(idPart+"  ·  "+remPart+svcPart, w))
+	}
+	return []string{head, metaRow, ""}
 }
 
 // detailFactsRows is everything a finding says about itself: what it means, how to
