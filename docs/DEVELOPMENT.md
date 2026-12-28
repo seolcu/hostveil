@@ -180,13 +180,14 @@ again:
 ```bash
 HOSTVEIL_SCREENSHOT_ADDR=127.0.0.1:8788 HOSTVEIL_SCREENSHOT_SECONDS=120 \
   go test ./internal/ui/web -run TestScreenshotServe -v      # prints a URL
-firefox --headless --no-remote --profile "$(mktemp -d)" \
-        --window-size=1500,760 --screenshot /tmp/web.png "<the URL>"
-cp /tmp/web.png site/assets/web.png
+chromium --headless --hide-scrollbars --lang=en-US --virtual-time-budget=10000 \
+         --window-size=1440,900 --force-device-scale-factor=2 \
+         --screenshot="$PWD/site/assets/web.png" "<the URL>"
 ```
 
-Firefox fails without a message if the output path contains non-ASCII
-characters, so write to `/tmp` first. Then update the hash:
+The pages declare the image as 1440x900, and
+`TestDashboardScreenshotSizeMatchesThePages` fails on another shape. The binary
+may be named `chromium-browser` or `google-chrome`. Then update the hash:
 
 ```bash
 HOSTVEIL_UPDATE_STAMP=1 go test ./internal/ui/web -run TestDashboardScreenshotStampIsCurrent

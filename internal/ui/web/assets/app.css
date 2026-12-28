@@ -252,7 +252,7 @@ clears 4.5:1 on every palette (TestChromeIsDistinguishable). */
 .pick { accent-color: var(--safe); width: 14px; height: 14px; cursor: pointer; align-self: start; margin: 3px 0 0; }
 .pick-spacer { display: inline-block; width: 14px; }
 .finding:hover { background: var(--ink-2); }
-.finding.active { background: var(--ink-2); }
+.finding.active { background: var(--ink-3); }
 .sev {
   font: 700 10px/1 var(--mono); letter-spacing: .8px; text-transform: uppercase;
   white-space: nowrap;
@@ -276,6 +276,13 @@ clears 4.5:1 on every palette (TestChromeIsDistinguishable). */
 /* A fix applied and not yet in force. It keeps its severity color, because the
 score still charges it. */
 .finding.pending .title .rem { color: var(--accent); }
+/* On the selected row's Ink3 these colors are below 4.5:1 in some theme, so
+each takes some Bone there. */
+.finding.active.high .sev { color: color-mix(in srgb, var(--crit) 75%, var(--bone)); }
+.finding.active.low .sev { color: color-mix(in srgb, var(--low) 55%, var(--bone)); }
+.finding.active:not(.pending) .title .rem.rem-manual { color: color-mix(in srgb, var(--manual) 85%, var(--bone)); }
+.finding.active:not(.pending) .title .rem.rem-unavailable { color: color-mix(in srgb, var(--unavail) 75%, var(--bone)); }
+.finding.active .svc { color: color-mix(in srgb, var(--slate) 75%, var(--bone)); }
 /* Service can hold a full image reference, which would widen the pane past the
 viewport. The title keeps priority and this truncates. */
 .finding .svc, .over-jump-row .svc {
