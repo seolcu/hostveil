@@ -3,10 +3,10 @@ module github.com/seolcu/hostveil
 go 1.26.7
 
 require (
-	charm.land/bubbletea/v2 v2.3.0
+	charm.land/bubbletea/v2 v2.4.1
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/charmbracelet/colorprofile v0.4.3
-	github.com/charmbracelet/x/ansi v0.12.0
+	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/mattn/go-runewidth v0.0.33
 	golang.org/x/sys v0.51.0
 	gopkg.in/yaml.v3 v3.0.1
