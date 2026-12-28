@@ -1,7 +1,6 @@
       <section class="hero" id="top">
         <div class="container hero-grid">
           <div class="hero-copy">
-            <p class="eyebrow">셀프호스팅 서버 보안 강화 도구</p>
             <h1>셀프호스팅 서버의<br>보안 점검과 수정</h1>
             <p class="lede">Hostveil은 셀프호스팅 리눅스 서버에서 해킹으로 이어지기 쉬운 설정 실수를 찾아 쉬운 말로 설명합니다. 고칠 때는 바뀔 내용을 먼저 보여 주며, 파일을 바꾼 수정은 명령 하나로 되돌릴 수 있습니다.</p>
             <div class="hero-actions" aria-label="주요 동작">
@@ -41,28 +40,23 @@
       <section class="section" id="features">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">주요 기능</p>
             <h2>점검에서 수정까지의 안내</h2>
             <p>스캔 결과를 심각도순 목록으로 보여 주고, 항목마다 고치는 방법을 안내합니다.</p>
           </div>
           <div class="feature-grid">
             <article class="feature-card">
-              <span class="card-kicker">쉬운 설명</span>
               <h3>쉬운 말로 쓴 위험 설명</h3>
               <p>그대로 두면 누가 무엇을 할 수 있는지, 어떻게 고치는지를 항목마다 설명합니다. 전체 상태는 0–100 점수 하나로 보여 줍니다.</p>
             </article>
             <article class="feature-card">
-              <span class="card-kicker">안전한 수정</span>
               <h3>미리보기와 백업을 거친 수정</h3>
               <p>바뀔 내용을 먼저 보여 주고, 파일을 쓰기 전에 원본을 백업합니다. 백업한 파일은 <code>hostveil rollback</code>으로 복원합니다.</p>
             </article>
             <article class="feature-card">
-              <span class="card-kicker">로컬 실행</span>
               <h3>서버 안에서 하는 점검</h3>
               <p>Compose 파일과 서버 설정을 그 자리에서 읽으며, 결과를 외부로 보내지 않습니다.</p>
             </article>
             <article class="feature-card accent-card">
-              <span class="card-kicker">선택 기능</span>
               <h3>이미지 CVE 스캔과 로컬 AI 설명</h3>
               <p>Trivy가 설치돼 있으면 이미지의 알려진 취약점까지 찾습니다. AI 설명은 기본으로 로컬 모델을 쓰므로 데이터가 서버 밖으로 나가지 않습니다.</p>
             </article>
@@ -73,7 +67,6 @@
       <section class="section split-section" id="checks">
         <div class="container split-grid">
           <div>
-            <p class="eyebrow">점검 범위</p>
             <h2>해킹으로 이어지는 설정 실수</h2>
             <p>인터넷에 노출된 데이터베이스, 컨테이너에 마운트된 Docker 소켓, 비밀번호를 받는 root SSH 로그인, 꺼진 방화벽, 밀린 보안 업데이트를 한 번에 점검합니다.</p>
           </div>
@@ -97,7 +90,6 @@
       <section class="section dark-section" id="screenshots">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">제품</p>
             <h2>터미널 UI와 웹 대시보드</h2>
             <p>터미널에서 <code>hostveil</code>을 실행하면 TUI가 열립니다. 브라우저가 편하면 <code>hostveil serve</code>로 localhost 대시보드를 띄웁니다. 어느 쪽에서 적용한 수정이든 다른 쪽에서 되돌릴 수 있습니다.</p>
           </div>
@@ -117,7 +109,6 @@
       <section class="section" id="measured">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">측정</p>
             <h2>외부 도구로 측정한 수정 전후</h2>
             <p>취약한 설정을 넣은 서버를 Lynis, Docker의 CIS 벤치마크, Docker 브리지의 컨테이너에서 실행한 TCP 스캔으로 측정했습니다. 2026년 9월 11일에 수정 전과, Auto 수정과 Review 수정을 모두 적용하고 서비스를 재시작한 뒤를 비교한 결과입니다.</p>
           </div>
@@ -182,7 +173,6 @@
       <section class="section" id="roadmap">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">로드맵</p>
             <h2>점검 범위 확장 계획</h2>
             <p>3.1.0의 AI 에이전트 런타임부터 3.40.0의 백업 준비도까지 점검 영역을 하나씩 늘려 왔습니다. 다음 후보와 추가하지 않을 기능은 로드맵에 있습니다.</p>
           </div>
@@ -203,7 +193,6 @@
       <section class="section flow-section">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">작업 흐름</p>
             <h2>스캔에서 롤백까지 네 단계</h2>
           </div>
           <ol class="flow-list">
@@ -218,7 +207,6 @@
       <section class="section install-section" id="install">
         <div class="container install-grid">
           <div>
-            <p class="eyebrow">설치</p>
             <h2>한 줄 설치</h2>
             <p>설치 스크립트가 릴리스 바이너리를 내려받아 체크섬을 확인하고 설치합니다. 이미지 CVE 스캔이 필요하면 Trivy도 설치합니다.</p>
             <div class="button-row">
@@ -246,7 +234,6 @@ hostveil fix --all</code></pre>
       <section class="section faq-section" id="faq">
         <div class="container">
           <div class="section-heading">
-            <p class="eyebrow">FAQ</p>
             <h2>자주 묻는 질문</h2>
           </div>
           <div class="faq-grid">
