@@ -5,8 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>인터페이스 | Hostveil 문서</title>
     <meta name="description" content="터미널 UI, 웹 대시보드, CLI를 쓰는 방법과 키 목록, 테마, 언어 설정을 설명합니다.">
-    <meta name="theme-color" content="#fbfbfd" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#0b0b0c" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#f7f7f5" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#0b0d0e" media="(prefers-color-scheme: dark)">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap">
     <meta property="og:title" content="인터페이스 | Hostveil 문서">
     <meta property="og:description" content="터미널 UI, 웹 대시보드, CLI를 쓰는 방법.">
     <meta property="og:type" content="article">
@@ -160,7 +163,7 @@
             <p>대시보드는 <code>127.0.0.1:8787</code>에 열리고 localhost로 온 요청에만 응답합니다. 다른 컴퓨터에서 보려면 SSH로 포트를 포워딩합니다.</p>
             <div class="code-block"><pre><code>ssh -L 8787:127.0.0.1:8787 you@server</code></pre></div>
             <figure>
-              <img src="../../assets/web.png" alt="Hostveil 웹 대시보드. 점수, 점검 범위 안내, 필터 칩, 스캔 개요" width="1500" height="760" loading="lazy">
+              <img src="../../assets/web.png" alt="Hostveil 웹 대시보드. 점수, 점검 범위 안내, 필터 칩, 스캔 개요" width="1440" height="900" loading="lazy">
               <figcaption><strong>웹 대시보드</strong><span>왼쪽에 점수와 발견 항목, 오른쪽에 스캔 개요가 나옵니다.</span></figcaption>
             </figure>
             <p>처음에는 오른쪽 패널에 스캔 개요가 나옵니다. 발견 항목을 고르면 설명과 수정 버튼으로 바뀝니다. 목록 위에서 심각도와 영역으로 걸러 볼 수 있고, 체크박스로 여러 항목을 골라 한꺼번에 고칠 수 있습니다. <strong>이력</strong>에서는 적용한 수정을 확인하고 되돌립니다.</p>

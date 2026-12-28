@@ -316,3 +316,53 @@ func TestOnlyTheKoreanPagesLinkTheKoreanStylesheet(t *testing.T) {
 		t.Fatalf("walked only %d pages under site/; the walk is broken", seen)
 	}
 }
+
+// --font-mono has no Korean face, so Hangul in a label set in it falls to the
+// system's fixed-width CJK font. site/korean.css puts the Korean face first on
+// those labels.
+func TestKoreanMonoLabelsUseTheKoreanFace(t *testing.T) {
+	latinOnly := map[string]string{
+		"code": "code is meant to stay fixed-width", "pre": "as code", ".terminal-bar": "empty dots",
+		".docs-prose code":                  "as code",
+		".hero-panel::before":               "a Latin CSS string",
+		".finding span":                     "severity names are not translated",
+		".finding small":                    "finding IDs",
+		".ledger-bar-value":                 "numbers",
+		".flow-list span":                   "step numbers",
+		".sev":                              "severity names are not translated",
+		".fix-kind":                         "remediation names are not translated",
+		".fix-actions dt":                   "finding IDs",
+		".docs-prose .rm-track .rm-version": "version numbers",
+		".docs-prose .changelog-date":       "dates",
+		".docs-prose .changelog-entries > li > p:first-child strong:first-child": "English scope names",
+	}
+
+	korean := map[string]bool{}
+	for _, m := range cssRuleRe.FindAllStringSubmatch(stripCSSComments(readRepoFile(t, filepath.Join("site", "korean.css"))), -1) {
+		if strings.Contains(m[2], `font-family: "Noto Sans KR", var(--font-mono)`) {
+			for _, sel := range strings.Split(m[1], ",") {
+				korean[strings.Join(strings.Fields(sel), " ")] = true
+			}
+		}
+	}
+
+	mono := regexp.MustCompile(`font(-family)?:[^;]*var\(--font-mono\)`)
+	var seen int
+	for _, file := range []string{"styles.css", "docs.css"} {
+		for _, m := range cssRuleRe.FindAllStringSubmatch(stripCSSComments(readRepoFile(t, filepath.Join("site", file))), -1) {
+			if !mono.MatchString(m[2]) {
+				continue
+			}
+			for _, sel := range strings.Split(m[1], ",") {
+				sel = strings.Join(strings.Fields(sel), " ")
+				seen++
+				if _, ok := latinOnly[sel]; !ok && !korean[sel] {
+					t.Errorf("site/%s sets %s in --font-mono and site/korean.css gives it no Korean face", file, sel)
+				}
+			}
+		}
+	}
+	if seen < 10 {
+		t.Fatalf("found only %d selectors set in --font-mono; the parse is broken", seen)
+	}
+}

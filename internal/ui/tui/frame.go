@@ -135,7 +135,7 @@ func (m *appModel) headerRows(hdr header, footerRows int) []string {
 // were not fully covered.
 func (m *appModel) fullHeaderRows(coverage bool) []string {
 	s := m.sty()
-	out := []string{s.dim.Render(m.gl.Of(glyph.Brand)+" ") + s.brand.Render("Hostveil") + "   " +
+	out := []string{s.safe.Render(m.gl.Of(glyph.Brand)+" ") + s.brand.Render("Hostveil") + "   " +
 		m.gaugeRow(gaugeMeterWidth(m.width))}
 	if d := m.deltaLine(); d != "" {
 		out = append(out, d)
@@ -151,7 +151,7 @@ func (m *appModel) fullHeaderRows(coverage bool) []string {
 // brand is never dropped.
 func (m *appModel) topRow(right string) string {
 	s := m.sty()
-	brand := s.dim.Render(m.gl.Of(glyph.Brand)+" ") + s.brand.Render("Hostveil")
+	brand := s.safe.Render(m.gl.Of(glyph.Brand)+" ") + s.brand.Render("Hostveil")
 
 	if right == "" {
 		right = m.axisDigest()
@@ -189,10 +189,10 @@ func (m *appModel) gaugeRow(meterW int) string {
 	}
 	sc := m.report.Score.Overall
 	row := s.dim.Render("SECURITY ") + s.meter(sc, meterW, s.band(sc)) +
-		s.bone.Render(fmt.Sprintf(" %d", sc)) + s.dim.Render("/100")
+		s.brand.Render(fmt.Sprintf(" %d", sc)) + s.dim.Render("/100")
 	// Headroom reports nothing when no Auto fix would move the score.
 	if after, ok := m.report.Score.Headroom(); ok {
-		note := s.dim.Render(fmt.Sprintf("   %d after safe fixes", after))
+		note := s.dim.Render("   ") + s.safe.Render(fmt.Sprintf("%d after safe fixes", after))
 		// Both callers put the gauge after the brand and a three-space gap. The
 		// note is dropped when it does not fit in full.
 		brand := m.gl.Of(glyph.Brand) + " Hostveil   "

@@ -1,48 +1,50 @@
-/* hostveil docs: layout + long-form prose.
-   Loaded AFTER styles.css; inherits all :root custom properties. */
+/* Hostveil docs: layout and long-form technical manual prose.
+   Loaded after styles.css; inherits all :root custom properties. */
 
 :root {
   --docs-max: 1240px;
-  --sidebar-w: 244px;
+  --sidebar-w: 256px;
   --toc-w: 200px;
 }
 
-/* ── shell ────────────────────────────────────────────── */
+/* Shell */
 
 .docs-container {
-  width: min(100% - 40px, var(--docs-max));
+  width: min(100% - 48px, var(--docs-max));
   margin-inline: auto;
 }
 
 .docs-layout {
   display: grid;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
-  gap: clamp(28px, 4vw, 56px);
+  gap: clamp(32px, 4.5vw, 64px);
   align-items: start;
-  padding: clamp(32px, 5vw, 56px) 0 96px;
+  padding: clamp(28px, 4vw, 48px) 0 96px;
 }
 
-/* ── sidebar ──────────────────────────────────────────── */
+/* Sidebar */
 
 .docs-sidebar {
   position: sticky;
-  top: 88px;
-  max-height: calc(100vh - 108px);
+  top: 82px;
+  max-height: calc(100vh - 104px);
   overflow-y: auto;
-  padding-right: 8px;
+  padding-right: 20px;
+  border-right: 1px solid var(--line);
 }
 
 .docs-nav-group {
-  margin-bottom: 22px;
+  margin-bottom: 24px;
 }
 
 .docs-nav-group > p {
-  margin: 0 0 6px;
-  padding-left: 12px;
+  margin: 0 0 8px;
+  padding-left: 10px;
   color: var(--muted);
-  font-size: 0.72rem;
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
   font-weight: 600;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
@@ -51,16 +53,17 @@
   padding: 0;
   list-style: none;
   display: grid;
-  gap: 1px;
+  gap: 2px;
 }
 
 .docs-nav-group a {
   display: block;
-  padding: 6px 12px;
-  border-radius: 8px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
   color: var(--paper-muted);
-  font-size: 0.9rem;
-  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+  font-size: 0.88rem;
+  line-height: 1.4;
+  transition: color 120ms ease, background 120ms ease;
 }
 
 .docs-nav-group a:hover,
@@ -75,7 +78,7 @@
   font-weight: 600;
 }
 
-/* ── search ───────────────────────────────────────────── */
+/* Search */
 
 .docs-search {
   position: relative;
@@ -84,14 +87,15 @@
 
 .docs-search-input {
   width: 100%;
-  padding: 9px 14px;
+  padding: 9px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: 10px;
+  border-radius: var(--radius-sm);
   background: var(--panel);
   color: var(--text);
-  font: 0.9rem/1.2 var(--font-body);
+  font: 0.88rem/1.25 var(--font-body);
   -webkit-appearance: none;
   appearance: none;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .docs-search-input::placeholder {
@@ -110,8 +114,8 @@
   list-style: none;
   max-height: 60vh;
   overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
   background: var(--panel);
   box-shadow: var(--shadow);
 }
@@ -138,7 +142,7 @@
 .docs-search-results strong {
   display: block;
   color: var(--text);
-  font: 600 0.88rem/1.3 var(--font-body);
+  font: 600 0.86rem/1.3 var(--font-body);
 }
 
 .docs-search-results span {
@@ -154,7 +158,7 @@
   font: 0.85rem/1.4 var(--font-body);
 }
 
-/* ── mobile sidebar toggle (hidden on desktop) ────────── */
+/* Mobile sidebar toggle */
 
 .docs-sidebar-toggle {
   display: none;
@@ -163,12 +167,12 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 12px 16px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
   background: var(--panel);
   color: var(--text);
-  font: 600 0.82rem/1 var(--font-body);
+  font: 600 0.78rem/1 var(--font-mono);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   cursor: pointer;
@@ -184,73 +188,83 @@
   transform: rotate(180deg);
 }
 
-/* ── content column ───────────────────────────────────── */
+/* Content column */
 
 .docs-content {
   min-width: 0;
 }
 
 .docs-breadcrumb {
-  margin: 0 0 14px;
+  margin: 0 0 12px;
   color: var(--muted);
-  font: 600 0.75rem/1 var(--font-body);
+  font: 600 0.74rem/1 var(--font-mono);
   letter-spacing: 0.06em;
   text-transform: uppercase;
 }
 
-.docs-breadcrumb a:hover {
-  color: var(--text);
+.docs-breadcrumb a {
+  color: var(--accent-ink);
 }
 
-/* ── prose typography ─────────────────────────────────── */
+.docs-breadcrumb a:hover {
+  text-decoration: underline;
+}
+
+/* Prose typography */
 
 .docs-prose {
-  max-width: 760px;
+  max-width: 72ch;
 }
 
 .docs-prose > h1 {
-  font-size: clamp(2.1rem, 4.5vw, 3rem);
-  line-height: 1.06;
-  letter-spacing: -0.035em;
+  max-width: none;
+  font-size: clamp(2rem, 4vw, 2.75rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
   margin-bottom: 14px;
 }
 
 .docs-prose .lead {
-  color: var(--muted);
-  font-size: 1.2rem;
-  margin-bottom: 36px;
+  color: var(--paper-muted);
+  font-size: 1.12rem;
+  line-height: 1.6;
+  margin-bottom: 32px;
 }
 
 .docs-prose h2 {
-  margin: 52px 0 14px;
-  padding-top: 20px;
+  margin: 48px 0 14px;
+  padding-top: 22px;
   border-top: 1px solid var(--line);
-  font-size: clamp(1.5rem, 3vw, 1.9rem);
-  letter-spacing: -0.025em;
-  scroll-margin-top: 88px;
+  font-size: clamp(1.42rem, 2.8vw, 1.78rem);
+  letter-spacing: -0.022em;
+  scroll-margin-top: 84px;
 }
 
 .docs-prose h3 {
-  margin: 32px 0 10px;
-  font-size: 1.15rem;
+  margin: 30px 0 10px;
+  font-size: 1.12rem;
   color: var(--text);
-  scroll-margin-top: 88px;
+  scroll-margin-top: 84px;
 }
 
-/* An h4 marks a step inside an h3 section: same face, no rule above it,
-   and smaller. Without this rule the browser renders it smaller than body
-   text. */
 .docs-prose h4 {
-  margin: 24px 0 8px;
-  font-size: 1rem;
+  margin: 22px 0 8px;
+  font-family: var(--font-display);
+  font-size: 0.98rem;
   font-weight: 600;
   color: var(--text);
-  scroll-margin-top: 88px;
+  scroll-margin-top: 84px;
 }
 
 .docs-prose p {
   margin: 0 0 16px;
   color: var(--paper-muted);
+}
+
+/* .docs-prose strong outranks the caption rule, and its Text color is unreadable
+on the dark caption. */
+.docs-prose figcaption strong {
+  color: var(--inst-accent);
 }
 
 .docs-prose strong {
@@ -283,12 +297,12 @@
 
 .docs-prose code {
   font-family: var(--font-mono);
-  font-size: 0.86em;
+  font-size: 0.85em;
   color: var(--text);
   background: var(--panel-strong);
   border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 0.06rem 0.36rem;
+  border-radius: var(--radius-sm);
+  padding: 0.06rem 0.34rem;
 }
 
 .docs-prose pre code {
@@ -299,7 +313,6 @@
   color: inherit;
 }
 
-/* code blocks reuse .command-box / .code-block from styles.css */
 .docs-prose .command-box,
 .docs-prose .code-block {
   margin: 0 0 22px;
@@ -309,13 +322,14 @@
   white-space: pre;
 }
 
-/* ── callout / note boxes ─────────────────────────────── */
+/* Callout boxes: technical specification notes with full hairline borders */
 
 .callout {
-  margin: 0 0 22px;
+  margin: 0 0 20px;
   padding: 18px 20px;
-  border-radius: 14px;
-  background: var(--accent-soft);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--panel);
 }
 
 .callout p:last-child {
@@ -324,49 +338,53 @@
 
 .callout .callout-label {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
   color: var(--accent-ink);
-  font: 600 0.75rem/1 var(--font-body);
-  letter-spacing: 0.06em;
+  font: 600 0.72rem/1 var(--font-mono);
+  letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .callout.warn {
-  background: color-mix(in srgb, var(--orange) 10%, transparent);
+  border-color: color-mix(in srgb, var(--orange) 45%, var(--line));
+  background: color-mix(in srgb, var(--orange) 6%, var(--panel));
 }
 
 .callout.warn .callout-label {
   color: var(--orange);
 }
 
-/* ── tables ───────────────────────────────────────────── */
+/* Tables */
 
 .docs-table-wrap {
   overflow-x: auto;
-  margin: 0 0 22px;
+  margin: 0 0 24px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--radius);
+  background: var(--panel);
 }
 
 .docs-prose table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
 }
 
 .docs-prose thead th {
   text-align: left;
-  padding: 12px 14px;
+  padding: 11px 14px;
   background: var(--panel-strong);
   border-bottom: 1px solid var(--line-strong);
   color: var(--text);
+  font-family: var(--font-display);
   font-size: 0.82rem;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .docs-prose tbody td {
-  padding: 11px 14px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   color: var(--paper-muted);
   vertical-align: top;
@@ -380,13 +398,13 @@
   white-space: nowrap;
 }
 
-/* ── doc-map grid (index page) ────────────────────────── */
+/* Doc-map directory grid (index page) */
 
 .docs-cards {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin: 0 0 26px;
+  gap: 12px;
+  margin: 0 0 28px;
   padding: 0;
   list-style: none;
 }
@@ -398,30 +416,38 @@
 .docs-cards a {
   display: block;
   height: 100%;
-  padding: 22px;
-  border-radius: 18px;
-  background: var(--panel-strong);
-  transition: background 150ms ease;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  text-decoration: none;
+  transition: border-color 140ms ease, background 140ms ease;
 }
 
-.docs-cards a:hover {
-  background: var(--accent-soft);
+.docs-cards a:hover,
+.docs-cards a:focus-visible {
+  border-color: var(--accent);
+  background: var(--panel);
+  text-decoration: none;
 }
 
 .docs-cards strong {
   display: block;
-  margin-bottom: 6px;
+  margin-bottom: 4px;
   color: var(--text);
-  font-size: 1.02rem;
+  font-family: var(--font-display);
+  font-size: 1rem;
   font-weight: 600;
 }
 
 .docs-cards span {
+  display: block;
   color: var(--muted);
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  line-height: 1.5;
 }
 
-/* ── page footer nav (prev / next-ish) ────────────────── */
+/* Page footer nav */
 
 .docs-pager {
   display: flex;
@@ -432,24 +458,34 @@
   border-top: 1px solid var(--line);
 }
 
-/* ── severity chips (reuse .finding look inline) ──────── */
+/* Severity chips */
 
 .sev {
   display: inline-block;
-  padding: 1px 9px;
-  border-radius: 999px;
-  font: 600 0.72rem/1.6 var(--font-body);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font: 600 0.7rem/1.5 var(--font-mono);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   background: var(--panel-strong);
   color: var(--muted);
 }
 
-.sev.high { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
-.sev.medium { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
-.sev.low { color: var(--muted); }
+.sev.high {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
 
-/* ── fix actions (checks page, generated) ─────────────── */
+.sev.medium {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
+
+.sev.low {
+  color: var(--muted);
+}
+
+/* Fix actions (checks page, generated) */
 
 .fix-actions {
   margin: 0 0 30px;
@@ -458,8 +494,8 @@
 .fix-actions dt {
   margin: 22px 0 6px;
   font-family: var(--font-mono);
-  font-size: 0.95rem;
-  scroll-margin-top: 88px;
+  font-size: 0.94rem;
+  scroll-margin-top: 84px;
 }
 
 .fix-actions dt:first-child {
@@ -467,7 +503,7 @@
 }
 
 .fix-actions dd {
-  margin: 0 0 0 0;
+  margin: 0;
   padding: 0 0 0 18px;
   border-left: 2px solid var(--line);
 }
@@ -494,16 +530,19 @@
 .fix-kind {
   display: inline-block;
   margin-left: 8px;
-  padding: 1px 9px;
-  border-radius: 999px;
-  font: 600 0.72rem/1.6 var(--font-body);
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font: 600 0.7rem/1.5 var(--font-mono);
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0.06em;
   color: var(--accent-ink);
   background: var(--accent-soft);
 }
 
-.fix-kind.review { color: var(--warning); background: color-mix(in srgb, var(--warning) 14%, transparent); }
+.fix-kind.review {
+  color: var(--warning);
+  background: color-mix(in srgb, var(--warning) 14%, transparent);
+}
 
 .fix-benefit {
   color: var(--signal);
@@ -513,20 +552,13 @@
   color: var(--orange);
 }
 
-/* Highlights the destination heading when jumping from the Fix column above
-   down into a long per-domain list. */
 .fix-actions dt:target {
-  scroll-margin-top: 88px;
+  scroll-margin-top: 84px;
   outline: 2px solid var(--accent);
   outline-offset: 6px;
 }
 
-/* ── roadmap: one line, run out of certainty ─────────────
-   A shipped release is a fact, so it gets a solid rule and a filled
-   marker. Everything after the last one is less certain ("next" is
-   unscheduled; "exploring" is an open direction), so the line turns to
-   dashes and the markers hollow out further down the page. "Not planned"
-   sits off the timeline in its own boxed panel below. */
+/* Roadmap timeline */
 
 .docs-prose .rm-track {
   position: relative;
@@ -565,10 +597,10 @@
   content: "";
   position: absolute;
   left: -30px;
-  top: 5px;
-  width: 11px;
-  height: 11px;
-  border-radius: 50%;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
   background: var(--accent);
 }
 
@@ -588,6 +620,8 @@
 
 .docs-prose .rm-track .rm-version {
   margin-right: 6px;
+  font-family: var(--font-mono);
+  font-size: 0.88em;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--accent-ink);
@@ -597,13 +631,11 @@
   color: var(--text);
 }
 
-/* ── roadmap: off the line entirely ──────────────────────  */
-
 .rm-off-road {
   margin: 0 0 22px;
   padding: 18px 20px;
   border: 1px dashed var(--line-strong);
-  border-radius: 14px;
+  border-radius: var(--radius);
 }
 
 .docs-prose .rm-off-road ul {
@@ -636,7 +668,37 @@
   color: var(--text);
 }
 
-/* ── responsive ───────────────────────────────────────── */
+/* Changelog */
+
+.docs-prose .changelog-date {
+  margin-left: 10px;
+  font-family: var(--font-mono);
+  font-size: 0.56em;
+  font-weight: 400;
+  letter-spacing: 0;
+  color: var(--muted);
+  vertical-align: middle;
+}
+
+.docs-prose .changelog-entries > li {
+  margin-bottom: 22px;
+}
+
+.docs-prose .changelog-entries > li > p {
+  margin: 0 0 10px;
+}
+
+.docs-prose .changelog-entries > li > p:last-child {
+  margin-bottom: 0;
+}
+
+.docs-prose .changelog-entries > li > p:first-child strong:first-child {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 0.94em;
+}
+
+/* Responsive */
 
 @media (max-width: 900px) {
   .docs-layout {
@@ -655,8 +717,8 @@
     overflow: visible;
     padding: 16px;
     border: 1px solid var(--line);
-    border-radius: 14px;
-    background: var(--bg-alt);
+    border-radius: var(--radius);
+    background: var(--panel);
   }
 
   .docs-sidebar[hidden] {
@@ -670,48 +732,10 @@
 
 @media (max-width: 620px) {
   .docs-container {
-    width: min(100% - 28px, var(--docs-max));
+    width: min(100% - 32px, var(--docs-max));
   }
 
   .docs-cards {
     grid-template-columns: 1fr;
   }
-}
-
-/* ── changelog ────────────────────────────────────────── */
-
-/* The changelog page is generated from CHANGELOG.md, so its shape is fixed:
-   one h2 per release, an optional intro paragraph, then h3 sections of
-   entries. The h2's existing top border already separates one release from
-   the next, which is most of what this page needs. */
-
-.docs-prose .changelog-date {
-  margin-left: 10px;
-  font-size: 0.6em;
-  font-weight: 400;
-  letter-spacing: 0;
-  color: var(--muted);
-  vertical-align: middle;
-}
-
-/* Each entry spans several paragraphs, so the gap between entries is larger
-   than the gap between paragraphs inside one. */
-.docs-prose .changelog-entries > li {
-  margin-bottom: 22px;
-}
-
-.docs-prose .changelog-entries > li > p {
-  margin: 0 0 10px;
-}
-
-.docs-prose .changelog-entries > li > p:last-child {
-  margin-bottom: 0;
-}
-
-/* The first paragraph of an entry opens with the scope in bold ("core:",
-   "check:"), which is the line the eye scans for down a long page. */
-.docs-prose .changelog-entries > li > p:first-child strong:first-child {
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 0.94em;
 }

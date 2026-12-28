@@ -557,7 +557,7 @@ function renderRail(all) {
     });
     row.append(
       el("span", { class: "n" }, srcLabel(ax.source)),
-      el("span", { class: "s" }, axisValueText(ax)),
+      el("span", { class: "s " + (ax.applicable ? band(ax.score) : "b-na") }, axisValueText(ax)),
       ax.applicable ? meter(ax.score, band(ax.score), ax.after_safe_fixes) : meter(0, "b-na")
     );
     for (const n of afterFixesNote(ax.applicable, ax.score, ax.after_safe_fixes, (v) => v))
@@ -616,7 +616,7 @@ function render({ refreshDetail = false } = {}) {
       el("div", { class: "axis" + (ax.applicable ? "" : " na") + (ax.degraded ? " partial" : "") },
         el("span", { class: "axis-label" }, srcLabel(ax.source)),
         ax.applicable ? meter(ax.score, band(ax.score)) : meter(0, "b-na"),
-        el("span", { class: "axis-val" }, axisValueText(ax)),
+        el("span", { class: "axis-val " + (ax.applicable ? band(ax.score) : "b-na") }, axisValueText(ax)),
         ...afterFixesNote(ax.applicable, ax.score, ax.after_safe_fixes,
                           (n) => el("span", { class: "axis-after", title: t("{n} after safe fixes", { n }) }, `+${n - ax.score}`))
       )

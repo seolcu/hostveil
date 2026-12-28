@@ -1,0 +1,2 @@
+go test fuzz v1
+string("services:\n a:\n  security_opt:\n   0:")

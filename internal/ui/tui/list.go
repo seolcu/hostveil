@@ -66,9 +66,9 @@ func (m *appModel) paneActionRows(f model.Finding) []string {
 	s := m.sty()
 	var acts []string
 	if f.IsFixable() {
-		acts = append(acts, s.safe.Render("f  preview and apply the fix"))
+		acts = append(acts, s.safe.Bold(true).Render("f")+s.safe.Render("  preview and apply the fix"))
 	}
-	acts = append(acts, s.dim.Render("enter  open full screen"))
+	acts = append(acts, s.accent.Bold(true).Render("enter")+s.dim.Render("  open full screen"))
 	return acts
 }
 

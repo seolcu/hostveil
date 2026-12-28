@@ -47,8 +47,9 @@ func Text(r model.Report, opts Options) string {
 		if ax.Degraded {
 			partial = c.yellow + " (partial)" + c.reset
 		}
-		fmt.Fprintf(&b, "  %-22s %3d/100  %s%s%s\n", ax.Label, ax.Score, severityCounts(ax), partial,
-			headroomNote(c, ax))
+		fmt.Fprintf(&b, "  %-22s %s%3d/100%s  %s%s%s\n",
+			ax.Label, scoreColor(c, ax.Score), ax.Score, c.reset,
+			severityCounts(c, ax), partial, headroomNote(c, ax))
 	}
 	b.WriteString("\n")
 
@@ -80,15 +81,18 @@ func Text(r model.Report, opts Options) string {
 	}
 
 	fmt.Fprintf(&b, "\n%sFindings (%d):%s\n\n", c.bold, len(active), c.reset)
+	idW := findingIDWidth(active)
 	for i, f := range active {
 		// Verbose entries span several lines and need a separator; the plain
 		// listing is a table.
 		if opts.Verbose && i > 0 {
 			b.WriteString("\n")
 		}
-		fmt.Fprintf(&b, "  %s[%s]%s %s  %s%s%s",
-			sevColor(c, f.Severity), strings.ToUpper(f.Severity.String()), c.reset,
-			f.ID, c.bold, f.Title, c.reset)
+		sevTag := fmt.Sprintf("[%s]", strings.ToUpper(f.Severity.String()))
+		sevPad := strings.Repeat(" ", max(0, 8-len(sevTag)))
+		fmt.Fprintf(&b, "  %s%s%s%s  %-*s  %s%s%s",
+			sevColor(c, f.Severity), sevTag, c.reset, sevPad,
+			idW, f.ID, c.bold, f.Title, c.reset)
 		if f.Service != "" {
 			fmt.Fprintf(&b, " %s(%s)%s", c.dim, f.Service, c.reset)
 		}
@@ -96,7 +100,7 @@ func Text(r model.Report, opts Options) string {
 		if f.Pending {
 			fmt.Fprintf(&b, " %sapplied, waiting to take effect%s\n", c.yellow, c.reset)
 		} else {
-			fmt.Fprintf(&b, " %s%s%s\n", c.dim, f.Remediation.Label(), c.reset)
+			fmt.Fprintf(&b, " %s%s%s\n", remColor(c, f.Remediation), f.Remediation.Label(), c.reset)
 		}
 		if opts.Verbose {
 			if f.Description != "" {
@@ -252,22 +256,37 @@ func JSON(r model.Report) (string, error) {
 	return string(out), nil
 }
 
+// findingIDWidth picks one column width for finding IDs so titles line up
+// vertically, capped so an unusually long ID does not push titles off-screen.
+func findingIDWidth(active []model.Finding) int {
+	w := 14
+	for _, f := range active {
+		if len(f.ID) > w {
+			w = len(f.ID)
+		}
+	}
+	return min(w, 24)
+}
+
 // severityCounts renders an axis's findings by severity, most severe first.
-func severityCounts(ax model.ScoreAxis) string {
+func severityCounts(c colors, ax model.ScoreAxis) string {
 	var parts []string
-	for _, c := range ax.Counts {
-		if c.N > 0 {
-			parts = append(parts, fmt.Sprintf("%d %s", c.N, c.Severity))
+	for _, cnt := range ax.Counts {
+		if cnt.N > 0 {
+			parts = append(parts, fmt.Sprintf("%s%d %s%s", sevColor(c, cnt.Severity), cnt.N, cnt.Severity, c.reset))
 		}
 	}
 	if len(parts) == 0 {
-		return "clean"
+		if ax.Degraded {
+			return c.dim + "clean" + c.reset
+		}
+		return c.green + "clean" + c.reset
 	}
-	return strings.Join(parts, ", ")
+	return strings.Join(parts, c.dim+", "+c.reset)
 }
 
 type colors struct {
-	bold, dim, reset, red, green, yellow, orange string
+	bold, dim, reset, red, green, yellow, orange, cyan string
 }
 
 func palette(on bool) colors {
@@ -282,6 +301,19 @@ func palette(on bool) colors {
 		green:  "\x1b[32m",
 		yellow: "\x1b[33m",
 		orange: "\x1b[38;5;208m",
+		cyan:   "\x1b[36m",
+	}
+}
+
+// remColor maps remediation kinds to the same semantic roles used in Web UI and TUI.
+func remColor(c colors, r model.RemediationKind) string {
+	switch r {
+	case model.RemediationAuto:
+		return c.green
+	case model.RemediationReview:
+		return c.cyan
+	default:
+		return c.dim
 	}
 }
 
@@ -319,7 +351,7 @@ func headroomNote(c colors, h headroom) string {
 	if !show {
 		return ""
 	}
-	return fmt.Sprintf("%s  → %d after safe fixes%s", c.dim, after, c.reset)
+	return fmt.Sprintf("%s  → %s%d%s%s after safe fixes%s", c.dim, c.green, after, c.reset, c.dim, c.reset)
 }
 
 // pointsLeftLine says where the points short of 100 are, or nothing.
