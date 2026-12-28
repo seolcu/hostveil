@@ -357,8 +357,7 @@ h3 {
 
 .button.primary:hover,
 .button.primary:focus-visible {
-  background: var(--accent);
-  border-color: var(--accent);
+  filter: brightness(1.08);
 }
 
 .button.secondary {
@@ -1370,5 +1369,14 @@ pre {
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;
+  }
+
+  .screenshot-card {
+    transition: none;
+  }
+
+  .screenshot-card:hover,
+  .screenshot-card:focus-visible {
+    transform: none;
   }
 }

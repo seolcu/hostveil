@@ -169,7 +169,7 @@
             <p>Open the exact URL it prints. The URL contains an access token, because other accounts on the same machine can also reach a local port and the dashboard runs as root.</p>
             <p>The dashboard listens on <code>127.0.0.1:8787</code> and cannot be published to the network. To use it from another machine, forward the port with <code>ssh -L 8787:127.0.0.1:8787 you@server</code> and open the URL there.</p>
             <figure>
-              <img src="../assets/web.png" alt="Hostveil web dashboard showing the score, coverage notice, filter chips, and the overview of the scan" width="1500" height="760" loading="lazy">
+              <img src="../assets/web.png" alt="Hostveil web dashboard showing the score, coverage notice, filter chips, and the overview of the scan" width="1440" height="900" loading="lazy">
               <figcaption><strong>Web UI</strong><span>The score and domains, what changed since the last scan, and an overview of the findings.</span></figcaption>
             </figure>
             <p>The overview shows how many findings there are at each severity, how many can be fixed without a decision from you, and the most severe ones. Select a finding to read it and preview its fix, or use the checkboxes to fix several at once. <strong>History</strong> lists applied fixes, each with a <strong>Roll back</strong> button.</p>
