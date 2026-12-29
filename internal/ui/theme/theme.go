@@ -81,8 +81,9 @@ var themes = []Theme{
 			// original.
 			//
 			// Slate and Crit are published below the contrast floor, so each
-			// is raised in HSL lightness until it clears it. Crit is raised
-			// further, because the next step down quantises to a flat grey
+			// is raised past it. Slate, Manual and Unavail are chosen so that
+			// their 256-color entries clear it too. Crit is raised further,
+			// because the next step down quantises to a flat grey
 			// (xterm 246) on a 256-color terminal. See
 			// TestEveryHeatSurvivesA256ColorTerminal. Low is a near-neutral
 			// grey: most blue-greys that clear the floor quantise to the same
@@ -90,10 +91,10 @@ var themes = []Theme{
 			// lifted by eye: this screen is denser than an editor's.
 			Ink: "#282c34", Ink2: "#21252b", Ink3: "#2f343f",
 			Line: "#181a1f", Line2: "#3e4451",
-			Bone: "#c8ccd4", Slate: "#8e939b",
+			Bone: "#c8ccd4", Slate: "#8e939a",
 			Crit: "#ed7379", High: "#d19a66", Med: "#e5c07b", Low: "#99989a",
 			Safe: "#98c379", Accent: "#61afef",
-			Manual: "#b3906a", Unavail: "#8f88c9",
+			Manual: "#b09c74", Unavail: "#9c88c8",
 		},
 	},
 	{
@@ -126,7 +127,7 @@ var themes = []Theme{
 			Bone: "#eceff4", Slate: "#8d9caf",
 			Crit: "#cf818a", High: "#d08770", Med: "#ebcb8b", Low: "#888e9a",
 			Safe: "#a3be8c", Accent: "#88c0d0",
-			Manual: "#ad8f6f", Unavail: "#b18eb0",
+			Manual: "#af9071", Unavail: "#b18eb0",
 		},
 	},
 	{
@@ -135,10 +136,11 @@ var themes = []Theme{
 		Palette: Palette{
 			// Low is slightly redder than Mocha's own greys. The darker of
 			// those quantise to xterm 102 or 103, which is below the contrast
-			// floor on the 256-color page.
+			// floor on the 256-color page. Slate is bluer and greener than
+			// Mocha's for the same reason.
 			Ink: "#1e1e2e", Ink2: "#181825", Ink3: "#313244",
 			Line: "#313244", Line2: "#45475a",
-			Bone: "#cdd6f4", Slate: "#9399b2",
+			Bone: "#cdd6f4", Slate: "#929cb4",
 			Crit: "#f38ba8", High: "#fab387", Med: "#f9e2af", Low: "#8986a1",
 			Safe: "#a6e3a1", Accent: "#89b4fa",
 			Manual: "#b99b73", Unavail: "#9c94c7",

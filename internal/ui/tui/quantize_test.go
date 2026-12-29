@@ -57,10 +57,12 @@ func index256(hex string) int {
 	return int(ansi.Convert256(lipgloss.Color(hex)))
 }
 
-// indexes256 is every palette entry a CPU can give a hex. Convert256 divides each
+// indexes256 is the palette entries either CPU can give a hex. Convert256 divides each
 // channel into the steps of the color cube in floating point, and arm64 fuses the
 // multiply and the subtraction there where amd64 rounds between them. A channel
 // exactly on a step then lands on either side of it, so both sides are converted.
+// The list can also hold an entry neither CPU gives. On amd64 it misses arm64's
+// for #079bc0, #329bbd, #9b8fe8 and #a79b93, none of them in a theme.
 func indexes256(hex string) []int {
 	r, g, b, _ := lipgloss.Color(hex).RGBA()
 	onStep := func(v uint32) bool { return slices.Contains([]uint32{115, 155, 195, 235}, v>>8) }
