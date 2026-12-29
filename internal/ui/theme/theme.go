@@ -89,7 +89,7 @@ var themes = []Theme{
 			Ink: "#282c34", Ink2: "#21252b", Ink3: "#2f343f",
 			Line: "#181a1f", Line2: "#3e4451",
 			Bone: "#c8ccd4", Slate: "#8e939b",
-			Crit: "#ed7379", High: "#d19a66", Med: "#e5c07b", Low: "#849bb2",
+			Crit: "#ed7379", High: "#d19a66", Med: "#e5c07b", Low: "#99989a",
 			Safe: "#98c379", Accent: "#61afef",
 			Manual: "#b3906a", Unavail: "#8f88c9",
 		},
