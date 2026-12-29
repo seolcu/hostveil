@@ -58,9 +58,7 @@ var (
 	// Whitespace or a comma comes before each later candidate of a srcset.
 	externalInSrcset = regexp.MustCompile(`(?i)(?:^|[\s,])(?:https?:)?//`)
 	externalInCSS    = regexp.MustCompile(`(?i)(?:url\(\s*|@import\s*)["']?\s*(?:https?:)?//[^"')\s;]*`)
-	// image-set() also takes a bare string as a URL. One level of nesting covers
-	// url() and type() inside it.
-	imageSet         = regexp.MustCompile(`(?i)image-set\((?:[^()"']|"[^"]*"|'[^']*'|\((?:[^()"']|"[^"]*"|'[^']*')*\))*\)`)
+	imageSetOpen     = regexp.MustCompile(`(?i)image-set\(`)
 	cssURLFunc       = regexp.MustCompile(`(?i)url\(\s*(?:"[^"]*"|'[^']*'|[^)"']*)\s*\)`)
 	externalInQuotes = regexp.MustCompile(`(?i)["']\s*(?:https?:)?//[^"']*`)
 	quotedURLInJS    = regexp.MustCompile("(?i)[\"'`](?:https?:)?//[^\"'`\\s]+")
@@ -69,11 +67,41 @@ var (
 // A link with one of these rels names a page and loads nothing.
 var linkLoadsNothing = map[string]bool{"canonical": true, "alternate": true}
 
+// imageSets lists each image-set() in a stylesheet up to its matching parenthesis,
+// however deep the functions inside it nest. A parenthesis in a string is text.
+func imageSets(css string) []string {
+	var out []string
+	for {
+		open := imageSetOpen.FindStringIndex(css)
+		if open == nil {
+			return out
+		}
+		end, depth, quote := open[1], 1, byte(0)
+		for ; end < len(css) && depth > 0; end++ {
+			switch c := css[end]; {
+			case quote != 0:
+				if c == quote {
+					quote = 0
+				}
+			case c == '"' || c == '\'':
+				quote = c
+			case c == '(':
+				depth++
+			case c == ')':
+				depth--
+			}
+		}
+		out = append(out, css[open[0]:end])
+		css = css[end:]
+	}
+}
+
 // cssRequests lists the URLs on other hosts that a stylesheet would fetch.
 func cssRequests(css string) []string {
 	out := externalInCSS.FindAllString(css, -1)
-	for _, set := range imageSet.FindAllString(css, -1) {
-		// url() is already counted above.
+	for _, set := range imageSets(css) {
+		// image-set() also takes a bare string as a URL. url() is already counted
+		// above.
 		out = append(out, externalInQuotes.FindAllString(cssURLFunc.ReplaceAllString(set, ""), -1)...)
 	}
 	return out
@@ -182,6 +210,8 @@ func TestExternalRequestsInLessCommonFormsAreRecognized(t *testing.T) {
 		`<style>a { background: -webkit-image-set(url(a.png) 1x, '//example.com/b.png' 2x) }</style>`,
 		`<style>a { background: image-set("a.avif" type("image/avif"), "https://example.com/a.png") }</style>`,
 		`<style>a { background: image-set(url("https://example.com/a.png") 1x) }</style>`,
+		`<style>a { background: image-set(linear-gradient(rgb(0,0,0),red) 1x, "https://example.com/a.png" 2x) }</style>`,
+		`<style>a { background: image-set(linear-gradient(rgb(calc(1*(2 + 3)),0,0),red) 1x, "https://example.com/a.png" 2x) }</style>`,
 		`<p style="background: image-set('https://example.com/a.png' 1x)">`,
 		`<base href="https://example.com/">`,
 		`<base href=//example.com/>`,
@@ -194,6 +224,7 @@ func TestExternalRequestsInLessCommonFormsAreRecognized(t *testing.T) {
 		`<style>@import"a.css";</style>`,
 		`<style>a { background: image-set("a.png" 1x, "b.png" 2x) }</style>`,
 		`<style>a { background: image-set("a.png" 1x) } b::after { content: "https://example.com" }</style>`,
+		`<style>a { background: image-set(linear-gradient(rgb(0,0,0),red) 1x, "a).png" 2x) } b::after { content: "https://example.com" }</style>`,
 		`<base href="/docs/">`,
 		`<base target="_blank"><a href="https://github.com/seolcu/hostveil">GitHub</a>`,
 	} {
