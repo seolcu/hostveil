@@ -178,10 +178,13 @@ func TestSecondaryTextIsReadableAndDimmerThanTheTitle(t *testing.T) {
 	}
 }
 
-// A more severe label is brighter. In 256 colors One Dark draws LOW brighter than
-// HIGH on amd64, so that pair is held in truecolor only.
+// A more severe label is brighter. In 256 colors LOW and HIGH are compared only as
+// the CPU running the test converts them, so another CPU's result is checked only
+// where the tests run on it. indexes256 would add xterm 204 to One Dark's HIGH,
+// which neither amd64 nor arm64 draws.
 func TestSeverityLabelsGetBrighterWithSeverity(t *testing.T) {
 	m := modeModels(200, 40)["list"]
+	thisCPU := func(hex string) []int { return []int{index256(hex)} }
 	for _, th := range theme.All() {
 		m.setTheme(th)
 		hex := map[model.Severity]string{}
@@ -190,21 +193,18 @@ func TestSeverityLabelsGetBrighterWithSeverity(t *testing.T) {
 		}
 		for _, pair := range []struct {
 			dim, bright model.Severity
-			in256       bool
+			indexes     func(string) []int
 		}{
-			{model.SeverityLow, model.SeverityHigh, false},
-			{model.SeverityLow, model.SeverityMedium, true},
-			{model.SeverityHigh, model.SeverityMedium, true},
+			{model.SeverityLow, model.SeverityHigh, thisCPU},
+			{model.SeverityLow, model.SeverityMedium, indexes256},
+			{model.SeverityHigh, model.SeverityMedium, indexes256},
 		} {
 			dim, bright := hex[pair.dim], hex[pair.bright]
 			if luminanceOf(lipgloss.Color(dim)) >= luminanceOf(lipgloss.Color(bright)) {
 				t.Errorf("%s: %s (%s) is as bright as %s (%s)", th.ID, pair.dim, dim, pair.bright, bright)
 			}
-			if !pair.in256 {
-				continue
-			}
-			for _, i := range indexes256(dim) {
-				for _, j := range indexes256(bright) {
+			for _, i := range pair.indexes(dim) {
+				for _, j := range pair.indexes(bright) {
 					if luminanceOf(lipgloss.ANSIColor(i)) >= luminanceOf(lipgloss.ANSIColor(j)) {
 						t.Errorf("%s: %s is xterm %d, as bright as %s at xterm %d",
 							th.ID, pair.dim, i, pair.bright, j)
