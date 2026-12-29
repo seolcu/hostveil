@@ -3,6 +3,7 @@ package tui
 import (
 	"bytes"
 	"fmt"
+	"image/color"
 	"io"
 	"regexp"
 	"slices"
@@ -51,9 +52,59 @@ func distinctRoles(p theme.Palette) map[string]string {
 }
 
 // index256 is the palette entry a terminal without truecolor draws for a hex,
-// through the code path the TUI renders with.
+// through the code path the TUI renders with, on the CPU running the test.
 func index256(hex string) int {
 	return int(ansi.Convert256(lipgloss.Color(hex)))
+}
+
+// indexes256 is every palette entry a CPU can give a hex. Convert256 divides each
+// channel into the steps of the color cube in floating point, and arm64 fuses the
+// multiply and the subtraction there where amd64 rounds between them. A channel
+// exactly on a step then lands on either side of it, so both sides are converted.
+func indexes256(hex string) []int {
+	r, g, b, _ := lipgloss.Color(hex).RGBA()
+	onStep := func(v uint32) bool { return slices.Contains([]uint32{115, 155, 195, 235}, v>>8) }
+	out := []int{index256(hex)}
+	if !onStep(r) && !onStep(g) && !onStep(b) {
+		return out
+	}
+	// The offsets are in 65535ths. The other channels are also tried two up, so that
+	// the sum of all three, which picks the grey, does not drop below its own value.
+	sides := func(v uint32) []uint16 {
+		if onStep(v) {
+			return []uint16{uint16(v - 1), uint16(v + 1)}
+		}
+		return []uint16{uint16(v), uint16(min(v+2, 0xffff))}
+	}
+	for _, r := range sides(r) {
+		for _, g := range sides(g) {
+			for _, b := range sides(b) {
+				i := int(ansi.Convert256(color.RGBA64{R: r, G: g, B: b, A: 0xffff}))
+				if !slices.Contains(out, i) {
+					out = append(out, i)
+				}
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// The results of amd64 and arm64 for colors they convert differently, recorded on
+// each. Every test here that uses indexes256 depends on it finding both.
+func TestBothCPUsResultsAreFound(t *testing.T) {
+	for _, c := range []struct {
+		hex          string
+		amd64, arm64 int
+	}{
+		{"#8e939b", 103, 246},
+		{"#b99b73", 144, 138},
+	} {
+		got := indexes256(c.hex)
+		if !slices.Contains(got, c.amd64) || !slices.Contains(got, c.arm64) {
+			t.Errorf("%s: found xterm %v, want both %d (amd64) and %d (arm64)", c.hex, got, c.amd64, c.arm64)
+		}
+	}
 }
 
 // isGrey reports whether an xterm-256 index is on the greyscale ramp, 232..255.
@@ -62,13 +113,13 @@ func isGrey(i int) bool { return i >= 232 }
 func TestEveryHeatSurvivesA256ColorTerminal(t *testing.T) {
 	for _, th := range theme.All() {
 		for role, hex := range chromaticRoles(th.Palette) {
-			if i := index256(hex); isGrey(i) {
+			if i := slices.IndexFunc(indexes256(hex), isGrey); i >= 0 {
 				t.Errorf("%s: %s is %s, which a 256-color terminal draws as xterm %d; "+
 					"a grey. Over SSH, where COLORTERM is not forwarded, that is what "+
 					"the operator sees. Raise its chroma until the cube beats the "+
 					"greyscale ramp; the hue is what the theme is recognised by, so "+
 					"move lightness and saturation and keep the hue.",
-					th.ID, role, hex, i)
+					th.ID, role, hex, indexes256(hex)[i])
 			}
 		}
 	}
@@ -79,16 +130,17 @@ func TestNoTwoRolesCollapseOntoOneColor(t *testing.T) {
 		seen := map[int]string{}
 		for _, role := range []string{"Crit", "High", "Med", "Low", "Safe", "Accent", "Bone", "Slate", "Manual", "Unavail"} {
 			hex := distinctRoles(th.Palette)[role]
-			i := index256(hex)
-			if other, ok := seen[i]; ok {
-				t.Errorf("%s: %s (%s) and %s (%s) both quantise to xterm %d, so on a "+
-					"256-color terminal they are the same pixel value. Nord shipped "+
-					"like this: its muted text and a Low finding were one colour, "+
-					"and no amount of looking gets that distinction back.",
-					th.ID, role, hex, other, distinctRoles(th.Palette)[other], i)
-				continue
+			for _, i := range indexes256(hex) {
+				if other, ok := seen[i]; ok {
+					t.Errorf("%s: %s (%s) and %s (%s) can both quantise to xterm %d, so on a "+
+						"256-color terminal they are the same pixel value. Nord shipped "+
+						"like this: its muted text and a Low finding were one colour, "+
+						"and no amount of looking gets that distinction back.",
+						th.ID, role, hex, other, distinctRoles(th.Palette)[other], i)
+					continue
+				}
+				seen[i] = role
 			}
-			seen[i] = role
 		}
 	}
 }

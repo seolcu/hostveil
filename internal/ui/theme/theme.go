@@ -80,12 +80,14 @@ var themes = []Theme{
 			// Atom's One Dark. Line is darker than the page, as in the
 			// original.
 			//
-			// Slate, Crit and Low are published below the contrast floor, so
-			// each is raised in HSL lightness until it clears it. Crit is
-			// raised further, because the next step down quantises to a flat
-			// grey (xterm 246) on a 256-color terminal. See
-			// TestEveryHeatSurvivesA256ColorTerminal. Bone is lifted by eye:
-			// this screen is denser than an editor's.
+			// Slate and Crit are published below the contrast floor, so each
+			// is raised in HSL lightness until it clears it. Crit is raised
+			// further, because the next step down quantises to a flat grey
+			// (xterm 246) on a 256-color terminal. See
+			// TestEveryHeatSurvivesA256ColorTerminal. Low is a near-neutral
+			// grey: most blue-greys that clear the floor quantise to the same
+			// color as Slate, or to one brighter than a HIGH finding. Bone is
+			// lifted by eye: this screen is denser than an editor's.
 			Ink: "#282c34", Ink2: "#21252b", Ink3: "#2f343f",
 			Line: "#181a1f", Line2: "#3e4451",
 			Bone: "#c8ccd4", Slate: "#8e939b",
@@ -116,12 +118,13 @@ var themes = []Theme{
 			// has 3:1 contrast. The ramp is shifted down one step: #2e3440 is
 			// the raised surface and the page sits below it.
 			//
-			// Slate is six units greener than the published blue, because it
-			// and Low both quantised to xterm 103.
+			// Slate is six units greener than the published blue, and Low is
+			// greyer. Both blues quantise to xterm 103, which is below the
+			// contrast floor on this page.
 			Ink: "#22262e", Ink2: "#2a2f3a", Ink3: "#2e3440",
 			Line: "#3b4252", Line2: "#4c566a",
 			Bone: "#eceff4", Slate: "#8d9caf",
-			Crit: "#cf818a", High: "#d08770", Med: "#ebcb8b", Low: "#828ea6",
+			Crit: "#cf818a", High: "#d08770", Med: "#ebcb8b", Low: "#888e9a",
 			Safe: "#a3be8c", Accent: "#88c0d0",
 			Manual: "#ad8f6f", Unavail: "#b18eb0",
 		},
@@ -130,10 +133,13 @@ var themes = []Theme{
 		ID:   "catppuccin",
 		Name: "Catppuccin Mocha",
 		Palette: Palette{
+			// Low is slightly redder than Mocha's own greys. The darker of
+			// those quantise to xterm 102 or 103, which is below the contrast
+			// floor on the 256-color page.
 			Ink: "#1e1e2e", Ink2: "#181825", Ink3: "#313244",
 			Line: "#313244", Line2: "#45475a",
 			Bone: "#cdd6f4", Slate: "#9399b2",
-			Crit: "#f38ba8", High: "#fab387", Med: "#f9e2af", Low: "#828599",
+			Crit: "#f38ba8", High: "#fab387", Med: "#f9e2af", Low: "#8986a1",
 			Safe: "#a6e3a1", Accent: "#89b4fa",
 			Manual: "#b99b73", Unavail: "#9c94c7",
 		},
