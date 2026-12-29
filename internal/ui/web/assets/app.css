@@ -71,6 +71,8 @@ html:lang(ko) #lang { padding-top: 6.67px; padding-bottom: 7.33px; }
   border-radius: var(--radius-sm); padding: 7px 20px 7px 10px; cursor: pointer;
   transition: border-color 120ms ease, color 120ms ease;
 }
+/* Slate alone is below 4.5:1 on their Ink3 in some themes. */
+#lang, #theme { color: color-mix(in srgb, var(--slate) 75%, var(--bone)); }
 #lang:hover, #theme:hover, #sort:hover { border-color: var(--line-2); color: var(--bone); }
 #lang:focus-visible, #theme:focus-visible, #sort:focus-visible { outline: 2px solid var(--safe); outline-offset: 2px; }
 #lang option, #theme option, #sort option { background: var(--ink-2); color: var(--bone); text-transform: none; }

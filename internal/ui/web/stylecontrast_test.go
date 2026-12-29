@@ -112,10 +112,11 @@ func TestDashboardTextClearsItsGroundInEveryTheme(t *testing.T) {
 	}
 	selected := ground(".finding.active", "var(--ink)")
 
-	cases := []struct {
+	type textCase struct {
 		name, fg, bg string
 		floor        float64
-	}{
+	}
+	cases := []textCase{
 		{"High filter chip", "var(--crit)", ground(".chip.c-high", "var(--ink)"), 4.5},
 		{"High overview chip", "var(--crit)", ground(".over-chip.sev-high", "var(--ink)"), 4.5},
 		{"title on the selected row", onSelected(".finding.active .title .name", ".finding .title .name"), selected, 4.5},
@@ -133,6 +134,22 @@ func TestDashboardTextClearsItsGroundInEveryTheme(t *testing.T) {
 		{"Low filter chip under the pointer", "var(--low)", ground(".chip.c-low:hover", ground(".chip:hover", "var(--ink)")), 3.5},
 		{"red score on a raised rail row", railScore("crit"), ground(".rail .dom.on", "var(--ink-2)"), 4.5},
 		{"orange score on a raised rail row", railScore("high"), ground(".rail .dom.on", "var(--ink-2)"), 4.5},
+	}
+	// The pickers' pairs come from their own rules, so a changed declaration is
+	// measured. A state without a color of its own keeps the resting one.
+	for _, id := range []string{"#lang", "#theme", "#sort"} {
+		color := declared(css, id, "color")
+		bg := ground(id, "var(--ink-2)")
+		cases = append(cases, textCase{id, color, bg, 4.5})
+		for _, state := range []string{":hover", ":focus-visible"} {
+			stateColor := color
+			if v := declared(css, id+state, "color"); v != "" {
+				stateColor = v
+			}
+			cases = append(cases, textCase{id + state, stateColor, ground(id+state, bg), 4.5})
+		}
+		cases = append(cases, textCase{id + " option",
+			declared(css, id+" option", "color"), declared(css, id+" option", "background"), 4.5})
 	}
 	for _, c := range cases {
 		// The chips name their severity color --sev.
