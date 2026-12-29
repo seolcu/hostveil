@@ -89,7 +89,7 @@ var themes = []Theme{
 			Ink: "#282c34", Ink2: "#21252b", Ink3: "#2f343f",
 			Line: "#181a1f", Line2: "#3e4451",
 			Bone: "#c8ccd4", Slate: "#8e939b",
-			Crit: "#ed7379", High: "#d19a66", Med: "#e5c07b", Low: "#79808e",
+			Crit: "#ed7379", High: "#d19a66", Med: "#e5c07b", Low: "#99989a",
 			Safe: "#98c379", Accent: "#61afef",
 			Manual: "#b3906a", Unavail: "#8f88c9",
 		},
@@ -103,7 +103,7 @@ var themes = []Theme{
 			Bone: "#ebdbb2", Slate: "#a89984",
 			// The published red and grey sit below the contrast floor on the
 			// raised surface, so both are lifted past it.
-			Crit: "#fb533f", High: "#fe8019", Med: "#fabd2f", Low: "#877a6f",
+			Crit: "#fb533f", High: "#fe8019", Med: "#fabd2f", Low: "#92857a",
 			Safe: "#b8bb26", Accent: "#83a598",
 			Manual: "#bb9250", Unavail: "#9591c7",
 		},
@@ -121,7 +121,7 @@ var themes = []Theme{
 			Ink: "#22262e", Ink2: "#2a2f3a", Ink3: "#2e3440",
 			Line: "#3b4252", Line2: "#4c566a",
 			Bone: "#eceff4", Slate: "#8d9caf",
-			Crit: "#cf818a", High: "#d08770", Med: "#ebcb8b", Low: "#76839d",
+			Crit: "#cf818a", High: "#d08770", Med: "#ebcb8b", Low: "#828ea6",
 			Safe: "#a3be8c", Accent: "#88c0d0",
 			Manual: "#ad8f6f", Unavail: "#b18eb0",
 		},
@@ -133,7 +133,7 @@ var themes = []Theme{
 			Ink: "#1e1e2e", Ink2: "#181825", Ink3: "#313244",
 			Line: "#313244", Line2: "#45475a",
 			Bone: "#cdd6f4", Slate: "#9399b2",
-			Crit: "#f38ba8", High: "#fab387", Med: "#f9e2af", Low: "#6f7389",
+			Crit: "#f38ba8", High: "#fab387", Med: "#f9e2af", Low: "#828599",
 			Safe: "#a6e3a1", Accent: "#89b4fa",
 			Manual: "#b99b73", Unavail: "#9c94c7",
 		},
@@ -147,7 +147,7 @@ var themes = []Theme{
 			Bone: "#c0caf5", Slate: "#9aa5ce",
 			// Accent is nine units bluer than the published blue, which
 			// quantised one step from this theme's muted text.
-			Crit: "#f7768e", High: "#ff9e64", Med: "#e0af68", Low: "#676ea1",
+			Crit: "#f7768e", High: "#ff9e64", Med: "#e0af68", Low: "#7c82ae",
 			Safe: "#9ece6a", Accent: "#71a2f7",
 			Manual: "#af8f6a", Unavail: "#9a8cc4",
 		},

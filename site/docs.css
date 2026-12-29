@@ -214,6 +214,7 @@
 
 .docs-prose {
   max-width: 72ch;
+  overflow-wrap: break-word;
 }
 
 .docs-prose > h1 {

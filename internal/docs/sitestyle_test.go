@@ -136,6 +136,16 @@ func TestScreenshotCardsHoldStillUnderReducedMotion(t *testing.T) {
 	}
 }
 
+// A file path or test name in inline code is one word, and without wrapping it
+// makes a phone page scroll sideways. This checks the rule; layout needs a
+// browser.
+func TestDocsProseBreaksLongWords(t *testing.T) {
+	docs := stripCSSComments(readRepoFile(t, filepath.Join("site", "docs.css")))
+	if got := cssDecl(docs, ".docs-prose", "overflow-wrap"); got != "break-word" && got != "anywhere" {
+		t.Errorf(".docs-prose has overflow-wrap %q, so a long word widens the page", got)
+	}
+}
+
 // The declared size reserves the box of a lazy image, so a different shape
 // moves the page when it loads.
 func TestDashboardScreenshotSizeMatchesThePages(t *testing.T) {

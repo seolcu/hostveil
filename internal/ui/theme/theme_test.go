@@ -88,7 +88,7 @@ func TestOneDarkUnchanged(t *testing.T) {
 		Slate: "#8e939b", // #7f848e was 3.73:1 on ink, floor is 4.5
 		Crit:  "#ed7379", // #e06c75 was 4.38:1 on ink; #e17079 quantised to grey
 		High:  "#d19a66", Med: "#e5c07b",
-		Low:    "#79808e", // #767d8c was 3.39:1 on ink, floor is 3.5
+		Low:    "#99989a", // #79808e was 3.53:1 on ink; a TUI row needs 4.5
 		Safe:   "#98c379",
 		Accent: "#61afef",
 		Manual: "#b3906a", Unavail: "#8f88c9",

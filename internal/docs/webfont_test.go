@@ -57,12 +57,27 @@ var (
 	externalURL = regexp.MustCompile(`(?i)^\s*(?:https?:)?//`)
 	// Whitespace or a comma comes before each later candidate of a srcset.
 	externalInSrcset = regexp.MustCompile(`(?i)(?:^|[\s,])(?:https?:)?//`)
-	externalInCSS    = regexp.MustCompile(`(?i)(?:url\(\s*|@import\s+)["']?\s*(?:https?:)?//[^"')\s;]*`)
+	externalInCSS    = regexp.MustCompile(`(?i)(?:url\(\s*|@import\s*)["']?\s*(?:https?:)?//[^"')\s;]*`)
+	// image-set() also takes a bare string as a URL. One level of nesting covers
+	// url() and type() inside it.
+	imageSet         = regexp.MustCompile(`(?i)image-set\((?:[^()"']|"[^"]*"|'[^']*'|\((?:[^()"']|"[^"]*"|'[^']*')*\))*\)`)
+	cssURLFunc       = regexp.MustCompile(`(?i)url\(\s*(?:"[^"]*"|'[^']*'|[^)"']*)\s*\)`)
+	externalInQuotes = regexp.MustCompile(`(?i)["']\s*(?:https?:)?//[^"']*`)
 	quotedURLInJS    = regexp.MustCompile("(?i)[\"'`](?:https?:)?//[^\"'`\\s]+")
 )
 
 // A link with one of these rels names a page and loads nothing.
 var linkLoadsNothing = map[string]bool{"canonical": true, "alternate": true}
+
+// cssRequests lists the URLs on other hosts that a stylesheet would fetch.
+func cssRequests(css string) []string {
+	out := externalInCSS.FindAllString(css, -1)
+	for _, set := range imageSet.FindAllString(css, -1) {
+		// url() is already counted above.
+		out = append(out, externalInQuotes.FindAllString(cssURLFunc.ReplaceAllString(set, ""), -1)...)
+	}
+	return out
+}
 
 // externalRequests lists what a browser would fetch from another host while it
 // loads the page. A link the reader has to click is not one.
@@ -70,7 +85,7 @@ func externalRequests(page string) []string {
 	page = htmlComment.ReplaceAllString(page, "")
 	var out []string
 	for _, m := range styleBlock.FindAllStringSubmatch(page, -1) {
-		out = append(out, externalInCSS.FindAllString(stripCSSComments(m[1]), -1)...)
+		out = append(out, cssRequests(stripCSSComments(m[1]))...)
 	}
 	for _, m := range scriptBlock.FindAllStringSubmatch(page, -1) {
 		out = append(out, quotedURLInJS.FindAllString(m[1], -1)...)
@@ -90,12 +105,12 @@ func externalRequests(page string) []string {
 			case "srcset", "imagesrcset":
 				external = externalInSrcset.MatchString(value)
 			case "style":
-				external = externalInCSS.MatchString(value)
+				external = len(cssRequests(value)) > 0
 			case "href", "xlink:href":
 				switch tag {
 				case "link":
 					external = externalURL.MatchString(value) && !linkLoadsNothing[strings.ToLower(attrs["rel"])]
-				case "image", "use":
+				case "base", "image", "use":
 					external = externalURL.MatchString(value)
 				}
 			}
@@ -116,7 +131,7 @@ func TestTheSiteRequestsNothingFromAnotherHost(t *testing.T) {
 		}
 	}, ".html", ".svg")
 	siteFiles(t, func(rel, text string) {
-		for _, r := range externalInCSS.FindAllString(stripCSSComments(text), -1) {
+		for _, r := range cssRequests(stripCSSComments(text)) {
 			t.Errorf("%s loads from another host: %s", rel, r)
 		}
 	}, ".css")
@@ -151,6 +166,36 @@ func TestExternalRequestsAreRecognized(t *testing.T) {
 		`<link rel="stylesheet" href="../styles.css">`,
 		`<code>url(https://example.com)</code>`,
 		`<!-- <img src="https://example.com/a.png"> -->`,
+	} {
+		if got := externalRequests(page); len(got) != 0 {
+			t.Errorf("%s loads nothing external, got %q", page, got)
+		}
+	}
+}
+
+// Forms that carry a URL without the usual url( or attribute spelling.
+func TestExternalRequestsInLessCommonFormsAreRecognized(t *testing.T) {
+	for _, page := range []string{
+		`<style>@import"https://example.com/a.css";</style>`,
+		`<style>@import'//example.com/a.css';</style>`,
+		`<style>a { background: image-set("https://example.com/a.png" 1x) }</style>`,
+		`<style>a { background: -webkit-image-set(url(a.png) 1x, '//example.com/b.png' 2x) }</style>`,
+		`<style>a { background: image-set("a.avif" type("image/avif"), "https://example.com/a.png") }</style>`,
+		`<style>a { background: image-set(url("https://example.com/a.png") 1x) }</style>`,
+		`<p style="background: image-set('https://example.com/a.png' 1x)">`,
+		`<base href="https://example.com/">`,
+		`<base href=//example.com/>`,
+	} {
+		if got := externalRequests(page); len(got) != 1 {
+			t.Errorf("want one external request in %s, got %q", page, got)
+		}
+	}
+	for _, page := range []string{
+		`<style>@import"a.css";</style>`,
+		`<style>a { background: image-set("a.png" 1x, "b.png" 2x) }</style>`,
+		`<style>a { background: image-set("a.png" 1x) } b::after { content: "https://example.com" }</style>`,
+		`<base href="/docs/">`,
+		`<base target="_blank"><a href="https://github.com/seolcu/hostveil">GitHub</a>`,
 	} {
 		if got := externalRequests(page); len(got) != 0 {
 			t.Errorf("%s loads nothing external, got %q", page, got)
