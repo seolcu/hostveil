@@ -78,20 +78,21 @@ func TestHostveilUnchanged(t *testing.T) {
 	}
 }
 
-// Slate, Crit, Low and Bone differ from Atom's published values; each shows the
-// value it replaced.
+// Slate, Crit, Low, Bone, Manual and Unavail differ from the values they started
+// as; each comment shows the value it replaced and why.
 func TestOneDarkUnchanged(t *testing.T) {
 	want := Palette{
 		Ink: "#282c34", Ink2: "#21252b", Ink3: "#2f343f",
 		Line: "#181a1f", Line2: "#3e4451",
 		Bone:  "#c8ccd4", // One Dark's fg #abb2bf, lifted for a denser view
-		Slate: "#8e939b", // #7f848e was 3.73:1 on ink, floor is 4.5
+		Slate: "#8e939a", // #7f848e was 3.73:1 on ink; #8e939b was 4.08:1 in 256 colors
 		Crit:  "#ed7379", // #e06c75 was 4.38:1 on ink; #e17079 quantised to grey
 		High:  "#d19a66", Med: "#e5c07b",
-		Low:    "#99989a", // #79808e was 3.53:1 on ink; a TUI row needs 4.5
-		Safe:   "#98c379",
-		Accent: "#61afef",
-		Manual: "#b3906a", Unavail: "#8f88c9",
+		Low:     "#99989a", // #79808e was 3.53:1 on ink; a TUI row needs 4.5
+		Safe:    "#98c379",
+		Accent:  "#61afef",
+		Manual:  "#b09c74", // #b3906a was 4.30:1 in 256 colors
+		Unavail: "#9c88c8", // #8f88c9 was 4.36:1 on ink
 	}
 	got, ok := Lookup("onedark")
 	if !ok {

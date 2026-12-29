@@ -68,7 +68,9 @@ var (
 var linkLoadsNothing = map[string]bool{"canonical": true, "alternate": true}
 
 // imageSets lists each image-set() in a stylesheet up to its matching parenthesis,
-// however deep the functions inside it nest. A parenthesis in a string is text.
+// however deep the functions inside it nest. A parenthesis in a string or after a
+// backslash is text. One that never closes ends at the first ";" or "}" outside
+// the functions in it, or at the end of the input, where CSS closes it.
 func imageSets(css string) []string {
 	var out []string
 	for {
@@ -76,9 +78,11 @@ func imageSets(css string) []string {
 		if open == nil {
 			return out
 		}
-		end, depth, quote := open[1], 1, byte(0)
+		end, depth, quote, stop := open[1], 1, byte(0), 0
 		for ; end < len(css) && depth > 0; end++ {
 			switch c := css[end]; {
+			case c == '\\':
+				end++
 			case quote != 0:
 				if c == quote {
 					quote = 0
@@ -89,8 +93,14 @@ func imageSets(css string) []string {
 				depth++
 			case c == ')':
 				depth--
+			case (c == ';' || c == '}') && depth == 1 && stop == 0:
+				stop = end
 			}
 		}
+		if depth > 0 && stop > 0 {
+			end = stop
+		}
+		end = min(end, len(css))
 		out = append(out, css[open[0]:end])
 		css = css[end:]
 	}
@@ -215,6 +225,9 @@ func TestExternalRequestsInLessCommonFormsAreRecognized(t *testing.T) {
 		`<p style="background: image-set('https://example.com/a.png' 1x)">`,
 		`<base href="https://example.com/">`,
 		`<base href=//example.com/>`,
+		`<style>a { background: image-set("a).png" 1x, "https://example.com/a.png" 2x) }</style>`,
+		`<style>a { background: image-set("a.png" 1x) } b { background: image-set("https://example.com/b.png" 1x) }</style>`,
+		`<p style="background: image-set('https://example.com/a.png' 1x">`,
 	} {
 		if got := externalRequests(page); len(got) != 1 {
 			t.Errorf("want one external request in %s, got %q", page, got)
@@ -225,6 +238,9 @@ func TestExternalRequestsInLessCommonFormsAreRecognized(t *testing.T) {
 		`<style>a { background: image-set("a.png" 1x, "b.png" 2x) }</style>`,
 		`<style>a { background: image-set("a.png" 1x) } b::after { content: "https://example.com" }</style>`,
 		`<style>a { background: image-set(linear-gradient(rgb(0,0,0),red) 1x, "a).png" 2x) } b::after { content: "https://example.com" }</style>`,
+		`<style>a { background: image-set("a(.png" 1x) } b::after { content: "https://example.com" }</style>`,
+		`<style>a { background: image-set("a\"(.png" 1x) } b::after { content: "https://example.com" }</style>`,
+		`<style>a { background: image-set("a.png" 1x; } b::after { content: "https://example.com" }</style>`,
 		`<base href="/docs/">`,
 		`<base target="_blank"><a href="https://github.com/seolcu/hostveil">GitHub</a>`,
 	} {

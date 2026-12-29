@@ -31,13 +31,13 @@ func contrast(fg, bg string) float64 {
 }
 
 // Color marks severity in small text, so WCAG's 4.5:1 for normal text applies.
-// Low, Manual and Unavail get 3.5:1: they must be readable without competing
-// with a High finding. The TUI draws LOW on Ink, where its own test asks 4.5:1.
+// Low gets 3.5:1: it must be readable without competing with a High finding.
+// The TUI draws LOW on Ink, where its own test asks 4.5:1.
 func TestEveryThemeMeetsTheContrastFloor(t *testing.T) {
 	floors := map[string]float64{
 		"bone": 4.5, "slate": 4.5,
 		"crit": 4.5, "high": 4.5, "med": 4.5, "safe": 4.5,
-		"low": 3.5, "manual": 3.5, "unavail": 3.5,
+		"low": 3.5, "manual": 4.5, "unavail": 4.5,
 		"accent": 4.5,
 	}
 	for _, th := range All() {
